@@ -139,6 +139,17 @@ struct FitnessOutlineButtonStyle: ButtonStyle {
     }
 }
 
+extension ToolbarContent {
+    @ToolbarContentBuilder
+    func fitnessBareBackground() -> some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
 extension View {
     func fitnessChrome() -> some View {
         scrollContentBackground(.hidden)

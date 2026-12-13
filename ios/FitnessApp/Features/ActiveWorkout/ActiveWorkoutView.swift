@@ -26,7 +26,7 @@ struct ActiveWorkoutView: View {
     var body: some View {
         ScrollView {
             if let activeExercise {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
                     statusBanners
                     exerciseSwitcher
                     exerciseHeading(activeExercise)
@@ -46,9 +46,9 @@ struct ActiveWorkoutView: View {
 
                     SetResultList(viewModel: viewModel, exercise: activeExercise)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("This workout has no exercises.")
@@ -69,9 +69,9 @@ struct ActiveWorkoutView: View {
                 }
                 .buttonStyle(FitnessFilledButtonStyle())
                 .disabled(isSavingSet)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
                 .background(FitnessPalette.canvas)
             }
         }
@@ -109,10 +109,15 @@ struct ActiveWorkoutView: View {
                 } label: {
                     Text("Finish")
                         .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .disabled(viewModel.session.status != .active)
                 .buttonStyle(FitnessFilledButtonStyle(compact: true))
+            }
+            .fitnessBareBackground()
 
+            ToolbarItem(placement: .primaryAction) {
                 workoutMenu
             }
         }
@@ -195,32 +200,34 @@ struct ActiveWorkoutView: View {
     }
 
     private var exerciseSwitcher: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             Text("Exercises")
-                .font(.caption.weight(.semibold))
+                .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 16) {
                     ForEach(orderedExercises) { exercise in
                         let isSelected = exercise.id == viewModel.selectedExercise?.id
                         Button {
                             viewModel.selectExercise(exercise)
                         } label: {
                             Text(exercise.selectedExercise.name)
-                                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                .font(.subheadline)
+                                .fontWeight(isSelected ? .semibold : .regular)
                                 .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .overlay(alignment: .bottom) {
+                                    if isSelected {
+                                        Rectangle()
+                                            .fill(FitnessPalette.accent)
+                                            .frame(height: 1)
+                                            .offset(y: 4)
+                                    }
+                                }
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(isSelected ? FitnessPalette.ink : FitnessPalette.muted)
-                        .background(isSelected ? FitnessPalette.accentSoft : FitnessPalette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(isSelected ? FitnessPalette.accent : FitnessPalette.line, lineWidth: 1)
-                        }
+                        .frame(minHeight: FitnessControls.touch)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
@@ -229,13 +236,13 @@ struct ActiveWorkoutView: View {
     }
 
     private func exerciseHeading(_ exercise: WorkoutSessionExercise) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text("Exercise \(exercisePosition(for: exercise)) of \(orderedExercises.count)")
-                .font(.subheadline)
+                .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
 
             Text(exercise.selectedExercise.name)
-                .font(.largeTitle.weight(.semibold))
+                .font(.title2.weight(.semibold))
                 .foregroundStyle(FitnessPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -359,13 +366,20 @@ private struct LoadRepEditor: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
                 loadCard
+                Rectangle()
+                    .fill(FitnessPalette.line)
+                    .frame(width: 1)
+                    .padding(.vertical, 4)
                 repsCard
             }
 
-            VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 loadCard
+                Rectangle()
+                    .fill(FitnessPalette.line)
+                    .frame(height: 1)
                 repsCard
             }
         }
@@ -382,7 +396,7 @@ private struct LoadRepEditor: View {
                     TextField("Load", text: $viewModel.loadDraft)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.center)
-                        .font(.largeTitle.weight(.semibold))
+                        .font(.title.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(FitnessPalette.ink)
 
@@ -419,7 +433,7 @@ private struct LoadRepEditor: View {
                 TextField("Reps", text: $viewModel.repDraft)
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.center)
-                    .font(.largeTitle.weight(.semibold))
+                    .font(.title.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(FitnessPalette.ink)
 
@@ -436,23 +450,16 @@ private struct LoadRepEditor: View {
     }
 
     private func valueCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
                 .textCase(.uppercase)
                 .tracking(0.6)
 
             content()
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
-        }
     }
 
     private var loadCaption: String {
@@ -486,7 +493,7 @@ private struct RestTimerBanner: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(restText(restEndsAt: restEndsAt, now: context.date))
-                            .font(.largeTitle.monospacedDigit().weight(.semibold))
+                            .font(.title.monospacedDigit().weight(.semibold))
                         Text("Rest · \(plannedRestLabel)")
                             .font(.subheadline)
                     }
@@ -504,10 +511,10 @@ private struct RestTimerBanner: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .foregroundStyle(FitnessPalette.accentInk)
-                .padding(16)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(FitnessPalette.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             }
         }
@@ -537,12 +544,14 @@ private struct SetResultList: View {
                 Text("Reps")
                     .frame(width: 72, alignment: .trailing)
             }
-            .font(.caption.weight(.semibold))
+            .font(.caption)
             .foregroundStyle(FitnessPalette.muted)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
 
             ForEach(orderedSets) { set in
+                Rectangle()
+                    .fill(FitnessPalette.line)
+                    .frame(height: 1)
                 SetResultRow(
                     workoutSet: set,
                     loadType: exercise.selectedExercise.loadType,
@@ -551,12 +560,6 @@ private struct SetResultList: View {
                     repDraft: viewModel.repDraft
                 )
             }
-        }
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
         }
     }
 
@@ -579,7 +582,7 @@ private struct SetResultRow: View {
                     .foregroundStyle(statusColor)
                     .frame(width: 18)
                 Text("\(workoutSet.position)")
-                    .font(.body.weight(.semibold))
+                    .font(.body.weight(isCurrent ? .semibold : .regular))
                     .monospacedDigit()
             }
             .frame(width: 56, alignment: .leading)
@@ -595,8 +598,7 @@ private struct SetResultRow: View {
                 .foregroundStyle(isUpcoming ? FitnessPalette.muted : FitnessPalette.ink)
                 .frame(width: 72, alignment: .trailing)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
         .background(isCurrent ? FitnessPalette.accentSoft : Color.clear)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Set \(workoutSet.position), \(loadText), \(repsText)")

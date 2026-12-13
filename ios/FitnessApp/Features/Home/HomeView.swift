@@ -24,7 +24,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 16) {
                     dateHeader
                     readinessHeader
                     errorRows
@@ -32,9 +32,9 @@ struct HomeView: View {
                     quickActions
                     recentActivitySection
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 28)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(FitnessPalette.canvas)
@@ -87,7 +87,7 @@ struct HomeView: View {
                 .font(.subheadline)
                 .foregroundStyle(FitnessPalette.muted)
             Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                .font(.title2.weight(.semibold))
+                .font(.title3)
                 .foregroundStyle(FitnessPalette.ink)
         }
     }
@@ -95,7 +95,7 @@ struct HomeView: View {
     private var readinessHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workoutViewModel.activeSession == nil ? "Ready to train?" : "Workout in progress")
-                .font(.title.weight(.semibold))
+                .font(.title2)
                 .foregroundStyle(FitnessPalette.ink)
             Text(workoutViewModel.activeSession == nil ? "Next up in your program." : "Resume the session already underway.")
                 .font(.subheadline)
@@ -135,9 +135,7 @@ struct HomeView: View {
             }
         } else if suggestionViewModel.isLoading && suggestionViewModel.suggestion == nil {
             ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 96)
-                .background(FitnessPalette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         } else if let suggestion = suggestionViewModel.suggestion {
             sessionCard(
                 kicker: "Suggested workout",
@@ -157,13 +155,6 @@ struct HomeView: View {
                 .font(.subheadline)
                 .foregroundStyle(FitnessPalette.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .background(FitnessPalette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(FitnessPalette.line, lineWidth: 1)
-                }
         }
     }
 
@@ -175,30 +166,18 @@ struct HomeView: View {
         systemImage: String,
         action: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(kicker)
-                .font(.caption.weight(.semibold))
+                .font(.caption)
                 .textCase(.uppercase)
                 .tracking(0.6)
                 .foregroundStyle(FitnessPalette.muted)
 
             HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "dumbbell")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.accent)
-                    .frame(width: 44, height: 44)
-                    .background(FitnessPalette.accentSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(FitnessPalette.ink)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(FitnessPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(FitnessPalette.ink)
+                    .lineLimit(1)
 
                 Spacer(minLength: 8)
 
@@ -208,18 +187,18 @@ struct HomeView: View {
                 }
                 .buttonStyle(FitnessFilledButtonStyle())
             }
-        }
-        .padding(16)
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
+
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+                    .lineLimit(1)
+            }
         }
     }
 
     private var quickActions: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 0) {
             Button {
                 isChoosingActivity = true
             } label: {
@@ -233,40 +212,38 @@ struct HomeView: View {
                 }
             }
 
+            Divider()
+                .frame(height: 16)
+                .overlay(FitnessPalette.line)
+
             Button(action: onShowHistory) {
                 actionLabel("History", systemImage: "clock")
             }
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(FitnessPalette.line)
+                .frame(height: 1)
+        }
     }
 
     private func actionLabel(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Image(systemName: systemImage)
             Text(title)
                 .lineLimit(1)
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(FitnessPalette.muted)
         }
-        .font(.subheadline.weight(.semibold))
+        .font(.subheadline)
         .foregroundStyle(FitnessPalette.ink)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 52)
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
-        }
+        .frame(maxWidth: .infinity, minHeight: FitnessControls.touch)
     }
 
     private var recentActivitySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Recent Activity")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(FitnessPalette.ink)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Recent activity")
+                .font(.subheadline)
+                .foregroundStyle(FitnessPalette.muted)
 
             if !activityViewModel.isLoading && activityViewModel.activities.isEmpty {
                 Text("No activities logged yet.")
@@ -277,16 +254,11 @@ struct HomeView: View {
                     ForEach(activityViewModel.activities) { activity in
                         ActivityRow(activity: activity)
                         if activity.id != activityViewModel.activities.last?.id {
-                            Divider()
-                                .overlay(FitnessPalette.line)
+                            Rectangle()
+                                .fill(FitnessPalette.line)
+                                .frame(height: 1)
                         }
                     }
-                }
-                .background(FitnessPalette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(FitnessPalette.line, lineWidth: 1)
                 }
             }
 
@@ -330,7 +302,6 @@ struct HomeView: View {
         if !suggestion.focusTags.isEmpty {
             parts.append(suggestion.focusTags.joined(separator: ", "))
         }
-        parts.append(suggestion.recencyLabel)
         return parts.joined(separator: " · ")
     }
 
@@ -459,24 +430,16 @@ private struct ActivityRow: View {
     let activity: Activity
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: activity.kind.systemImage)
-                .font(.title3)
-                .foregroundStyle(activity.kind.tint)
-                .frame(width: 28)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: activity.kind.systemImage)
+                    .font(.caption)
+                    .foregroundStyle(activity.kind.tint)
+                    .frame(width: 16)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(activity.kind.title)
-                        .font(.headline)
-                        .foregroundStyle(FitnessPalette.ink)
-
-                    Spacer()
-
-                    Text(activity.startedAt.activityDateLabel)
-                        .font(.caption)
-                        .foregroundStyle(FitnessPalette.muted)
-                }
+                Text(activity.kind.title)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.ink)
 
                 if let duration = activity.durationLabel {
                     Text(duration)
@@ -484,20 +447,22 @@ private struct ActivityRow: View {
                         .foregroundStyle(FitnessPalette.muted)
                 }
 
-                if let notes = activity.notes {
-                    Text(notes)
-                        .font(.subheadline)
-                }
+                Spacer(minLength: 8)
 
-                if !activity.focusTags.isEmpty {
-                    Text(activity.focusTags.joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundStyle(FitnessPalette.muted)
-                }
+                Text(activity.journalDate)
+                    .font(.caption)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
+
+            if let detail = activity.journalDetail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(FitnessPalette.muted)
+                    .lineLimit(1)
+                    .padding(.leading, 24)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
     }
 }
 
@@ -553,19 +518,24 @@ private extension Activity {
         let minutes = max(0, Int((end.timeIntervalSince(start) / 60).rounded()))
         return "\(minutes) min"
     }
-}
 
-private extension WorkoutSuggestion {
-    var recencyLabel: String {
-        guard let lastRelevantAt,
-              let date = lastRelevantAt.activityDate else {
-            return "No recent matching activity"
+    var journalDate: String {
+        guard let date = startedAt.activityDate else {
+            return startedAt
         }
 
-        let relativeDateFormatter = RelativeDateTimeFormatter()
-        relativeDateFormatter.unitsStyle = .full
-        let relativeDate = relativeDateFormatter.localizedString(for: date, relativeTo: Date())
-        return "Last relevant activity \(relativeDate)"
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    var journalDetail: String? {
+        var parts: [String] = []
+        if let notes, !notes.isEmpty {
+            parts.append(notes)
+        }
+        if !focusTags.isEmpty {
+            parts.append(focusTags.joined(separator: ", "))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -580,13 +550,5 @@ private extension String {
 
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: self)
-    }
-
-    var activityDateLabel: String {
-        guard let date = activityDate else {
-            return self
-        }
-
-        return date.formatted(date: .abbreviated, time: .shortened)
     }
 }

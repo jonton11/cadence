@@ -259,7 +259,14 @@ describe('App', () => {
 
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('button', { name: 'Sign out' })
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        '/api/v1/exercises?status=active',
+        expect.anything(),
+      )
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
     expect(
       await screen.findByRole('heading', { name: 'Sign in' }),

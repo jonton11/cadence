@@ -84,10 +84,10 @@ struct HomeView: View {
     private var dateHeader: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Today")
-                .font(.subheadline)
+                .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
             Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                .font(.title2.weight(.semibold))
+                .font(.title3)
                 .foregroundStyle(FitnessPalette.ink)
         }
     }
@@ -135,9 +135,7 @@ struct HomeView: View {
             }
         } else if suggestionViewModel.isLoading && suggestionViewModel.suggestion == nil {
             ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 96)
-                .background(FitnessPalette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         } else if let suggestion = suggestionViewModel.suggestion {
             sessionCard(
                 kicker: "Suggested workout",
@@ -157,13 +155,6 @@ struct HomeView: View {
                 .font(.subheadline)
                 .foregroundStyle(FitnessPalette.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .background(FitnessPalette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(FitnessPalette.line, lineWidth: 1)
-                }
         }
     }
 
@@ -175,7 +166,7 @@ struct HomeView: View {
         systemImage: String,
         action: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(kicker)
                 .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
@@ -186,37 +177,37 @@ struct HomeView: View {
                 Image(systemName: "dumbbell")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(FitnessPalette.accent)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 40)
                     .background(FitnessPalette.accentSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(FitnessPalette.ink)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(FitnessPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.ink)
+                    .lineLimit(1)
 
                 Spacer(minLength: 8)
 
                 Button(action: action) {
                     Label(actionTitle, systemImage: systemImage)
                         .font(.body.weight(.semibold))
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 84, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(FitnessPalette.accent)
+                .buttonStyle(FitnessFilledButtonStyle())
+            }
+
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+                    .lineLimit(1)
             }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(FitnessPalette.line, lineWidth: 1)
         }
     }
@@ -240,7 +231,7 @@ struct HomeView: View {
                 actionLabel("History", systemImage: "clock")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(FitnessOutlineButtonStyle())
     }
 
     private func actionLabel(_ title: String, systemImage: String) -> some View {
@@ -250,24 +241,15 @@ struct HomeView: View {
                 .lineLimit(1)
             Spacer(minLength: 4)
             Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
+                .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
         }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(FitnessPalette.ink)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 52)
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
-        }
+        .font(.subheadline.weight(.medium))
     }
 
     private var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Recent Activity")
+            Text("Recent activity")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(FitnessPalette.ink)
 
@@ -280,8 +262,10 @@ struct HomeView: View {
                     ForEach(activityViewModel.activities) { activity in
                         ActivityRow(activity: activity)
                         if activity.id != activityViewModel.activities.last?.id {
-                            Divider()
-                                .overlay(FitnessPalette.line)
+                            Rectangle()
+                                .fill(FitnessPalette.line)
+                                .frame(height: 1)
+                                .padding(.leading, 16)
                         }
                     }
                 }
@@ -308,8 +292,7 @@ struct HomeView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
-                .buttonStyle(.bordered)
-                .tint(FitnessPalette.ink)
+                .buttonStyle(FitnessOutlineButtonStyle())
                 .disabled(activityViewModel.isLoadingMore)
             }
         }
@@ -334,7 +317,6 @@ struct HomeView: View {
         if !suggestion.focusTags.isEmpty {
             parts.append(suggestion.focusTags.joined(separator: ", "))
         }
-        parts.append(suggestion.recencyLabel)
         return parts.joined(separator: " · ")
     }
 
@@ -463,24 +445,16 @@ private struct ActivityRow: View {
     let activity: Activity
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: activity.kind.systemImage)
-                .font(.title3)
-                .foregroundStyle(activity.kind.tint)
-                .frame(width: 28)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: activity.kind.systemImage)
+                    .font(.subheadline)
+                    .foregroundStyle(activity.kind.tint)
+                    .frame(width: 20)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(activity.kind.title)
-                        .font(.headline)
-                        .foregroundStyle(FitnessPalette.ink)
-
-                    Spacer()
-
-                    Text(activity.startedAt.activityDateLabel)
-                        .font(.caption)
-                        .foregroundStyle(FitnessPalette.muted)
-                }
+                Text(activity.kind.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.ink)
 
                 if let duration = activity.durationLabel {
                     Text(duration)
@@ -488,20 +462,23 @@ private struct ActivityRow: View {
                         .foregroundStyle(FitnessPalette.muted)
                 }
 
-                if let notes = activity.notes {
-                    Text(notes)
-                        .font(.subheadline)
-                }
+                Spacer(minLength: 8)
 
-                if !activity.focusTags.isEmpty {
-                    Text(activity.focusTags.joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundStyle(FitnessPalette.muted)
-                }
+                Text(activity.journalDate)
+                    .font(.caption)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
+
+            if let detail = activity.journalDetail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(FitnessPalette.muted)
+                    .lineLimit(1)
+                    .padding(.leading, 28)
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
     }
 }
 
@@ -557,19 +534,24 @@ private extension Activity {
         let minutes = max(0, Int((end.timeIntervalSince(start) / 60).rounded()))
         return "\(minutes) min"
     }
-}
 
-private extension WorkoutSuggestion {
-    var recencyLabel: String {
-        guard let lastRelevantAt,
-              let date = lastRelevantAt.activityDate else {
-            return "No recent matching activity"
+    var journalDate: String {
+        guard let date = startedAt.activityDate else {
+            return startedAt
         }
 
-        let relativeDateFormatter = RelativeDateTimeFormatter()
-        relativeDateFormatter.unitsStyle = .full
-        let relativeDate = relativeDateFormatter.localizedString(for: date, relativeTo: Date())
-        return "Last relevant activity \(relativeDate)"
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    var journalDetail: String? {
+        var parts: [String] = []
+        if let notes, !notes.isEmpty {
+            parts.append(notes)
+        }
+        if !focusTags.isEmpty {
+            parts.append(focusTags.joined(separator: ", "))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -584,13 +566,5 @@ private extension String {
 
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: self)
-    }
-
-    var activityDateLabel: String {
-        guard let date = activityDate else {
-            return self
-        }
-
-        return date.formatted(date: .abbreviated, time: .shortened)
     }
 }

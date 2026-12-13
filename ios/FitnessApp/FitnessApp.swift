@@ -95,6 +95,70 @@ enum FitnessPalette {
     }
 }
 
+enum FitnessControls {
+    static let radius: CGFloat = 8
+    static let stepperRadius: CGFloat = 6
+    static let touch: CGFloat = 44
+}
+
+struct FitnessFilledButtonStyle: ButtonStyle {
+    var compact = false
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(FitnessPalette.accentInk)
+            .padding(.horizontal, compact ? 12 : 14)
+            .frame(minHeight: compact ? 32 : FitnessControls.touch)
+            .background {
+                RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                    .fill(FitnessPalette.accent.opacity(configuration.isPressed ? 0.84 : 1))
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+struct FitnessOutlineButtonStyle: ButtonStyle {
+    var quiet = false
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(quiet ? FitnessPalette.muted : FitnessPalette.ink)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: FitnessControls.touch)
+            .background {
+                RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                    .fill(fill(isPressed: configuration.isPressed))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                    .stroke(FitnessPalette.line, lineWidth: 1)
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+
+    private func fill(isPressed: Bool) -> Color {
+        if isPressed {
+            return FitnessPalette.surfaceMuted
+        }
+        return quiet ? .clear : FitnessPalette.surface
+    }
+}
+
+extension ToolbarContent {
+    @ToolbarContentBuilder
+    func fitnessBareBackground() -> some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
 extension View {
     func fitnessChrome() -> some View {
         scrollContentBackground(.hidden)

@@ -190,10 +190,11 @@ private struct ActiveRoutineView: View {
                                 .frame(maxWidth: .infinity)
                         } else {
                             Text("Finish Routine")
+                                .font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(FitnessFilledButtonStyle())
                     .disabled(!session.items.allSatisfy(\.isCompleted) || viewModel.completingSessionID != nil)
                     .padding()
                     .background(.bar)

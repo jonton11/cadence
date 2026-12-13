@@ -7,7 +7,7 @@ struct ActiveWorkoutView: View {
     @State private var isConfirmingSkip = false
     @State private var isShowingExerciseSwap = false
     @State private var isShowingNewExercise = false
-    @State private var isSavingSet = false
+    @State private var isLoggingSet = false
 
     init(
         session: WorkoutSession,
@@ -26,25 +26,31 @@ struct ActiveWorkoutView: View {
     var body: some View {
         ScrollView {
             if let activeExercise {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     statusBanners
                     exerciseSwitcher
                     exerciseHeading(activeExercise)
-                    sessionControls
 
-                    if viewModel.currentSet != nil {
-                        LoadRepEditor(viewModel: viewModel, exercise: activeExercise)
+                    if viewModel.restEndsAt != nil {
+                        RestPanel(viewModel: viewModel)
+                    } else if let currentSet = viewModel.currentSet {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Set \(currentSet.position) of \(activeExercise.workoutSessionSets.count)")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(FitnessPalette.muted)
+                            Text(prescriptionLine(currentSet, loadType: activeExercise.selectedExercise.loadType))
+                                .font(.title.weight(.semibold))
+                                .foregroundStyle(FitnessPalette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
                     } else {
                         Text("All planned sets for this exercise have been logged.")
                             .font(.subheadline)
                             .foregroundStyle(FitnessPalette.muted)
                     }
 
-                    if viewModel.restEndsAt != nil {
-                        RestTimerBanner(viewModel: viewModel, restSeconds: activeExercise.restSeconds)
-                    }
-
-                    SetResultList(viewModel: viewModel, exercise: activeExercise)
+                    SetResultList(exercise: activeExercise)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -58,23 +64,8 @@ struct ActiveWorkoutView: View {
             }
         }
         .background(FitnessPalette.canvas)
-        .safeAreaInset(edge: .bottom) {
-            if viewModel.currentSet != nil {
-                Button {
-                    saveCurrentSet()
-                } label: {
-                    Label("Complete Set", systemImage: "checkmark")
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(FitnessPalette.accent)
-                .disabled(isSavingSet)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 10)
-                .background(FitnessPalette.canvas)
-            }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            primaryAction
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -102,17 +93,7 @@ struct ActiveWorkoutView: View {
                 }
             }
 
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Finish") {
-                    Task {
-                        _ = await viewModel.finishWorkout()
-                    }
-                }
-                .disabled(viewModel.session.status != .active)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .tint(FitnessPalette.accent)
-
+            ToolbarItem(placement: .primaryAction) {
                 workoutMenu
             }
         }
@@ -148,6 +129,11 @@ struct ActiveWorkoutView: View {
             }
         } message: {
             Text("Completed sets are preserved. Remaining sets will be marked not performed.")
+        }
+        .sheet(isPresented: $isLoggingSet) {
+            LogSetSheet(viewModel: viewModel) {
+                isLoggingSet = false
+            }
         }
         .confirmationDialog(
             "Cancel this workout?",
@@ -195,32 +181,34 @@ struct ActiveWorkoutView: View {
     }
 
     private var exerciseSwitcher: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             Text("Exercises")
-                .font(.caption.weight(.semibold))
+                .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 16) {
                     ForEach(orderedExercises) { exercise in
                         let isSelected = exercise.id == viewModel.selectedExercise?.id
                         Button {
                             viewModel.selectExercise(exercise)
                         } label: {
                             Text(exercise.selectedExercise.name)
-                                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                .font(.subheadline)
+                                .fontWeight(isSelected ? .semibold : .regular)
                                 .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .overlay(alignment: .bottom) {
+                                    if isSelected {
+                                        Rectangle()
+                                            .fill(FitnessPalette.accent)
+                                            .frame(height: 1)
+                                            .offset(y: 4)
+                                    }
+                                }
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(isSelected ? FitnessPalette.ink : FitnessPalette.muted)
-                        .background(isSelected ? FitnessPalette.accentSoft : FitnessPalette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(isSelected ? FitnessPalette.accent : FitnessPalette.line, lineWidth: 1)
-                        }
+                        .frame(minHeight: FitnessControls.touch)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
@@ -235,36 +223,44 @@ struct ActiveWorkoutView: View {
                 .foregroundStyle(FitnessPalette.muted)
 
             Text(exercise.selectedExercise.name)
-                .font(.largeTitle.weight(.semibold))
+                .font(.title.weight(.semibold))
                 .foregroundStyle(FitnessPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(exerciseSubtitle(exercise))
-                .font(.subheadline)
-                .foregroundStyle(FitnessPalette.muted)
+            if let subtitle = exerciseSubtitle(exercise) {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
         }
     }
 
-    private var sessionControls: some View {
-        HStack(spacing: 8) {
-            Button {
-                isShowingExerciseSwap = true
-            } label: {
-                Label("Substitute", systemImage: "arrow.left.arrow.right")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+    @ViewBuilder
+    private var primaryAction: some View {
+        if viewModel.restEndsAt != nil {
+            Button("End rest") {
+                viewModel.dismissRest()
             }
-            .disabled(!viewModel.canModifySelectedExercise || viewModel.substitutionOptions.isEmpty)
-
+            .buttonStyle(FitnessOutlineButtonStyle())
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+            .background(FitnessPalette.canvas)
+        } else if viewModel.currentSet != nil {
             Button {
-                isConfirmingSkip = true
+                viewModel.resetLoggingDraft()
+                isLoggingSet = true
             } label: {
-                Label("Skip exercise", systemImage: "forward.end")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                Text("Log Set")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
             }
-            .disabled(viewModel.currentSet == nil)
+            .buttonStyle(FitnessFilledButtonStyle())
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+            .background(FitnessPalette.canvas)
         }
-        .buttonStyle(.bordered)
-        .tint(FitnessPalette.ink)
     }
 
     private var workoutMenu: some View {
@@ -290,6 +286,17 @@ struct ActiveWorkoutView: View {
             }
             .disabled(!viewModel.canModifySelectedExercise)
 
+            Divider()
+
+            Button {
+                Task {
+                    _ = await viewModel.finishWorkout()
+                }
+            } label: {
+                Label("Finish Workout", systemImage: "checkmark.circle")
+            }
+            .disabled(viewModel.session.status != .active)
+
             Button(role: .destructive) {
                 isConfirmingCancel = true
             } label: {
@@ -314,7 +321,19 @@ struct ActiveWorkoutView: View {
         (orderedExercises.firstIndex { $0.id == exercise.id } ?? 0) + 1
     }
 
-    private func exerciseSubtitle(_ exercise: WorkoutSessionExercise) -> String {
+    private func prescriptionLine(_ set: WorkoutSessionSet, loadType: LoadType) -> String {
+        let load = prescribedLoadText(set.plannedLoadValue, loadType: loadType)
+        let reps = prescribedRepsText(min: set.targetRepMin, max: set.targetRepMax)
+        if load.value == "—" {
+            return reps
+        }
+        if let unit = load.unit {
+            return "\(load.value) \(unit) × \(reps)"
+        }
+        return "\(load.value) × \(reps)"
+    }
+
+    private func exerciseSubtitle(_ exercise: WorkoutSessionExercise) -> String? {
         var parts: [String] = []
         if exercise.label != exercise.selectedExercise.name {
             parts.append(exercise.label)
@@ -322,26 +341,15 @@ struct ActiveWorkoutView: View {
         if exercise.selectedExercise.loadType != .none {
             parts.append(exercise.selectedExercise.loadType.label)
         }
-        let completed = viewModel.completedSetCount(for: exercise)
-        parts.append("\(completed) of \(exercise.workoutSessionSets.count) sets logged")
+        guard !parts.isEmpty else {
+            return nil
+        }
         return parts.joined(separator: " · ")
     }
 
     private var skipConfirmationTitle: String {
         let name = activeExercise?.selectedExercise.name ?? "this exercise"
         return "Skip \(name)?"
-    }
-
-    private func saveCurrentSet() {
-        guard !isSavingSet else {
-            return
-        }
-
-        isSavingSet = true
-        Task {
-            _ = await viewModel.saveCurrentSet()
-            isSavingSet = false
-        }
     }
 
     private func elapsedLabel(at now: Date) -> String {
@@ -354,178 +362,251 @@ struct ActiveWorkoutView: View {
     }
 }
 
-private struct LoadRepEditor: View {
+private struct RestPanel: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 72
     @ObservedObject var viewModel: ActiveWorkoutViewModel
-    let exercise: WorkoutSessionExercise
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 10) {
-                loadCard
-                repsCard
-            }
-
-            VStack(spacing: 10) {
-                loadCard
-                repsCard
-            }
-        }
-    }
-
-    private var loadCard: some View {
-        valueCard(title: "Load") {
-            if exercise.selectedExercise.loadType.usesSteppedLoad {
-                HStack(spacing: 8) {
-                    StepperButton(systemName: "minus", label: "Decrease load") {
-                        viewModel.adjustLoad(by: -1)
-                    }
-
-                    TextField("Load", text: $viewModel.loadDraft)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.center)
-                        .font(.largeTitle.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(FitnessPalette.ink)
-
-                    StepperButton(systemName: "plus", label: "Increase load") {
-                        viewModel.adjustLoad(by: 1)
-                    }
-                }
-
-                Text(loadCaption)
-                    .font(.caption)
-                    .foregroundStyle(FitnessPalette.muted)
-                    .frame(maxWidth: .infinity)
-            } else {
-                Text(exercise.selectedExercise.loadType.label)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-
-                TextField("Load", text: $viewModel.loadDraft)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .font(.body.monospacedDigit())
-            }
-        }
-    }
-
-    private var repsCard: some View {
-        valueCard(title: "Reps") {
-            HStack(spacing: 8) {
-                StepperButton(systemName: "minus", label: "Decrease reps") {
-                    viewModel.decrementReps()
-                }
-
-                TextField("Reps", text: $viewModel.repDraft)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.center)
-                    .font(.largeTitle.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(FitnessPalette.ink)
-
-                StepperButton(systemName: "plus", label: "Increase reps") {
-                    viewModel.incrementReps()
-                }
-            }
-
-            Text(repsCaption)
-                .font(.caption)
-                .foregroundStyle(FitnessPalette.muted)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func valueCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(FitnessPalette.muted)
-                .textCase(.uppercase)
-                .tracking(0.6)
-
-            content()
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
-        }
-    }
-
-    private var loadCaption: String {
-        guard let planned = viewModel.currentSet?.plannedLoadValue else {
-            return exercise.selectedExercise.loadType.shortLabel
-        }
-
-        return "Planned \(formatLoad(planned)) \(exercise.selectedExercise.loadType.shortLabel)"
-    }
-
-    private var repsCaption: String {
-        guard let currentSet = viewModel.currentSet else {
-            return "Logged reps"
-        }
-
-        if currentSet.targetRepMin == currentSet.targetRepMax {
-            return "Target \(currentSet.targetRepMin)"
-        }
-
-        return "Target \(currentSet.targetRepMin)–\(currentSet.targetRepMax)"
-    }
-}
-
-private struct RestTimerBanner: View {
-    @ObservedObject var viewModel: ActiveWorkoutViewModel
-    let restSeconds: Int
 
     var body: some View {
         if let restEndsAt = viewModel.restEndsAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(restText(restEndsAt: restEndsAt, now: context.date))
-                            .font(.largeTitle.monospacedDigit().weight(.semibold))
-                        Text("Rest · \(plannedRestLabel)")
+                let remaining = max(Int(restEndsAt.timeIntervalSince(context.date).rounded()), 0)
+                VStack(spacing: 20) {
+                    VStack(spacing: 2) {
+                        Text("Rest")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FitnessPalette.muted)
+                        Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
+                            .font(.system(size: timerSize, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(FitnessPalette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Rest, \(remaining / 60) minutes and \(remaining % 60) seconds remaining")
+
+                    if let upcoming = viewModel.upcomingSetPrescription {
+                        Text(upcomingLine(upcoming))
                             .font(.subheadline)
+                            .foregroundStyle(FitnessPalette.muted)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
                     }
-
-                    Spacer(minLength: 8)
-
-                    Button("Skip rest") {
-                        viewModel.dismissRest()
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(FitnessPalette.accentInk.opacity(0.16))
-                    .foregroundStyle(FitnessPalette.accentInk)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .foregroundStyle(FitnessPalette.accentInk)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(FitnessPalette.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .accessibilityElement(children: .combine)
+            }
+            .task(id: restEndsAt) {
+                let remaining = restEndsAt.timeIntervalSinceNow
+                if remaining > 0 {
+                    try? await Task.sleep(for: .seconds(remaining))
+                }
+                guard !Task.isCancelled, viewModel.restEndsAt == restEndsAt else {
+                    return
+                }
+                viewModel.dismissRest()
             }
         }
     }
 
-    private var plannedRestLabel: String {
-        String(format: "%d:%02d", restSeconds / 60, restSeconds % 60)
+    private func upcomingLine(_ upcoming: UpcomingSetPrescription) -> String {
+        let load = prescribedLoadText(upcoming.plannedLoadValue, loadType: upcoming.loadType)
+        let reps = prescribedRepsText(min: upcoming.targetRepMin, max: upcoming.targetRepMax)
+        let loadText = load.unit.map { "\(load.value) \($0)" } ?? load.value
+        let prescription = load.value == "—" ? reps : "\(loadText) × \(reps)"
+        let setLabel = "Set \(upcoming.setPosition) of \(upcoming.setCount)"
+        if upcoming.showsExerciseName {
+            return "Up next · \(upcoming.exerciseName) · \(setLabel) · \(prescription)"
+        }
+        return "Up next · \(setLabel) · \(prescription)"
+    }
+}
+
+private struct LogSetSheet: View {
+    @ObservedObject var viewModel: ActiveWorkoutViewModel
+    let onSaved: () -> Void
+    @State private var selectedReps: Int?
+    @State private var isOther = false
+    @State private var otherReps = ""
+    @State private var isSaving = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let exercise = viewModel.selectedExercise, let currentSet = viewModel.currentSet {
+                        Text("\(exercise.selectedExercise.name) · Set \(currentSet.position)")
+                            .font(.subheadline)
+                            .foregroundStyle(FitnessPalette.muted)
+
+                        if exercise.selectedExercise.loadType.usesSteppedLoad {
+                            loadEditor(for: currentSet, loadType: exercise.selectedExercise.loadType)
+                        } else {
+                            Text(exercise.selectedExercise.loadType.label)
+                                .font(.title2.weight(.semibold))
+                                .foregroundStyle(FitnessPalette.ink)
+                        }
+
+                        repChoices(for: currentSet)
+
+                        if let errorMessage = viewModel.errorMessage {
+                            Text(errorMessage)
+                                .font(.subheadline)
+                                .foregroundStyle(FitnessPalette.danger)
+                        }
+
+                        Button {
+                            save()
+                        } label: {
+                            Text("Save Set")
+                                .font(.body.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(FitnessFilledButtonStyle())
+                        .disabled(isSaving || chosenReps == nil)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(FitnessPalette.canvas)
+            .navigationTitle("Log Set")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(FitnessPalette.canvas)
     }
 
-    private func restText(restEndsAt: Date, now: Date) -> String {
-        let remainingSeconds = max(Int(restEndsAt.timeIntervalSince(now).rounded()), 0)
-        return String(format: "%d:%02d", remainingSeconds / 60, remainingSeconds % 60)
+    private var chosenReps: Int? {
+        if isOther {
+            guard let reps = Int(otherReps), reps > 0 else {
+                return nil
+            }
+            return reps
+        }
+        guard let selectedReps, selectedReps > 0 else {
+            return nil
+        }
+        return selectedReps
+    }
+
+    private func loadEditor(for set: WorkoutSessionSet, loadType: LoadType) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Load")
+                .font(.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .tracking(0.6)
+                .foregroundStyle(FitnessPalette.muted)
+
+            HStack(spacing: 12) {
+                StepperButton(systemName: "minus", label: "Decrease load") {
+                    viewModel.adjustLoad(by: -1)
+                }
+
+                TextField("Load", text: $viewModel.loadDraft)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.center)
+                    .font(.title.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(FitnessPalette.ink)
+                    .frame(minHeight: FitnessControls.touch)
+
+                StepperButton(systemName: "plus", label: "Increase load") {
+                    viewModel.adjustLoad(by: 1)
+                }
+            }
+
+            if let planned = set.plannedLoadValue {
+                Text("Prescribed \(formatLoad(planned)) \(loadType.shortLabel)")
+                    .font(.caption)
+                    .foregroundStyle(FitnessPalette.muted)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func repChoices(for set: WorkoutSessionSet) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Reps")
+                .font(.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .tracking(0.6)
+                .foregroundStyle(FitnessPalette.muted)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
+                if set.targetRepMin <= set.targetRepMax {
+                    ForEach(set.targetRepMin...set.targetRepMax, id: \.self) { value in
+                        repChip(
+                            title: "\(value)",
+                            selected: !isOther && selectedReps == value
+                        ) {
+                            isOther = false
+                            selectedReps = value
+                        }
+                        .accessibilityLabel("\(value) repetitions")
+                    }
+                }
+
+                repChip(title: "Other", selected: isOther) {
+                    isOther = true
+                    selectedReps = nil
+                }
+            }
+
+            if isOther {
+                TextField("Reps", text: $otherReps)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.center)
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(FitnessPalette.ink)
+                    .frame(minHeight: FitnessControls.touch)
+                    .onChange(of: otherReps) { _, newValue in
+                        viewModel.repDraft = newValue
+                    }
+            }
+        }
+    }
+
+    private func repChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: FitnessControls.touch)
+                .foregroundStyle(selected ? FitnessPalette.accentInk : FitnessPalette.ink)
+                .background {
+                    RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                        .fill(selected ? FitnessPalette.accent : FitnessPalette.surface)
+                }
+                .overlay {
+                    if !selected {
+                        RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                            .stroke(FitnessPalette.line, lineWidth: 1)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func save() {
+        guard !isSaving, let chosenReps else {
+            return
+        }
+        viewModel.repDraft = String(chosenReps)
+        isSaving = true
+        Task {
+            let didSave = await viewModel.saveCurrentSet()
+            isSaving = false
+            if didSave {
+                onSaved()
+            }
+        }
     }
 }
 
 private struct SetResultList: View {
-    @ObservedObject var viewModel: ActiveWorkoutViewModel
     let exercise: WorkoutSessionExercise
 
     var body: some View {
@@ -540,24 +621,17 @@ private struct SetResultList: View {
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(FitnessPalette.muted)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.bottom, 4)
 
             ForEach(orderedSets) { set in
+                Rectangle()
+                    .fill(FitnessPalette.line)
+                    .frame(height: 1)
                 SetResultRow(
                     workoutSet: set,
-                    loadType: exercise.selectedExercise.loadType,
-                    isCurrent: set.id == viewModel.currentSet?.id,
-                    loadDraft: viewModel.loadDraft,
-                    repDraft: viewModel.repDraft
+                    loadType: exercise.selectedExercise.loadType
                 )
             }
-        }
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
         }
     }
 
@@ -569,9 +643,6 @@ private struct SetResultList: View {
 private struct SetResultRow: View {
     let workoutSet: WorkoutSessionSet
     let loadType: LoadType
-    let isCurrent: Bool
-    let loadDraft: String
-    let repDraft: String
 
     var body: some View {
         HStack(spacing: 8) {
@@ -580,31 +651,30 @@ private struct SetResultRow: View {
                     .foregroundStyle(statusColor)
                     .frame(width: 18)
                 Text("\(workoutSet.position)")
-                    .font(.body.weight(.semibold))
+                    .font(.body)
                     .monospacedDigit()
             }
             .frame(width: 56, alignment: .leading)
 
             Text(loadText)
                 .font(.body.monospacedDigit())
-                .foregroundStyle(isUpcoming ? FitnessPalette.muted : FitnessPalette.ink)
+                .foregroundStyle(isPending ? FitnessPalette.muted : FitnessPalette.ink)
 
             Spacer(minLength: 8)
 
             Text(repsText)
-                .font(.body.monospacedDigit().weight(isCurrent ? .semibold : .regular))
-                .foregroundStyle(isUpcoming ? FitnessPalette.muted : FitnessPalette.ink)
+                .font(.body.monospacedDigit())
+                .foregroundStyle(isPending ? FitnessPalette.muted : FitnessPalette.ink)
                 .frame(width: 72, alignment: .trailing)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .background(isCurrent ? FitnessPalette.accentSoft : Color.clear)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Set \(workoutSet.position), \(loadText), \(repsText)")
     }
 
-    private var isUpcoming: Bool {
-        workoutSet.completionState == .pending && !isCurrent
+    private var isPending: Bool {
+        workoutSet.completionState == .pending
     }
 
     private var statusIcon: String {
@@ -614,25 +684,17 @@ private struct SetResultRow: View {
         if workoutSet.completionState.isPerformed {
             return "checkmark.circle.fill"
         }
-        return isCurrent ? "circle.inset.filled" : "circle"
+        return "circle"
     }
 
     private var statusColor: Color {
-        if workoutSet.completionState.isPerformed || isCurrent {
+        if workoutSet.completionState.isPerformed {
             return FitnessPalette.accent
         }
         return FitnessPalette.muted
     }
 
     private var loadText: String {
-        if isCurrent {
-            let trimmed = loadDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty {
-                return plannedLoadText
-            }
-            return "\(trimmed) \(loadType.shortLabel)".trimmingCharacters(in: .whitespaces)
-        }
-
         if workoutSet.completionState.isPerformed, let actual = workoutSet.actualLoadValue {
             return "\(formatLoad(actual)) \(loadType.shortLabel)".trimmingCharacters(in: .whitespaces)
         }
@@ -655,9 +717,6 @@ private struct SetResultRow: View {
     }
 
     private var repsText: String {
-        if isCurrent, !repDraft.isEmpty {
-            return repDraft
-        }
         if workoutSet.completionState == .notPerformed {
             return "Skipped"
         }
@@ -683,11 +742,29 @@ private struct StepperButton: View {
                 .frame(width: 44, height: 44)
                 .background(FitnessPalette.surfaceMuted)
                 .foregroundStyle(FitnessPalette.ink)
-                .clipShape(Circle())
+                .clipShape(RoundedRectangle(cornerRadius: FitnessControls.stepperRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
     }
+}
+
+private func prescribedLoadText(_ planned: Double?, loadType: LoadType) -> (value: String, unit: String?) {
+    if let planned {
+        let unit = loadType.shortLabel
+        return (formatLoad(planned), unit.isEmpty ? nil : unit)
+    }
+    if loadType == .bodyweight || loadType == .none {
+        return (loadType.label, nil)
+    }
+    return ("—", nil)
+}
+
+private func prescribedRepsText(min: Int, max: Int) -> String {
+    if min == max {
+        return "\(min) reps"
+    }
+    return "\(min)–\(max) reps"
 }
 
 private func formatLoad(_ value: Double) -> String {

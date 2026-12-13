@@ -44,23 +44,13 @@ struct ActiveWorkoutView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .accessibilityElement(children: .combine)
-
-                        Button {
-                            viewModel.resetLoggingDraft()
-                            isLoggingSet = true
-                        } label: {
-                            Text("Log Set")
-                                .font(.body.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(FitnessFilledButtonStyle())
                     } else {
                         Text("All planned sets for this exercise have been logged.")
                             .font(.subheadline)
                             .foregroundStyle(FitnessPalette.muted)
                     }
 
-                    SetResultList(viewModel: viewModel, exercise: activeExercise)
+                    SetResultList(exercise: activeExercise)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -74,6 +64,9 @@ struct ActiveWorkoutView: View {
             }
         }
         .background(FitnessPalette.canvas)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            primaryAction
+        }
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -234,9 +227,39 @@ struct ActiveWorkoutView: View {
                 .foregroundStyle(FitnessPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(exerciseSubtitle(exercise))
-                .font(.subheadline)
-                .foregroundStyle(FitnessPalette.muted)
+            if let subtitle = exerciseSubtitle(exercise) {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var primaryAction: some View {
+        if viewModel.restEndsAt != nil {
+            Button("End rest") {
+                viewModel.dismissRest()
+            }
+            .buttonStyle(FitnessOutlineButtonStyle())
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+            .background(FitnessPalette.canvas)
+        } else if viewModel.currentSet != nil {
+            Button {
+                viewModel.resetLoggingDraft()
+                isLoggingSet = true
+            } label: {
+                Text("Log Set")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(FitnessFilledButtonStyle())
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+            .background(FitnessPalette.canvas)
         }
     }
 
@@ -310,7 +333,7 @@ struct ActiveWorkoutView: View {
         return "\(load.value) × \(reps)"
     }
 
-    private func exerciseSubtitle(_ exercise: WorkoutSessionExercise) -> String {
+    private func exerciseSubtitle(_ exercise: WorkoutSessionExercise) -> String? {
         var parts: [String] = []
         if exercise.label != exercise.selectedExercise.name {
             parts.append(exercise.label)
@@ -318,8 +341,9 @@ struct ActiveWorkoutView: View {
         if exercise.selectedExercise.loadType != .none {
             parts.append(exercise.selectedExercise.loadType.label)
         }
-        let completed = viewModel.completedSetCount(for: exercise)
-        parts.append("\(completed) of \(exercise.workoutSessionSets.count) sets logged")
+        guard !parts.isEmpty else {
+            return nil
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -369,11 +393,6 @@ private struct RestPanel: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                     }
-
-                    Button("End rest") {
-                        viewModel.dismissRest()
-                    }
-                    .buttonStyle(FitnessOutlineButtonStyle())
                 }
             }
             .task(id: restEndsAt) {
@@ -588,7 +607,6 @@ private struct LogSetSheet: View {
 }
 
 private struct SetResultList: View {
-    @ObservedObject var viewModel: ActiveWorkoutViewModel
     let exercise: WorkoutSessionExercise
 
     var body: some View {
@@ -611,8 +629,7 @@ private struct SetResultList: View {
                     .frame(height: 1)
                 SetResultRow(
                     workoutSet: set,
-                    loadType: exercise.selectedExercise.loadType,
-                    isCurrent: set.id == viewModel.currentSet?.id
+                    loadType: exercise.selectedExercise.loadType
                 )
             }
         }
@@ -626,7 +643,6 @@ private struct SetResultList: View {
 private struct SetResultRow: View {
     let workoutSet: WorkoutSessionSet
     let loadType: LoadType
-    let isCurrent: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -635,31 +651,30 @@ private struct SetResultRow: View {
                     .foregroundStyle(statusColor)
                     .frame(width: 18)
                 Text("\(workoutSet.position)")
-                    .font(.body.weight(isCurrent ? .semibold : .regular))
+                    .font(.body)
                     .monospacedDigit()
             }
             .frame(width: 56, alignment: .leading)
 
             Text(loadText)
                 .font(.body.monospacedDigit())
-                .foregroundStyle(isUpcoming ? FitnessPalette.muted : FitnessPalette.ink)
+                .foregroundStyle(isPending ? FitnessPalette.muted : FitnessPalette.ink)
 
             Spacer(minLength: 8)
 
             Text(repsText)
-                .font(.body.monospacedDigit().weight(isCurrent ? .semibold : .regular))
-                .foregroundStyle(isUpcoming ? FitnessPalette.muted : FitnessPalette.ink)
+                .font(.body.monospacedDigit())
+                .foregroundStyle(isPending ? FitnessPalette.muted : FitnessPalette.ink)
                 .frame(width: 72, alignment: .trailing)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
-        .background(isCurrent ? FitnessPalette.accentSoft : Color.clear)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Set \(workoutSet.position), \(loadText), \(repsText)")
     }
 
-    private var isUpcoming: Bool {
-        workoutSet.completionState == .pending && !isCurrent
+    private var isPending: Bool {
+        workoutSet.completionState == .pending
     }
 
     private var statusIcon: String {
@@ -669,11 +684,11 @@ private struct SetResultRow: View {
         if workoutSet.completionState.isPerformed {
             return "checkmark.circle.fill"
         }
-        return isCurrent ? "circle.inset.filled" : "circle"
+        return "circle"
     }
 
     private var statusColor: Color {
-        if workoutSet.completionState.isPerformed || isCurrent {
+        if workoutSet.completionState.isPerformed {
             return FitnessPalette.accent
         }
         return FitnessPalette.muted

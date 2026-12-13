@@ -647,10 +647,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
     }
 
-    func completedSetCount(for exercise: WorkoutSessionExercise) -> Int {
-        exercise.workoutSessionSets.filter { $0.completionState != .pending }.count
-    }
-
     private var selectedExerciseIndex: Int? {
         guard let selectedExerciseID else {
             return nil

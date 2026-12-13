@@ -114,58 +114,21 @@ function App() {
   }
 
   return (
-    <>
+    <div className="app-frame">
       <nav className="app-nav" aria-label="Primary">
+        <p className="app-mark">Fitness</p>
         <div className="nav-sections">
-          <button
-            className={section === 'workouts' ? 'selected' : ''}
-            type="button"
-            onClick={() => setSection('workouts')}
-          >
-            Workouts
-          </button>
-          <button
-            className={section === 'routines' ? 'selected' : ''}
-            type="button"
-            onClick={() => setSection('routines')}
-          >
-            Routines
-          </button>
-          <button
-            className={section === 'history' ? 'selected' : ''}
-            type="button"
-            onClick={() => setSection('history')}
-          >
-            History
-          </button>
-          <button
-            className={section === 'activities' ? 'selected' : ''}
-            type="button"
-            onClick={() => setSection('activities')}
-          >
-            Activities
-          </button>
-          <button
-            className={section === 'exercises' ? 'selected' : ''}
-            type="button"
-            onClick={() => setSection('exercises')}
-          >
-            Exercises
-          </button>
-          <button
-            className={section === 'health' ? 'selected' : ''}
-            type="button"
-            onClick={() => setSection('health')}
-          >
-            Health
-          </button>
-          <button
-            className={section === 'settings' ? 'selected' : ''}
-            type="button"
-            onClick={() => setSection('settings')}
-          >
-            Settings
-          </button>
+          {navigationSections.map((item) => (
+            <button
+              className={section === item.id ? 'selected' : ''}
+              key={item.id}
+              type="button"
+              onClick={() => setSection(item.id)}
+            >
+              <NavIcon section={item.id} />
+              {item.label}
+            </button>
+          ))}
         </div>
         <div className="session-controls">
           <span>{authentication.user.email_address}</span>
@@ -174,24 +137,76 @@ function App() {
           </button>
         </div>
       </nav>
-      {signOutError ? (
-        <div className="nav-error" role="alert">
-          {signOutError}
-        </div>
+      <div className="app-stage">
+        {signOutError ? (
+          <div className="nav-error" role="alert">
+            {signOutError}
+          </div>
+        ) : null}
+        {section === 'workouts' ? <WorkoutTemplates /> : null}
+        {section === 'routines' ? <RoutineManager /> : null}
+        {section === 'activities' ? <ActivityManager /> : null}
+        {section === 'history' ? <WorkoutHistory /> : null}
+        {section === 'exercises' ? <ExerciseLibrary /> : null}
+        {section === 'health' ? <HealthOverview /> : null}
+        {section === 'settings' ? (
+          <AppearanceSettings
+            appearance={appearance}
+            onAppearanceChange={setAppearance}
+          />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+const navigationSections: { id: Section; label: string }[] = [
+  { id: 'workouts', label: 'Workouts' },
+  { id: 'routines', label: 'Routines' },
+  { id: 'exercises', label: 'Exercises' },
+  { id: 'history', label: 'History' },
+  { id: 'activities', label: 'Activities' },
+  { id: 'health', label: 'Health' },
+  { id: 'settings', label: 'Settings' },
+]
+
+function NavIcon({ section }: { section: Section }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {section === 'workouts' ? (
+        <path d="M4 9h16M7 9V7.5A1.5 1.5 0 0 1 8.5 6h7A1.5 1.5 0 0 1 17 7.5V9M7 9v6.5A1.5 1.5 0 0 0 8.5 17h7a1.5 1.5 0 0 0 1.5-1.5V9" />
       ) : null}
-      {section === 'workouts' ? <WorkoutTemplates /> : null}
-      {section === 'routines' ? <RoutineManager /> : null}
-      {section === 'activities' ? <ActivityManager /> : null}
-      {section === 'history' ? <WorkoutHistory /> : null}
-      {section === 'exercises' ? <ExerciseLibrary /> : null}
-      {section === 'health' ? <HealthOverview /> : null}
+      {section === 'routines' ? (
+        <path d="M8 7h11M8 12h11M8 17h11M5 7h.01M5 12h.01M5 17h.01" />
+      ) : null}
+      {section === 'exercises' ? <path d="M7 7h10M7 12h10M7 17h6" /> : null}
+      {section === 'history' ? (
+        <>
+          <circle cx="12" cy="12" r="7" />
+          <path d="M12 9v3.5l2 1.5" />
+        </>
+      ) : null}
+      {section === 'activities' ? <path d="M5 16.5 9 8l3 5 2-3 5 6.5" /> : null}
+      {section === 'health' ? (
+        <path d="M12 19s-6-3.6-6-8a3.4 3.4 0 0 1 6-1.6A3.4 3.4 0 0 1 18 11c0 4.4-6 8-6 8Z" />
+      ) : null}
       {section === 'settings' ? (
-        <AppearanceSettings
-          appearance={appearance}
-          onAppearanceChange={setAppearance}
-        />
+        <>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 4.5v2M12 17.5v2M4.5 12h2M17.5 12h2M6.4 6.4l1.4 1.4M16.2 16.2l1.4 1.4M17.6 6.4l-1.4 1.4M7.8 16.2l-1.4 1.4" />
+        </>
       ) : null}
-    </>
+    </svg>
   )
 }
 

@@ -151,6 +151,20 @@ final class ActiveWorkoutViewModel: ObservableObject {
         repDraft = String(max(currentValue - 1, 0))
     }
 
+    func adjustLoad(by steps: Int) {
+        let trimmedLoad = loadDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let currentValue = Double(trimmedLoad) ?? currentSet?.plannedLoadValue ?? 0
+        let configuredStep = selectedExercise?.progressionIncrement ?? 0
+        let step = configuredStep > 0 ? configuredStep : 1
+        let nextValue = max(0, currentValue + (Double(steps) * step))
+        loadDraft = nextValue.draftString
+        errorMessage = nil
+    }
+
+    func dismissRest() {
+        restEndsAt = nil
+    }
+
     func saveCurrentSet() async -> Bool {
         guard let exerciseIndex = selectedExerciseIndex,
               let setIndex = currentSetIndex,
@@ -936,6 +950,15 @@ private extension Array where Element == WorkoutSessionSetSyncIssue {
 
 private extension Double {
     var draftString: String {
-        return String(self)
+        let rounded = (self * 100).rounded() / 100
+        if rounded.rounded() == rounded {
+            return String(Int(rounded))
+        }
+
+        var text = String(format: "%.2f", rounded)
+        while text.contains(".") && (text.hasSuffix("0") || text.hasSuffix(".")) {
+            text.removeLast()
+        }
+        return text
     }
 }

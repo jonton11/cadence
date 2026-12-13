@@ -1432,6 +1432,34 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testActiveWorkoutAdjustsLoadByConfiguredIncrementAndDismissesRest() async {
+        let viewModel = ActiveWorkoutViewModel(
+            session: workoutSessionFixture(),
+            store: activeWorkoutStore(box: ActiveWorkoutStoreBox(state: nil)),
+            now: { Date(timeIntervalSince1970: 1_000) },
+            updateWorkoutSessionSet: { _, _ in
+                throw URLError(.notConnectedToInternet)
+            }
+        )
+
+        XCTAssertEqual(viewModel.loadDraft, "65")
+        viewModel.adjustLoad(by: 1)
+        XCTAssertEqual(viewModel.loadDraft, "70")
+        viewModel.adjustLoad(by: -3)
+        XCTAssertEqual(viewModel.loadDraft, "55")
+        viewModel.loadDraft = "2"
+        viewModel.adjustLoad(by: -1)
+        XCTAssertEqual(viewModel.loadDraft, "0")
+
+        let didSave = await viewModel.saveCurrentSet()
+
+        XCTAssertTrue(didSave)
+        XCTAssertNotNil(viewModel.restEndsAt)
+        viewModel.dismissRest()
+        XCTAssertNil(viewModel.restEndsAt)
+    }
+
+    @MainActor
     func testActiveWorkoutSkipExercisePreservesPerformedSetsAndQueuesRemainingSets() async {
         let box = ActiveWorkoutStoreBox(state: nil)
         var session = workoutSessionFixture()

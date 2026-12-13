@@ -65,6 +65,7 @@ struct RoutineHistoryView: View {
             }
         }
         .navigationTitle("Routine History")
+        .fitnessChrome()
         .refreshable {
             await viewModel.load()
         }

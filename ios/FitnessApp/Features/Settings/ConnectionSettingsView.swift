@@ -78,6 +78,7 @@ struct ConnectionSettingsView: View {
             }
         }
         .navigationTitle(isRequired ? "Connect" : "Settings")
+        .fitnessChrome()
     }
 
     private var healthSection: some View {

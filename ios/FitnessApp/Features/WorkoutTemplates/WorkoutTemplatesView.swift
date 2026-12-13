@@ -28,7 +28,7 @@ struct WorkoutTemplatesView: View {
                             }
                         } icon: {
                             Image(systemName: "checklist")
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(FitnessPalette.accent)
                         }
                     }
                 }
@@ -86,6 +86,7 @@ struct WorkoutTemplatesView: View {
                 }
             }
             .navigationTitle("Workouts")
+            .fitnessChrome()
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {

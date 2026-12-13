@@ -1,6 +1,26 @@
-# fitness-app
+# Fitness
 
-Personal fitness and health application tracker.
+Fitness is a personal training instrument and journal for one person. The iPhone app is for the workout in front of you: the suggested session, the current exercise, and the set you are logging. The web app is for the program around that workout: templates, routines, exercises, history, and the health readings synced from the phone.
+
+Both clients use the same Rails API. Rails calculates progression and the next session's targets. The iPhone app keeps the active workout on the device, so a session can be finished offline and synced later.
+
+## iPhone
+
+| Home | Active workout |
+|:---:|:---:|
+| <img src="docs/screenshots/ios-after-home-light.png" width="220" alt="Home with Upper A suggested, a start button, and recent basketball and recovery activities"> | <img src="docs/screenshots/ios-after-active-light.png" width="220" alt="Bench press during Upper A, with 80 kg, a target of 8–10 reps, and two completed sets"> |
+
+Home leads with the next workout, or the one already underway. During a session the current exercise stays on screen: load, reps, the sets already logged, and a control to complete the set. Rest is timed on the phone. Logging an activity and opening history stay one tap away.
+
+## Web
+
+| Templates | History | Health |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/web-after-workouts-light.png" width="280" alt="Upper A template with bench press and lat pulldown slots, loads, and set prescriptions"> | <img src="docs/screenshots/web-after-history-light.png" width="280" alt="A completed Upper A session with bench press and lat pulldown sets"> | <img src="docs/screenshots/web-after-health-light.png" width="280" alt="Health readings for weight, body fat, steps, energy, sleep, and resting heart rate"> |
+
+The web app is where the program is edited and reviewed. A workout template is the plan for one session: ordered slots, substitutes, prescriptions, and progression increments. A routine is a separate ordered list of exercises with its own targets. History shows the sets that were logged. Health shows the readings already synced from Apple Health.
+
+These screens use fictional training and health data.
 
 ## Apps
 

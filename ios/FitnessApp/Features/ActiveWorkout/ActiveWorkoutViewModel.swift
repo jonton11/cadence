@@ -105,6 +105,35 @@ final class ActiveWorkoutViewModel: ObservableObject {
         selectedExercise?.workoutSessionSets.sortedByPosition.first { $0.completionState == .pending }
     }
 
+    var upcomingSetPrescription: UpcomingSetPrescription? {
+        if let selectedExercise,
+           let set = selectedExercise.workoutSessionSets.sortedByPosition.first(where: { $0.completionState == .pending }) {
+            return UpcomingSetPrescription(
+                exerciseName: selectedExercise.selectedExercise.name,
+                showsExerciseName: false,
+                setPosition: set.position,
+                setCount: selectedExercise.workoutSessionSets.count,
+                plannedLoadValue: set.plannedLoadValue,
+                loadType: selectedExercise.selectedExercise.loadType,
+                targetRepMin: set.targetRepMin,
+                targetRepMax: set.targetRepMax
+            )
+        }
+
+        let exercises = session.exercises.sortedByPosition
+        let laterExercises = exercises.filter { exercise in
+            guard let selectedPosition = selectedExercise?.position else {
+                return true
+            }
+            return exercise.position > selectedPosition
+        }
+        return pendingPrescription(in: laterExercises) ?? pendingPrescription(in: exercises)
+    }
+
+    func resetLoggingDraft() {
+        prepareDraftForCurrentSet()
+    }
+
     var isSessionComplete: Bool {
         session.exercises.allSatisfy { exercise in
             exercise.workoutSessionSets.allSatisfy { $0.completionState != .pending }
@@ -704,6 +733,25 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
     }
 
+    private func pendingPrescription(in exercises: [WorkoutSessionExercise]) -> UpcomingSetPrescription? {
+        for exercise in exercises {
+            guard let set = exercise.workoutSessionSets.sortedByPosition.first(where: { $0.completionState == .pending }) else {
+                continue
+            }
+            return UpcomingSetPrescription(
+                exerciseName: exercise.selectedExercise.name,
+                showsExerciseName: true,
+                setPosition: set.position,
+                setCount: exercise.workoutSessionSets.count,
+                plannedLoadValue: set.plannedLoadValue,
+                loadType: exercise.selectedExercise.loadType,
+                targetRepMin: set.targetRepMin,
+                targetRepMax: set.targetRepMax
+            )
+        }
+        return nil
+    }
+
     private func prepareDraftForCurrentSet() {
         guard let currentSet else {
             repDraft = ""
@@ -743,6 +791,17 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
         workoutTemplate = template
     }
+}
+
+struct UpcomingSetPrescription: Equatable {
+    var exerciseName: String
+    var showsExerciseName: Bool
+    var setPosition: Int
+    var setCount: Int
+    var plannedLoadValue: Double?
+    var loadType: LoadType
+    var targetRepMin: Int
+    var targetRepMax: Int
 }
 
 private enum ActiveWorkoutValidationError: Error {

@@ -1455,6 +1455,11 @@ final class FitnessAppTests: XCTestCase {
 
         XCTAssertTrue(didSave)
         XCTAssertNotNil(viewModel.restEndsAt)
+        XCTAssertEqual(viewModel.upcomingSetPrescription?.setPosition, 2)
+        XCTAssertEqual(viewModel.upcomingSetPrescription?.plannedLoadValue, 65)
+        XCTAssertEqual(viewModel.upcomingSetPrescription?.targetRepMin, 5)
+        XCTAssertEqual(viewModel.upcomingSetPrescription?.targetRepMax, 8)
+        XCTAssertEqual(viewModel.upcomingSetPrescription?.showsExerciseName, false)
         viewModel.dismissRest()
         XCTAssertNil(viewModel.restEndsAt)
     }

@@ -245,7 +245,7 @@ struct ActiveWorkoutView: View {
                 .foregroundStyle(FitnessPalette.muted)
 
             Text(exercise.selectedExercise.name)
-                .font(.largeTitle.weight(.semibold))
+                .font(.title.weight(.semibold))
                 .foregroundStyle(FitnessPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -261,7 +261,7 @@ struct ActiveWorkoutView: View {
                 isShowingExerciseSwap = true
             } label: {
                 Label("Substitute", systemImage: "arrow.left.arrow.right")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
             }
             .disabled(!viewModel.canModifySelectedExercise || viewModel.substitutionOptions.isEmpty)
 
@@ -269,11 +269,11 @@ struct ActiveWorkoutView: View {
                 isConfirmingSkip = true
             } label: {
                 Label("Skip exercise", systemImage: "forward.end")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
             }
             .disabled(viewModel.currentSet == nil)
         }
-        .buttonStyle(FitnessOutlineButtonStyle())
+        .buttonStyle(FitnessOutlineButtonStyle(quiet: true))
     }
 
     private var workoutMenu: some View {
@@ -384,27 +384,20 @@ private struct LoadRepEditor: View {
     private var loadCard: some View {
         valueCard(title: "Load") {
             if exercise.selectedExercise.loadType.usesSteppedLoad {
-                TextField("Load", text: $viewModel.loadDraft)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .font(.largeTitle.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(FitnessPalette.ink)
-
-                HStack {
-                    StepperButton(systemName: "minus", label: "Decrease load") {
-                        viewModel.adjustLoad(by: -1)
-                    }
-                    Spacer(minLength: 8)
-                    StepperButton(systemName: "plus", label: "Increase load") {
-                        viewModel.adjustLoad(by: 1)
-                    }
+                adjustmentCluster(
+                    caption: loadCaption,
+                    decrementLabel: "Decrease load",
+                    incrementLabel: "Increase load",
+                    decrement: { viewModel.adjustLoad(by: -1) },
+                    increment: { viewModel.adjustLoad(by: 1) }
+                ) {
+                    TextField("Load", text: $viewModel.loadDraft)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
+                        .font(.largeTitle.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(FitnessPalette.ink)
                 }
-
-                Text(loadCaption)
-                    .font(.caption)
-                    .foregroundStyle(FitnessPalette.muted)
-                    .frame(maxWidth: .infinity)
             } else {
                 Text(exercise.selectedExercise.loadType.label)
                     .font(.title2.weight(.semibold))
@@ -421,32 +414,50 @@ private struct LoadRepEditor: View {
 
     private var repsCard: some View {
         valueCard(title: "Reps") {
-            TextField("Reps", text: $viewModel.repDraft)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .font(.largeTitle.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(FitnessPalette.ink)
-
-            HStack {
-                StepperButton(systemName: "minus", label: "Decrease reps") {
-                    viewModel.decrementReps()
-                }
-                Spacer(minLength: 8)
-                StepperButton(systemName: "plus", label: "Increase reps") {
-                    viewModel.incrementReps()
-                }
+            adjustmentCluster(
+                caption: repsCaption,
+                decrementLabel: "Decrease reps",
+                incrementLabel: "Increase reps",
+                decrement: { viewModel.decrementReps() },
+                increment: { viewModel.incrementReps() }
+            ) {
+                TextField("Reps", text: $viewModel.repDraft)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.center)
+                    .font(.largeTitle.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(FitnessPalette.ink)
             }
+        }
+    }
 
-            Text(repsCaption)
+    private func adjustmentCluster<Value: View>(
+        caption: String,
+        decrementLabel: String,
+        incrementLabel: String,
+        decrement: @escaping () -> Void,
+        increment: @escaping () -> Void,
+        @ViewBuilder value: () -> Value
+    ) -> some View {
+        VStack(spacing: 4) {
+            value()
+
+            HStack(spacing: 12) {
+                StepperButton(systemName: "minus", label: decrementLabel, action: decrement)
+                StepperButton(systemName: "plus", label: incrementLabel, action: increment)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            Text(caption)
                 .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         }
     }
 
     private func valueCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(FitnessPalette.muted)
@@ -455,7 +466,9 @@ private struct LoadRepEditor: View {
 
             content()
         }
-        .padding(12)
+        .padding(.horizontal, 8)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(FitnessPalette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

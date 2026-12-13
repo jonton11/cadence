@@ -120,22 +120,31 @@ struct FitnessFilledButtonStyle: ButtonStyle {
 }
 
 struct FitnessOutlineButtonStyle: ButtonStyle {
+    var quiet = false
+
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(FitnessPalette.ink)
+            .foregroundStyle(quiet ? FitnessPalette.muted : FitnessPalette.ink)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: FitnessControls.touch)
             .background {
                 RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
-                    .fill(configuration.isPressed ? FitnessPalette.surfaceMuted : FitnessPalette.surface)
+                    .fill(fill(isPressed: configuration.isPressed))
             }
             .overlay {
                 RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
                     .stroke(FitnessPalette.line, lineWidth: 1)
             }
             .opacity(isEnabled ? 1 : 0.45)
+    }
+
+    private func fill(isPressed: Bool) -> Color {
+        if isPressed {
+            return FitnessPalette.surfaceMuted
+        }
+        return quiet ? .clear : FitnessPalette.surface
     }
 }
 

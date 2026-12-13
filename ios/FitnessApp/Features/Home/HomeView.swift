@@ -84,10 +84,10 @@ struct HomeView: View {
     private var dateHeader: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Today")
-                .font(.subheadline)
+                .font(.caption)
                 .foregroundStyle(FitnessPalette.muted)
             Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                .font(.title2.weight(.semibold))
+                .font(.title3)
                 .foregroundStyle(FitnessPalette.ink)
         }
     }

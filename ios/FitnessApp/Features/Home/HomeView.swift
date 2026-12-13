@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HomeView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var activityViewModel: ActivitiesViewModel
     @StateObject private var workoutViewModel: WorkoutTemplatesViewModel
     @StateObject private var suggestionViewModel: WorkoutSuggestionViewModel
@@ -51,10 +52,9 @@ struct HomeView: View {
             .task {
                 await activityViewModel.load()
             }
-            .task {
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
                 await workoutViewModel.load()
-            }
-            .task {
                 await suggestionViewModel.load()
             }
             .sheet(item: $presentedKind) { kind in

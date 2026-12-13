@@ -47,6 +47,30 @@ final class FitnessLocalDatabase: @unchecked Sendable {
         }
     }
 
+    func data(forKeysWithPrefix prefix: String) throws -> [Data] {
+        try withLock {
+            let context = ModelContext(container)
+            let descriptor = FetchDescriptor<LocalDocument>(
+                predicate: #Predicate { $0.key.starts(with: prefix) }
+            )
+            return try context.fetch(descriptor).map(\.data)
+        }
+    }
+
+    func renameValue(forKey oldKey: String, to newKey: String) throws {
+        try withLock {
+            let context = ModelContext(container)
+            let source = FetchDescriptor<LocalDocument>(predicate: #Predicate { $0.key == oldKey })
+            guard let document = try context.fetch(source).first else { return }
+            let destination = FetchDescriptor<LocalDocument>(predicate: #Predicate { $0.key == newKey })
+            guard try context.fetchCount(destination) == 0 else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            document.key = newKey
+            try context.save()
+        }
+    }
+
     func save(_ data: Data, forKey key: String) throws {
         try withLock {
             let context = ModelContext(container)

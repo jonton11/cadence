@@ -17,23 +17,29 @@ struct WorkoutHistoryEntry: Equatable, Identifiable {
 @MainActor
 final class WorkoutHistoryViewModel: ObservableObject {
     @Published private(set) var entries: [WorkoutHistoryEntry] = []
+    @Published private(set) var cancellationSyncState: WorkoutHistoryEntry.SyncState?
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingMore = false
     @Published private(set) var canLoadMore = false
     @Published var errorMessage: String?
 
     private let activeWorkoutStore: ActiveWorkoutStore
+    private let retryFinishedWorkouts: (ActiveWorkoutStore) async throws -> Void
     private let listWorkoutSessions: (Int) async throws -> WorkoutSessionPage
     private var serverSessions: [WorkoutSession] = []
     private var nextOffset = 0
 
     init(
         activeWorkoutStore: ActiveWorkoutStore = .live,
+        retryFinishedWorkouts: @escaping (ActiveWorkoutStore) async throws -> Void = { store in
+            try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: store)
+        },
         listWorkoutSessions: @escaping (Int) async throws -> WorkoutSessionPage = { offset in
             try await WorkoutSessionAPIClient.live.listWorkoutSessions(offset: offset)
         }
     ) {
         self.activeWorkoutStore = activeWorkoutStore
+        self.retryFinishedWorkouts = retryFinishedWorkouts
         self.listWorkoutSessions = listWorkoutSessions
     }
 
@@ -47,26 +53,23 @@ final class WorkoutHistoryViewModel: ObservableObject {
             isLoading = false
         }
 
-        let localEntry: WorkoutHistoryEntry?
         var storeErrorMessage: String?
-
         do {
-            localEntry = try pendingLocalEntry()
+            entries = try mergedEntries()
+            try await retryFinishedWorkouts(activeWorkoutStore)
         } catch {
-            localEntry = nil
-            storeErrorMessage = "Could not load the workout awaiting sync."
+            storeErrorMessage = "Could not load workouts awaiting sync."
         }
 
         do {
             let page = try await listWorkoutSessions(0)
             serverSessions = page.sessions
             applyPagination(page)
-            entries = merge(localEntry: localEntry, serverSessions: serverSessions)
             errorMessage = storeErrorMessage
         } catch {
-            entries = merge(localEntry: localEntry, serverSessions: serverSessions)
             errorMessage = storeErrorMessage ?? "Could not refresh workout history."
         }
+        refreshEntries()
     }
 
     func loadMore() async {
@@ -90,59 +93,34 @@ final class WorkoutHistoryViewModel: ObservableObject {
         appendServerSessions(page.sessions)
         applyPagination(page)
 
-        let localEntry: WorkoutHistoryEntry?
+        errorMessage = nil
+        refreshEntries()
+    }
+
+    private func refreshEntries() {
         do {
-            localEntry = try pendingLocalEntry()
-            errorMessage = nil
+            entries = try mergedEntries()
         } catch {
-            localEntry = nil
-            errorMessage = "Could not load the workout awaiting sync."
+            entries = serverSessions.map { WorkoutHistoryEntry(session: $0, syncState: nil) }
+            errorMessage = "Could not load workouts awaiting sync."
         }
-
-        entries = merge(localEntry: localEntry, serverSessions: serverSessions)
     }
 
-    private func pendingLocalEntry() throws -> WorkoutHistoryEntry? {
-        guard let state = try activeWorkoutStore.load(),
-              state.session.status == .completed else {
-            return nil
+    private func mergedEntries() throws -> [WorkoutHistoryEntry] {
+        let pending = try activeWorkoutStore.pendingWorkouts()
+        let cancellations = pending.filter { $0.session.status == .canceled }
+        cancellationSyncState = cancellations.isEmpty ? nil :
+            (cancellations.contains(where: \.needsAttention) ? .needsAttention : .pending)
+        let localEntries = pending.compactMap { state -> WorkoutHistoryEntry? in
+            guard state.session.status == .completed else { return nil }
+            return WorkoutHistoryEntry(session: state.session, syncState: state.needsAttention ? .needsAttention : .pending)
         }
-
-        let syncState: WorkoutHistoryEntry.SyncState?
-
-        if !state.syncIssues.isEmpty {
-            syncState = .needsAttention
-        } else if state.pendingSessionCreation != nil ||
-                    !state.pendingSetUpdates.isEmpty ||
-                    state.pendingSessionUpdate != nil {
-            syncState = .pending
-        } else {
-            syncState = nil
+        let localIDs = Set(localEntries.map(\.id))
+        let remoteEntries = serverSessions.compactMap { session -> WorkoutHistoryEntry? in
+            guard !localIDs.contains(session.id) else { return nil }
+            return WorkoutHistoryEntry(session: session, syncState: nil)
         }
-
-        guard let syncState else {
-            return nil
-        }
-
-        return WorkoutHistoryEntry(session: state.session, syncState: syncState)
-    }
-
-    private func merge(
-        localEntry: WorkoutHistoryEntry?,
-        serverSessions: [WorkoutSession]
-    ) -> [WorkoutHistoryEntry] {
-        var mergedEntries = serverSessions.map {
-            WorkoutHistoryEntry(session: $0, syncState: nil)
-        }
-
-        if let localEntry {
-            mergedEntries.removeAll { $0.id == localEntry.id }
-            mergedEntries.append(localEntry)
-        }
-
-        return mergedEntries.sorted {
-            $0.session.startedAt > $1.session.startedAt
-        }
+        return (localEntries + remoteEntries).sorted { $0.session.startedAt > $1.session.startedAt }
     }
 
     private func appendServerSessions(_ sessions: [WorkoutSession]) {

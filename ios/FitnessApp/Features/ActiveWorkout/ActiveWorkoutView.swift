@@ -101,6 +101,9 @@ struct ActiveWorkoutView: View {
         .task {
             await viewModel.retryPendingSync()
         }
+        .onChange(of: viewModel.session.status) { _, status in
+            if status != .active { dismiss() }
+        }
         .sheet(isPresented: $isShowingExerciseSwap) {
             WorkoutExerciseSubstitutionView(viewModel: viewModel)
         }
@@ -142,10 +145,7 @@ struct ActiveWorkoutView: View {
         ) {
             Button("Cancel Workout", role: .destructive) {
                 Task {
-                    let didCancel = await viewModel.cancelWorkout()
-                    if didCancel && viewModel.pendingSyncCount == 0 {
-                        dismiss()
-                    }
+                    _ = await viewModel.cancelWorkout()
                 }
             }
         } message: {
@@ -597,11 +597,8 @@ private struct LogSetSheet: View {
         viewModel.repDraft = String(chosenReps)
         isSaving = true
         Task {
-            let didSave = await viewModel.saveCurrentSet()
+            _ = await viewModel.saveCurrentSet(onSaved: onSaved)
             isSaving = false
-            if didSave {
-                onSaved()
-            }
         }
     }
 }

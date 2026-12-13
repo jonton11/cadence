@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WorkoutHistoryView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = WorkoutHistoryViewModel()
 
     var body: some View {
@@ -9,6 +10,14 @@ struct WorkoutHistoryView: View {
                 if let errorMessage = viewModel.errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
+                }
+
+                if let state = viewModel.cancellationSyncState {
+                    Label(
+                        state == .needsAttention ? "Workout cancellation needs attention" : "Workout cancellation pending",
+                        systemImage: state.systemImage
+                    )
+                    .foregroundStyle(state == .needsAttention ? .red : .orange)
                 }
 
                 Section {
@@ -56,10 +65,11 @@ struct WorkoutHistoryView: View {
                 }
             }
             .overlay {
-                if viewModel.isLoading && viewModel.entries.isEmpty {
+                if viewModel.isLoading && viewModel.entries.isEmpty && viewModel.cancellationSyncState == nil {
                     ProgressView()
                 } else if !viewModel.isLoading &&
                             viewModel.entries.isEmpty &&
+                            viewModel.cancellationSyncState == nil &&
                             viewModel.errorMessage == nil {
                     ContentUnavailableView(
                         "No Workouts Yet",
@@ -73,7 +83,8 @@ struct WorkoutHistoryView: View {
             .refreshable {
                 await viewModel.load()
             }
-            .task {
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
                 await viewModel.load()
             }
         }

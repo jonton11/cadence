@@ -36,6 +36,7 @@ struct ExercisesView: View {
                 }
             }
             .navigationTitle("Exercises")
+            .fitnessChrome()
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {

@@ -82,6 +82,7 @@ struct RoutinesView: View {
             }
         }
         .navigationTitle("Routines")
+        .fitnessChrome()
         .refreshable {
             await viewModel.load()
         }
@@ -105,7 +106,7 @@ private struct RoutineSessionRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "checklist")
-                .foregroundStyle(.blue)
+                .foregroundStyle(FitnessPalette.accent)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.routineName)

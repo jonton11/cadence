@@ -5,33 +5,46 @@ struct HomeView: View {
     @StateObject private var workoutViewModel: WorkoutTemplatesViewModel
     @StateObject private var suggestionViewModel: WorkoutSuggestionViewModel
     @State private var presentedKind: ActivityKind?
+    @State private var isChoosingActivity = false
     @State private var activeWorkoutSession: WorkoutSession?
+    private let onShowHistory: () -> Void
 
     init(
         activityViewModel: ActivitiesViewModel = ActivitiesViewModel(),
         workoutViewModel: WorkoutTemplatesViewModel = WorkoutTemplatesViewModel(),
-        suggestionViewModel: WorkoutSuggestionViewModel = WorkoutSuggestionViewModel()
+        suggestionViewModel: WorkoutSuggestionViewModel = WorkoutSuggestionViewModel(),
+        onShowHistory: @escaping () -> Void = {}
     ) {
         _activityViewModel = StateObject(wrappedValue: activityViewModel)
         _workoutViewModel = StateObject(wrappedValue: workoutViewModel)
         _suggestionViewModel = StateObject(wrappedValue: suggestionViewModel)
+        self.onShowHistory = onShowHistory
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                errorRows
-                activeWorkoutSection
-                suggestedWorkoutSection
-                quickLogSection
-                recentActivitySection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    dateHeader
+                    readinessHeader
+                    errorRows
+                    heroCard
+                    quickActions
+                    recentActivitySection
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .background(FitnessPalette.canvas)
             .overlay {
                 if activityViewModel.isLoading && activityViewModel.activities.isEmpty {
                     ProgressView()
                 }
             }
-            .navigationTitle("Home")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 await refresh()
             }
@@ -68,110 +81,216 @@ struct HomeView: View {
         }
     }
 
+    private var dateHeader: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Today")
+                .font(.subheadline)
+                .foregroundStyle(FitnessPalette.muted)
+            Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(FitnessPalette.ink)
+        }
+    }
+
+    private var readinessHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(workoutViewModel.activeSession == nil ? "Ready to train?" : "Workout in progress")
+                .font(.title.weight(.semibold))
+                .foregroundStyle(FitnessPalette.ink)
+            Text(workoutViewModel.activeSession == nil ? "Next up in your program." : "Resume the session already underway.")
+                .font(.subheadline)
+                .foregroundStyle(FitnessPalette.muted)
+        }
+    }
+
     @ViewBuilder
     private var errorRows: some View {
         if let errorMessage = activityViewModel.errorMessage {
             Label(errorMessage, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
+                .foregroundStyle(FitnessPalette.danger)
         }
 
         if let errorMessage = workoutViewModel.errorMessage {
             Label(errorMessage, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
+                .foregroundStyle(FitnessPalette.danger)
+        }
+
+        if let errorMessage = suggestionViewModel.errorMessage, suggestionViewModel.suggestion == nil {
+            Label(errorMessage, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(FitnessPalette.danger)
         }
     }
 
     @ViewBuilder
-    private var activeWorkoutSection: some View {
+    private var heroCard: some View {
         if let activeSession = workoutViewModel.activeSession {
-            Section("Active Workout") {
-                Button {
-                    activeWorkoutSession = activeSession
-                } label: {
-                    Label(activeSession.workoutTemplateName, systemImage: "play.circle.fill")
-                }
-            }
-        }
-    }
-
-    private var suggestedWorkoutSection: some View {
-        Section("Suggested") {
-            if suggestionViewModel.isLoading && suggestionViewModel.suggestion == nil {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-            } else if let suggestion = suggestionViewModel.suggestion {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(suggestion.workoutTemplateName)
-                        .font(.headline)
-
-                    if !suggestion.focusTags.isEmpty {
-                        Text(suggestion.focusTags.joined(separator: ", "))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Text(suggestion.recencyLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Button {
-                        startSuggestedWorkout(suggestion)
-                    } label: {
-                        Label("Start Workout", systemImage: "play.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(
-                        suggestedTemplate(for: suggestion) == nil ||
-                            workoutViewModel.activeSession != nil ||
-                            workoutViewModel.startingTemplateID != nil
-                    )
-                }
-                .padding(.vertical, 4)
-            } else if let errorMessage = suggestionViewModel.errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-            } else {
-                Text("No suggested workout yet.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var quickLogSection: some View {
-        Section("Quick Log") {
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 12),
-                    GridItem(.flexible(), spacing: 12)
-                ],
-                spacing: 12
+            sessionCard(
+                kicker: "Active workout",
+                title: activeSession.workoutTemplateName,
+                detail: "Session already started",
+                actionTitle: "Resume",
+                systemImage: "play.fill"
             ) {
+                activeWorkoutSession = activeSession
+            }
+        } else if suggestionViewModel.isLoading && suggestionViewModel.suggestion == nil {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 96)
+                .background(FitnessPalette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else if let suggestion = suggestionViewModel.suggestion {
+            sessionCard(
+                kicker: "Suggested workout",
+                title: suggestion.workoutTemplateName,
+                detail: suggestionDetail(suggestion),
+                actionTitle: "Start",
+                systemImage: "play.fill"
+            ) {
+                startSuggestedWorkout(suggestion)
+            }
+            .disabled(
+                suggestedTemplate(for: suggestion) == nil ||
+                    workoutViewModel.startingTemplateID != nil
+            )
+        } else if suggestionViewModel.errorMessage == nil {
+            Text("No suggested workout yet.")
+                .font(.subheadline)
+                .foregroundStyle(FitnessPalette.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(FitnessPalette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(FitnessPalette.line, lineWidth: 1)
+                }
+        }
+    }
+
+    private func sessionCard(
+        kicker: String,
+        title: String,
+        detail: String,
+        actionTitle: String,
+        systemImage: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(kicker)
+                .font(.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .tracking(0.6)
+                .foregroundStyle(FitnessPalette.muted)
+
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "dumbbell")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.accent)
+                    .frame(width: 44, height: 44)
+                    .background(FitnessPalette.accentSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(FitnessPalette.ink)
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(FitnessPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                Button(action: action) {
+                    Label(actionTitle, systemImage: systemImage)
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 84, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(FitnessPalette.accent)
+            }
+        }
+        .padding(16)
+        .background(FitnessPalette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(FitnessPalette.line, lineWidth: 1)
+        }
+    }
+
+    private var quickActions: some View {
+        HStack(spacing: 10) {
+            Button {
+                isChoosingActivity = true
+            } label: {
+                actionLabel("Log Activity", systemImage: "square.and.pencil")
+            }
+            .confirmationDialog("Log Activity", isPresented: $isChoosingActivity, titleVisibility: .visible) {
                 ForEach(ActivityKind.allCases) { kind in
-                    Button {
+                    Button(kind.title) {
                         presentedKind = kind
-                    } label: {
-                        Label(kind.title, systemImage: kind.systemImage)
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 48)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(kind.tint)
                 }
             }
-            .padding(.vertical, 4)
+
+            Button(action: onShowHistory) {
+                actionLabel("History", systemImage: "clock")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+            Text(title)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(FitnessPalette.muted)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(FitnessPalette.ink)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(FitnessPalette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(FitnessPalette.line, lineWidth: 1)
         }
     }
 
     private var recentActivitySection: some View {
-        Section("Recent Activity") {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Recent Activity")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(FitnessPalette.ink)
+
             if !activityViewModel.isLoading && activityViewModel.activities.isEmpty {
                 Text("No activities logged yet.")
-                    .foregroundStyle(.secondary)
-            }
-
-            ForEach(activityViewModel.activities) { activity in
-                ActivityRow(activity: activity)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+            } else if !activityViewModel.activities.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(activityViewModel.activities) { activity in
+                        ActivityRow(activity: activity)
+                        if activity.id != activityViewModel.activities.last?.id {
+                            Divider()
+                                .overlay(FitnessPalette.line)
+                        }
+                    }
+                }
+                .background(FitnessPalette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(FitnessPalette.line, lineWidth: 1)
+                }
             }
 
             if activityViewModel.canLoadMore {
@@ -182,12 +301,15 @@ struct HomeView: View {
                 } label: {
                     if activityViewModel.isLoadingMore {
                         ProgressView()
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     } else {
                         Text("Load More")
-                            .frame(maxWidth: .infinity)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
+                .buttonStyle(.bordered)
+                .tint(FitnessPalette.ink)
                 .disabled(activityViewModel.isLoadingMore)
             }
         }
@@ -201,6 +323,19 @@ struct HomeView: View {
 
     private func suggestedTemplate(for suggestion: WorkoutSuggestion) -> WorkoutTemplate? {
         workoutViewModel.templates.first { $0.id == suggestion.workoutTemplateID }
+    }
+
+    private func suggestionDetail(_ suggestion: WorkoutSuggestion) -> String {
+        var parts: [String] = []
+        if let template = suggestedTemplate(for: suggestion), !template.slots.isEmpty {
+            let count = template.slots.count
+            parts.append("\(count) \(count == 1 ? "exercise" : "exercises")")
+        }
+        if !suggestion.focusTags.isEmpty {
+            parts.append(suggestion.focusTags.joined(separator: ", "))
+        }
+        parts.append(suggestion.recencyLabel)
+        return parts.joined(separator: " · ")
     }
 
     private func startSuggestedWorkout(_ suggestion: WorkoutSuggestion) {
@@ -338,18 +473,19 @@ private struct ActivityRow: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(activity.kind.title)
                         .font(.headline)
+                        .foregroundStyle(FitnessPalette.ink)
 
                     Spacer()
 
                     Text(activity.startedAt.activityDateLabel)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FitnessPalette.muted)
                 }
 
                 if let duration = activity.durationLabel {
                     Text(duration)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FitnessPalette.muted)
                 }
 
                 if let notes = activity.notes {
@@ -360,11 +496,12 @@ private struct ActivityRow: View {
                 if !activity.focusTags.isEmpty {
                     Text(activity.focusTags.joined(separator: ", "))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(FitnessPalette.muted)
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 }
 
@@ -398,13 +535,13 @@ private extension ActivityKind {
     var tint: Color {
         switch self {
         case .restDay:
-            .indigo
+            FitnessPalette.muted
         case .basketball:
-            .orange
+            Color(red: 0.55, green: 0.38, blue: 0.27)
         case .recovery:
-            .green
+            FitnessPalette.accent
         case .other:
-            .blue
+            FitnessPalette.ink
         }
     }
 }

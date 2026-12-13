@@ -1,7 +1,16 @@
 import SwiftUI
 
+private enum FitnessTab: Hashable {
+    case home
+    case workouts
+    case history
+    case exercises
+    case settings
+}
+
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedTab = FitnessTab.home
 
     @StateObject private var connectionSettings: ConnectionSettingsViewModel
     @StateObject private var healthSync: HealthSyncViewModel
@@ -32,23 +41,27 @@ struct ContentView: View {
     }
 
     private var mainTabs: some View {
-        TabView {
-            HomeView()
+        TabView(selection: $selectedTab) {
+            HomeView(onShowHistory: { selectedTab = .history })
+                .tag(FitnessTab.home)
                 .tabItem {
                     Label("Home", systemImage: "house")
                 }
 
             WorkoutTemplatesView()
+                .tag(FitnessTab.workouts)
                 .tabItem {
                     Label("Workouts", systemImage: "figure.strengthtraining.traditional")
                 }
 
             WorkoutHistoryView()
+                .tag(FitnessTab.history)
                 .tabItem {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }
 
             ExercisesView()
+                .tag(FitnessTab.exercises)
                 .tabItem {
                     Label("Exercises", systemImage: "list.bullet.rectangle")
                 }
@@ -59,10 +72,13 @@ struct ContentView: View {
                     healthSyncViewModel: healthSync
                 )
             }
+            .tag(FitnessTab.settings)
             .tabItem {
                 Label("Settings", systemImage: "gearshape")
             }
         }
+        .toolbarBackground(FitnessPalette.canvas, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
         .task {
             await healthSync.syncIfEnabled()
         }

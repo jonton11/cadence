@@ -25,7 +25,7 @@ struct WorkoutHistoryView: View {
                             }
                         } icon: {
                             Image(systemName: "checklist.checked")
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(FitnessPalette.accent)
                         }
                     }
                 }
@@ -69,6 +69,7 @@ struct WorkoutHistoryView: View {
                 }
             }
             .navigationTitle("History")
+            .fitnessChrome()
             .refreshable {
                 await viewModel.load()
             }

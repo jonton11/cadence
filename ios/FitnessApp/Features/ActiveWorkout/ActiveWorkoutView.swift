@@ -65,10 +65,9 @@ struct ActiveWorkoutView: View {
                 } label: {
                     Label("Complete Set", systemImage: "checkmark")
                         .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(FitnessPalette.accent)
+                .buttonStyle(FitnessFilledButtonStyle())
                 .disabled(isSavingSet)
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -103,15 +102,16 @@ struct ActiveWorkoutView: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Finish") {
+                Button {
                     Task {
                         _ = await viewModel.finishWorkout()
                     }
+                } label: {
+                    Text("Finish")
+                        .font(.subheadline.weight(.semibold))
                 }
                 .disabled(viewModel.session.status != .active)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .tint(FitnessPalette.accent)
+                .buttonStyle(FitnessFilledButtonStyle(compact: true))
 
                 workoutMenu
             }
@@ -251,7 +251,7 @@ struct ActiveWorkoutView: View {
                 isShowingExerciseSwap = true
             } label: {
                 Label("Substitute", systemImage: "arrow.left.arrow.right")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.subheadline.weight(.semibold))
             }
             .disabled(!viewModel.canModifySelectedExercise || viewModel.substitutionOptions.isEmpty)
 
@@ -259,12 +259,11 @@ struct ActiveWorkoutView: View {
                 isConfirmingSkip = true
             } label: {
                 Label("Skip exercise", systemImage: "forward.end")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.subheadline.weight(.semibold))
             }
             .disabled(viewModel.currentSet == nil)
         }
-        .buttonStyle(.bordered)
-        .tint(FitnessPalette.ink)
+        .buttonStyle(FitnessOutlineButtonStyle())
     }
 
     private var workoutMenu: some View {
@@ -683,7 +682,7 @@ private struct StepperButton: View {
                 .frame(width: 44, height: 44)
                 .background(FitnessPalette.surfaceMuted)
                 .foregroundStyle(FitnessPalette.ink)
-                .clipShape(Circle())
+                .clipShape(RoundedRectangle(cornerRadius: FitnessControls.stepperRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

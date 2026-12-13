@@ -205,11 +205,8 @@ struct HomeView: View {
                 Button(action: action) {
                     Label(actionTitle, systemImage: systemImage)
                         .font(.body.weight(.semibold))
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 84, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(FitnessPalette.accent)
+                .buttonStyle(FitnessFilledButtonStyle())
             }
         }
         .padding(16)
@@ -308,8 +305,7 @@ struct HomeView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
-                .buttonStyle(.bordered)
-                .tint(FitnessPalette.ink)
+                .buttonStyle(FitnessOutlineButtonStyle())
                 .disabled(activityViewModel.isLoadingMore)
             }
         }

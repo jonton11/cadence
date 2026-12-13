@@ -95,6 +95,50 @@ enum FitnessPalette {
     }
 }
 
+enum FitnessControls {
+    static let radius: CGFloat = 8
+    static let stepperRadius: CGFloat = 6
+    static let touch: CGFloat = 44
+}
+
+struct FitnessFilledButtonStyle: ButtonStyle {
+    var compact = false
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(FitnessPalette.accentInk)
+            .padding(.horizontal, compact ? 12 : 14)
+            .frame(minHeight: compact ? 32 : FitnessControls.touch)
+            .background {
+                RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                    .fill(FitnessPalette.accent.opacity(configuration.isPressed ? 0.84 : 1))
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+struct FitnessOutlineButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(FitnessPalette.ink)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: FitnessControls.touch)
+            .background {
+                RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                    .fill(configuration.isPressed ? FitnessPalette.surfaceMuted : FitnessPalette.surface)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
+                    .stroke(FitnessPalette.line, lineWidth: 1)
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
 extension View {
     func fitnessChrome() -> some View {
         scrollContentBackground(.hidden)

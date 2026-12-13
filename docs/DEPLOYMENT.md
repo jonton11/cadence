@@ -1,0 +1,130 @@
+# Hosting Fitness
+
+Fitness runs as a Rails API, a PostgreSQL database and a static React build.
+The iPhone and browser use the same API. Choose where these run and how
+devices reach them without changing the application code.
+
+The [VM runbook](../deployment/README.md) gives a worked example using Docker
+Compose, Caddy, Tailscale and Oracle Cloud. The [hosting decision](decisions/001-hosting-strategy.md)
+explains the private Mac trial and records what has been verified.
+
+An intermittently available host can run the same stack. While it is asleep,
+the iPhone can keep training from cached plans. The browser, Health uploads
+and updated progression targets need the server. When the host returns,
+refresh Workouts to send pending sessions and fetch the latest plans.
+Check the last successful off-host backup after any long period asleep.
+
+## Build and configure
+
+| Component | What the host supplies |
+| --- | --- |
+| API | Build [the Rails image](../api/Dockerfile) with `api/` as its build context, or use the [pinned Ruby version](../api/.ruby-version) and bundled gems. Run `./bin/rails server` from the API directory. [Puma](../api/config/puma.rb) listens on `PORT`, default `3000`. |
+| Database | Persistent PostgreSQL. The [reference stack](../compose.production.yml) and CI use PostgreSQL 17. Configure Rails with `DATABASE_URL` or the individual [database settings](../api/config/database.yml) below. |
+| Web | In `web/`, use the [pinned Node version](../web/.nvmrc), run `npm ci` and `npm run build`, then serve `web/dist/`. The [reference web image](../deployment/caddy/Dockerfile) builds from the repository root. |
+
+Set `RAILS_ENV=production` and supply a unique, stable `SECRET_KEY_BASE` at
+runtime. Keep secrets outside Git, image layers, browser builds and public CI.
+For individual database settings use `POSTGRES_HOST`, `POSTGRES_PORT`,
+`POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. Use the connection
+security settings required by the database host.
+
+The [Compose environment example](../deployment/production.env.example) uses
+individual settings and a database service named `postgres`. The Compose file
+does not forward `DATABASE_URL` to Rails. A host running the API image directly
+can inject that URL into the API process.
+
+## Route traffic
+
+Give clients one stable, private HTTPS origin. Terminate TLS at a trusted
+proxy and restrict direct access to the application processes. Rails
+[assumes HTTPS](../api/config/environments/production.rb) and uses secure
+browser cookies. A public HTTPS URL with a login is still publicly reachable.
+Check whether the host automatically publishes ports declared in Docker
+images before starting a service.
+
+| Path | Destination |
+| --- | --- |
+| `/api/*` | Rails, preserving the path, cookies and `Authorization` header |
+| `/health` | Rails database check. Expect HTTP 200 with `{"status":"ok"}` when healthy and 503 when the database is unavailable. |
+| Other paths | Static web files, falling back to `index.html` for browser navigation |
+
+The [Caddy example](../deployment/caddy/Caddyfile) proxies to `api:3000` on
+the Compose network. On another platform, supply equivalent routing using the
+actual internal service address. The browser uses relative API paths.
+`VITE_API_PROXY_TARGET` only configures the development server.
+
+## Release safely
+
+1. Select the exact commit from `main` that passed CI. An operator initiates
+   the release. Build the artifacts before interrupting service.
+2. For an existing installation, pause writes and take a verified backup
+   before migrations. The [image entrypoint](../api/bin/docker-entrypoint)
+   runs `db:prepare` when starting the default Rails server. A platform that
+   starts the new image early could migrate before the backup.
+3. With the production environment set, run `bin/rails db:prepare` for a new
+   database or `bin/rails db:migrate` for an existing one. Start the services,
+   check `/health` through the proxy and verify that an unauthenticated
+   `GET /api/v1/workout_sessions` returns 401.
+4. For a new installation, [provision the owner and issue a device token](../README.md#single-user-authentication)
+   in the production Rails environment. Configure the iPhone with the HTTPS
+   origin and token. A restored database already contains its owner and token
+   digests.
+
+## Keep a recoverable copy
+
+Schedule full PostgreSQL dumps and retain pre-migration backups separately.
+Keep an encrypted, access-controlled copy that you can retrieve even if you
+lose the hosting account. Rehearse restores periodically, including on the Mac.
+
+The [backup scripts](../deployment/backup/) use `pg_dump` and verify archives
+by restoring into a disposable database. If the managed database role cannot
+create and drop databases, verify on a separate PostgreSQL instance. The
+[restore script](../deployment/backup/restore.sh) **drops and recreates the
+target database**. Use an isolated target for rehearsals.
+
+The [VM backup job](../deployment/scripts/backup-job.sh) also invokes an
+[Oracle-specific upload](../deployment/scripts/replicate-backups.sh). Other
+hosts need their own schedule and a way to store the independent copy.
+
+## Check a new host
+
+Use fictional records in an isolated client and database. Leave the everyday
+phone installation untouched. Check private access after a restart and sign
+in through the browser. Then try this [progression example](../api/test/services/workout_session_sets/update_test.rb).
+
+1. Create a new template with three working sets of 5–8 reps, starting load
+   65, increment 5 and manual next load 90. Refresh the test client's templates.
+2. Go offline, log 8 reps at 65 for every set and finish. Start a second
+   session from the cached template and cancel it. Relaunch offline and
+   check History for the pending completion. Reconnect, refresh Workouts
+   and verify exactly one completed session and one canceled session by ID.
+   Refresh again and check that the counts stay the same.
+3. Fetch the template again. Expect `calculated_next_load_value` of 70
+   and `planned_working_load_value` of 90 on the exercise option.
+4. Correct one set to 7 reps in web history. Fetch the template again and
+   check that the calculated load returns to 65 and the manual and planned
+   loads remain 90.
+
+## Move an existing installation
+
+Before moving real data, check the phone for pending workout creation, set
+updates, completion or cancellation, sync conflicts and a pending routine
+start. Reconcile them with the original server before the final backup.
+If that is impossible, preserve the phone state and resolve it against a
+restored copy before switching. A database dump cannot include unsent changes.
+
+Freeze writes, restore a final verified dump to a separate destination and
+compare IDs, counts and contents across all records. Include archived
+templates, slots, options, prescriptions, session snapshots, set results,
+routines, activities, health samples and manual and calculated targets.
+Compare the next plan from both installations. The web history page shows
+only a subset of the database.
+
+Keep **one writable installation**. After switching, verify synchronization
+and refresh the phone's templates. Changing the server URL or token
+[resets Health sync](../ios/FitnessApp/Features/Health/HealthSyncViewModel.swift).
+Re-enable it if previously enabled and verify the readings after replay.
+
+If verification fails before new writes, switch back to the preserved source.
+After new writes, freeze the destination and transfer its verified data back
+before reopening the original server. See the [Mac recovery example](../deployment/README.md#manual-mac-failover).

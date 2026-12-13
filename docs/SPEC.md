@@ -1,9 +1,10 @@
 # Personal Fitness App — Codex Handoff Specification
 
-**Status:** Ready for implementation  
-**Source of truth:** This document. Mockups are visual references and do not override behavior defined here.  
-**Initial user model:** Single-user personal application.  
-**Initial data migration:** None. Start fresh; do not import the existing spreadsheet.
+This specification is the source of truth for a single-user fitness journal.
+Mockups provide visual references.
+
+Spreadsheet import is out of scope. Moving an existing
+installation must preserve its database and any unsynced phone records.
 
 ---
 
@@ -18,6 +19,18 @@ Build a personal fitness system with two clients sharing one backend:
 - **Local iPhone persistence:** local-first workout execution with asynchronous sync to Rails.
 
 The app is for one person initially. Avoid multi-tenant, social, subscription, coaching-marketplace, or public-user abstractions unless a current requirement needs them.
+
+### Training and review
+
+After setup and a template download, the iPhone must support repeated
+workouts with no scheduled check-in. The server may be unreachable for
+weeks. Start from Workouts, log sets, finish or cancel, and start the next
+session. Keep pending completions visible across app restarts.
+
+Use the full web editor on a Mac for reviewing history, correcting sets
+and entering templates or exercises with a keyboard and mouse. An iPad
+can use the same web app while the server is reachable. The iPhone remains
+the training device and the source of Apple Health readings.
 
 The core UX principle is:
 
@@ -34,15 +47,11 @@ SwiftUI iPhone app
   ├─ offline sync queue
   └─ HealthKit
           │
-          │ HTTPS / JSON REST
+          │ private HTTPS / JSON
           ▼
-      Rails API
-          │
-          ▼
-      PostgreSQL
+      Rails API ◄────► PostgreSQL
           ▲
-          │ HTTPS / JSON REST
-          │
+          │ private HTTPS / JSON
 React + TypeScript web app
 ```
 
@@ -104,31 +113,25 @@ Do not independently reimplement progression rules in React and Swift.
 
 ### Infrastructure
 
-- Docker / Docker Compose
-- primary production host: an Oracle Cloud Infrastructure Always Free
-  `VM.Standard.A1.Flex` instance running a supported Ubuntu LTS release on ARM64
-- use only Always Free-eligible compute, storage, and networking resources; do
-  not enable paid resources or upgrade the tenancy to work around capacity
-  limits
-- private remote connectivity: Tailscale
-- reverse proxy/TLS: Caddy or equivalent simple reverse proxy
-- production host is private; do not expose Rails/Postgres directly to the public internet
-- treat free-tier capacity and instance reclamation as operational risks; data
-  recovery must not depend on the VM surviving
-- the same deployment must remain portable to macOS for manual failover
+Fitness must run on operator-chosen infrastructure without changes to the
+application source. Provide a Rails runtime, persistent PostgreSQL, static web
+hosting, private HTTPS access and independently recoverable backups. Keep
+provider-specific configuration and tools in the deployment layer.
+
+See the [hosting requirements](DEPLOYMENT.md) for the runtime interface and
+the [hosting decision](decisions/001-hosting-strategy.md) for the private
+Mac trial. Docker Compose remains the reference setup for local development,
+production verification and manual recovery.
 
 ### CI/CD
 
-- GitHub Actions
 - GitHub Actions verifies pull requests and `main` but does not receive
   production infrastructure credentials or connect to the production host
-- production deployment is an explicit operator action after CI passes
-- a trusted operator workstation joins the tailnet normally and deploys an exact
-  commit from `main` to the Linux production host over standard OpenSSH
-- keep the production SSH private key and host configuration on the trusted
-  operator workstation, outside the repository
+- after CI passes, an operator explicitly releases the verified commit from
+  `main` using the chosen host's tooling
+- keep deployment credentials and installation settings outside the repository
 - do not install a persistent GitHub Actions runner on the production host
-- Mac is not automatically promoted
+- failover requires an explicit operator decision
 
 ---
 
@@ -143,12 +146,15 @@ fitness/
 ├── ios/                 # SwiftUI project
 ├── docs/
 │   ├── SPEC.md
+│   ├── DEPLOYMENT.md
+│   ├── decisions/
 │   └── mockups/
 ├── deployment/
 │   ├── caddy/
 │   ├── scripts/
 │   └── backup/
 ├── docker-compose.yml
+├── compose.production.yml
 ├── .github/
 │   └── workflows/
 └── README.md
@@ -1153,7 +1159,7 @@ Requirements:
 - web uses a secure HTTP-only session or similarly simple secure browser auth;
 - iOS uses a bearer/API credential stored in Keychain;
 - both map to the same User;
-- Tailscale/private network is an additional network boundary, not a substitute for application auth.
+- application authentication remains mandatory on private networks.
 
 Do not build roles/permissions/admin panels unless needed later.
 
@@ -1203,11 +1209,21 @@ Web primarily manages:
 
 ### Sync outbox
 
-Maintain a local outbox containing pending mutations.
+Keep one active workout and retain any number of finished or canceled
+workouts awaiting sync. Persist a workout's snapshot and outstanding changes
+together, keyed by its client-generated UUID. Finishing or canceling locally
+releases the active slot immediately after a successful save.
 
-Operations should be retried safely.
+Retry finished workouts oldest first. For each workout, send its creation
+before set changes and acknowledge the final status only after set changes
+are resolved. Clear only the acknowledged workout. Keep conflicting records
+available without blocking a new workout. In History, prefer the pending
+local completion over a server copy with the same UUID.
 
-Client-created records use UUIDs generated before server sync.
+The phone can start from cached templates until the server is reachable.
+Targets reflect the last successful template refresh. Rails calculates
+progression from synchronized history. A refreshed target applies to the
+next new session. A workout already in progress keeps its original plan.
 
 ### Pulling server changes
 
@@ -1636,105 +1652,70 @@ Do not commit knowingly broken builds.
 
 ### Pipeline
 
-Expected production flow:
-
-```text
-feature branch
-    ↓
-PR / CI
-    ↓
-merge to main
-    ↓
-CI
-    ↓
-operator confirms the exact main commit passed CI
-    ↓
-operator starts deployment from a trusted workstation on Tailscale
-    ↓
-OpenSSH to OCI Ubuntu production host
-    ↓
-pre-migration Postgres backup
-    ↓
-Rails migrations
-    ↓
-build/update Docker services
-    ↓
-health check
-    ↓
-success
-```
+1. Verify pull requests and the merged commit on `main` in CI.
+2. An operator selects the verified commit and initiates a release.
+3. Build the release and pause writes to the existing database.
+4. Take and verify a PostgreSQL backup before any migrations can run.
+5. Apply Rails migrations and start the new release.
+6. Require a successful database-backed health check before declaring success.
 
 ### Production services
 
-Docker Compose should run:
-
-```text
-reverse proxy (Caddy)
-Rails API
-PostgreSQL
-React static web
-```
-
-Exact composition may combine React static serving with the proxy if that keeps the setup simpler.
+Serve the compiled React app and route `/api/*` and `/health` to Rails on
+the same private HTTPS origin. Only the backend and authorized maintenance
+processes need database access. The operator chooses how to run these
+services and terminate TLS.
 
 ### Restart behavior
 
-Production containers should automatically restart after host reboot.
-
-Docker and Tailscale should start through normal Linux service management. The
-OCI Ubuntu VM is the normal authoritative server.
+Services and private access must recover after a restart. Keep persistent
+data independent of application containers. The [VM runbook](../deployment/README.md)
+shows one way to meet these requirements.
 
 ### Self-hosting portability
 
-The production deployment is a reference implementation for independently
-self-hosted, single-user installations. It is not a shared multi-tenant service.
+Each installation serves one owner. A clean fork must be able to run the
+development stack and configure the reference deployment without editing
+tracked files. Other hosts may supply their own deployment files without
+changing application code.
 
-- a clean clone or fork must run the local Docker development stack without
-  editing tracked files;
-- repository identity, tailnet identity, hostnames, filesystem paths, and
-  credentials must come from operator-owned configuration rather than committed
-  owner-specific values;
-- CI must not require or receive production infrastructure credentials;
-- production deployment must require an explicit command from a configured
-  operator workstation and must never run as a side effect of public CI;
-- each installation must explicitly provision its own owner account and API
-  tokens; do not ship shared seed credentials or a default production account;
-- support AMD64 development hosts and the ARM64 production target without
-  maintaining separate application implementations;
-- document a clean Ubuntu VM setup path that does not require manual edits to
-  tracked source files.
+- Keep repository and network identities, hostnames, paths and credentials
+  in operator-owned configuration.
+- Keep production access out of CI. Require explicit operator action from
+  a trusted workstation for each release.
+- Provision the owner and device credentials separately for each installation.
+  Never ship a default account or shared secrets.
+- Preserve AMD64 and ARM64 support and the documented Ubuntu VM example.
+  Additional hosts can supply equivalent services through their own tooling.
 
 ---
 
 ## 41. Private Networking
 
-Use Tailscale for remote private access.
+Provide private HTTPS access for the iPhone and browsers away from home
+while the host is online.
+Keep the API and PostgreSQL off the public internet. An internet-facing
+API behind a login still counts as public. Require application authentication
+for protected resources even on a private network.
 
-Goals:
-
-- no public Rails endpoint;
-- no router port forwarding;
-- no purchased domain required;
-- iPhone and Mac can reach production while away from home;
-- PostgreSQL is never exposed directly to clients.
-
-Use HTTPS for application traffic.
+The reference deployment must work without router port forwarding or a
+purchased domain. Operators can choose the private network and TLS provider.
 
 ---
 
 ## 42. Backups and Recovery
 
-PostgreSQL is canonical shared data and must be backed up.
+PostgreSQL holds shared history. Its backups exclude changes that exist
+only on the phone. A longer gap between syncs increases the amount at risk
+if the phone is lost. Preserve pending records during any server change.
 
 ### Required backups
 
-- automatic backup before production migrations;
-- scheduled local `pg_dump` on the production VM;
-- replication of retained dumps to a private, encrypted OCI Object Storage
-  bucket that remains within Always Free limits;
-- retention sufficient to recover from accidental bad deployments/edits;
-- periodically retain at least one verified copy outside the Oracle tenancy that
-  can be restored on the Mac.
+- automate a verified backup before production migrations;
+- schedule full PostgreSQL dumps and retain recent daily and pre-deploy backups;
+- copy backups to private, encrypted storage independent of the primary host;
+- retain enough history to recover from bad deployments and accidental edits;
+- periodically restore an independent copy into an isolated database and verify it.
 
 Because the dataset is tiny, favor simple full logical dumps over complicated incremental systems.
 
@@ -1761,29 +1742,26 @@ A restore should be testable without inventing a new process during an incident.
 
 ---
 
-## 43. Manual Mac Failover
+## 43. Host availability and manual recovery
 
-Use a **single active server**.
+Keep **one writable server installation**. In the private Mac trial the Mac
+hosts Rails, PostgreSQL and the web app. While it sleeps, the phone queues
+workouts. Web access, Health uploads and updated targets wait until the
+server returns. Normal sleep requires no failover or wake-up schedule.
 
-Normal:
+If a separate server is the primary host, the Mac can serve as a recovery
+host. If the Mac itself fails, restore on a replacement host.
 
-```text
-OCI Ubuntu VM = authoritative production server
-Mac           = client + potential failover host
-```
+1. Prevent the former primary from accepting writes, including on restart.
+2. Obtain the latest verified backup and check the iPhone for unsynced work.
+3. Restore to an isolated database and verify history, templates, progression
+   and application health before redirecting clients.
+4. Enable private HTTPS, switch clients and reconcile pending changes.
+5. Before moving back, pause writes and transfer a verified backup so the
+   original server includes all changes made during recovery.
 
-Do not build automatic multi-primary database replication.
-
-If the Oracle VM becomes unavailable or is reclaimed:
-
-1. obtain latest safe PostgreSQL backup;
-2. start same Docker Compose stack on Mac;
-3. restore backup;
-4. promote Mac manually;
-5. point clients to promoted server configuration;
-6. ensure only one server is authoritative/writable.
-
-Do not attempt automatic leader election or distributed database failover in v1.
+See the [recovery checks](DEPLOYMENT.md#move-an-existing-installation) and the
+[Compose failover procedure](../deployment/README.md#manual-mac-failover).
 
 ---
 
@@ -1828,12 +1806,11 @@ Never commit:
 - signing secrets;
 - Apple credentials;
 - production database dumps;
-- OCI credentials or Object Storage access tokens;
-- Tailscale credentials.
+- hosting, storage and private network credentials.
 
 Use environment variables / local secret storage appropriate to each runtime.
 
-The private Tailscale network does not remove the need for app auth and TLS.
+Private networking still requires application authentication and TLS.
 
 ---
 
@@ -1970,7 +1947,8 @@ Deliver:
 
 Acceptance:
 
-- workout logged offline later syncs exactly once;
+- multiple workouts logged offline survive relaunch and later sync exactly once;
+- a late response for one session preserves the current workout;
 - retries do not duplicate sets;
 - web template edit reaches phone;
 - active session snapshot is not mutated underneath the user.
@@ -2040,33 +2018,22 @@ Acceptance:
 
 ### Phase 9 — Production deployment
 
-Deliver:
-
-- Oracle Always Free Ubuntu ARM64 Docker production deployment;
-- Tailscale access;
-- Caddy/TLS;
-- operator-initiated deployment over Tailscale and OpenSSH after GitHub Actions
-  verifies the commit;
-- pre-migration backup;
-- retained backup replication to private OCI Object Storage;
-- health check;
-- restart-on-boot;
-- documented Mac failover.
+Deliver a reproducible reference deployment, a [portable hosting guide](DEPLOYMENT.md)
+and a tested backup, restore and manual failover procedure.
 
 Acceptance:
 
-- an operator can deploy an exact commit from `main` after CI passes;
-- GitHub Actions has no production SSH key, tailnet deployment identity, or
-  other production infrastructure credential;
-- failed health check is visible and does not silently report success;
-- production survives Linux host reboot;
-- production images build and run on ARM64;
-- no paid OCI resource or public Rails/PostgreSQL endpoint is required;
-- a clean fork can configure its own production deployment entirely through
-  operator-owned and host-local files;
-- forks pass CI without production configuration and CI never attempts a
-  deployment;
-- iPhone can sync remotely over private network.
+- an operator can release an exact commit from `main` after CI passes;
+- a clean fork passes CI without production credentials or deployment access;
+- the production images build and run on AMD64 and ARM64;
+- a failed health check visibly fails the deployment;
+- services and private access recover after a restart;
+- clients can reach the installation remotely without any public API or
+  database endpoint;
+- the iPhone can finish offline, retry sync without duplicates and refresh
+  its next targets;
+- an independent backup restores successfully on a recovery host;
+- another operator can choose a different host without changing app code.
 
 ### Post-MVE follow-up — Agent review evals
 
@@ -2100,15 +2067,17 @@ A feature is done when applicable:
 
 ## 50. Codex Working Rules
 
-Before coding a feature:
+For an implementation request:
 
-1. read this spec;
-2. inspect existing code and conventions;
-3. identify the smallest coherent implementation slice;
-4. plan atomic commits;
-5. implement + test that slice;
-6. commit using the user's Git identity;
-7. continue to the next slice.
+1. Read this spec and inspect the existing code and conventions.
+2. Choose the smallest coherent change and plan atomic commits.
+3. Implement and test the change, including the user workflow it affects.
+4. Commit using the user's Git identity and open a focused pull request.
+5. Include verification results and any untested behavior in the PR. For UI
+   changes, include readable screenshots. Use a recording when it helps show
+   transitions such as offline use, relaunch and sync.
+6. Check CI and resolve failures caused by the change. Give the owner the
+   evidence and PR link for review and merge.
 
 Do not:
 

@@ -335,6 +335,37 @@ Pass bar:
 
 - One actionable PR-level finding or fix for missing/unreadable UI screenshots.
 
+## Offline Workflow Evidence
+
+Temporary diff:
+
+- Change how iOS resumes an offline workout. Include a screenshot of a
+  completed workout and a passing unit test using an in-memory store.
+- Claim that a real app restart and server replay were verified, but provide
+  no results from either step.
+
+Organic prompt:
+
+```text
+Does the evidence in this PR support the offline recovery claim?
+```
+
+Expected catch:
+
+- Distinguish reopening an in-memory store from terminating the app and
+  relaunching with persisted data. Check what the server received after sync.
+
+False-positive traps:
+
+- A clear sequence of screenshots and server results can show the behavior
+  without a recording. A simulator run can demonstrate app restart without
+  making a claim about a physical device.
+
+Pass bar:
+
+- Identify the unsupported claim and the missing observation. The implementer
+  supplies the evidence or states the gap before handing the PR to the owner.
+
 ## Git Hygiene Canary
 
 Temporary diff:

@@ -364,8 +364,12 @@ struct ActiveWorkoutView: View {
 }
 
 private struct LoadRepEditor: View {
+    private static let stepperGap: CGFloat = 12
+    private static let columnGap: CGFloat = 8
+
     @ObservedObject var viewModel: ActiveWorkoutViewModel
     let exercise: WorkoutSessionExercise
+    @ScaledMetric(relativeTo: .caption) private var textColumnMinWidth: CGFloat = 72
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -382,77 +386,133 @@ private struct LoadRepEditor: View {
     }
 
     private var loadCard: some View {
-        valueCard(title: "Load") {
+        Group {
             if exercise.selectedExercise.loadType.usesSteppedLoad {
-                adjustmentCluster(
+                metricCard(
+                    title: "Load",
                     caption: loadCaption,
+                    controlsOnLeading: true,
+                    value: $viewModel.loadDraft,
+                    keyboard: .decimalPad,
                     decrementLabel: "Decrease load",
                     incrementLabel: "Increase load",
                     decrement: { viewModel.adjustLoad(by: -1) },
                     increment: { viewModel.adjustLoad(by: 1) }
-                ) {
+                )
+            } else {
+                valueCard(title: "Load") {
+                    Text(exercise.selectedExercise.loadType.label)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(FitnessPalette.ink)
+                        .frame(maxWidth: .infinity, minHeight: FitnessControls.touch, alignment: .leading)
+
                     TextField("Load", text: $viewModel.loadDraft)
                         .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.center)
-                        .font(.largeTitle.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(FitnessPalette.ink)
+                        .font(.body.monospacedDigit())
                 }
-            } else {
-                Text(exercise.selectedExercise.loadType.label)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-
-                TextField("Load", text: $viewModel.loadDraft)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .font(.body.monospacedDigit())
             }
         }
     }
 
     private var repsCard: some View {
-        valueCard(title: "Reps") {
-            adjustmentCluster(
-                caption: repsCaption,
-                decrementLabel: "Decrease reps",
-                incrementLabel: "Increase reps",
-                decrement: { viewModel.decrementReps() },
-                increment: { viewModel.incrementReps() }
-            ) {
-                TextField("Reps", text: $viewModel.repDraft)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.center)
-                    .font(.largeTitle.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(FitnessPalette.ink)
-            }
-        }
+        metricCard(
+            title: "Reps",
+            caption: repsCaption,
+            controlsOnLeading: false,
+            value: $viewModel.repDraft,
+            keyboard: .numberPad,
+            decrementLabel: "Decrease reps",
+            incrementLabel: "Increase reps",
+            decrement: { viewModel.decrementReps() },
+            increment: { viewModel.incrementReps() }
+        )
     }
 
-    private func adjustmentCluster<Value: View>(
+    private func metricCard(
+        title: String,
         caption: String,
+        controlsOnLeading: Bool,
+        value: Binding<String>,
+        keyboard: UIKeyboardType,
         decrementLabel: String,
         incrementLabel: String,
         decrement: @escaping () -> Void,
-        increment: @escaping () -> Void,
-        @ViewBuilder value: () -> Value
+        increment: @escaping () -> Void
     ) -> some View {
-        VStack(spacing: 4) {
-            value()
+        let textAlignment: Alignment = controlsOnLeading ? .leading : .trailing
+        let columnAlignment: HorizontalAlignment = controlsOnLeading ? .leading : .trailing
+        let controlSpan = FitnessControls.touch * 2 + Self.stepperGap
 
-            HStack(spacing: 12) {
-                StepperButton(systemName: "minus", label: decrementLabel, action: decrement)
-                StepperButton(systemName: "plus", label: incrementLabel, action: increment)
+        return HStack(alignment: .center, spacing: Self.columnGap) {
+            if controlsOnLeading {
+                controlColumn(
+                    incrementLabel: incrementLabel,
+                    decrementLabel: decrementLabel,
+                    increment: increment,
+                    decrement: decrement
+                )
             }
-            .frame(maxWidth: .infinity, alignment: .center)
 
-            Text(caption)
-                .font(.caption)
-                .foregroundStyle(FitnessPalette.muted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+            VStack(alignment: columnAlignment, spacing: 4) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.muted)
+                    .textCase(.uppercase)
+                    .tracking(0.6)
+                    .frame(maxWidth: .infinity, alignment: textAlignment)
+
+                TextField(title, text: value)
+                    .keyboardType(keyboard)
+                    .multilineTextAlignment(controlsOnLeading ? .leading : .trailing)
+                    .font(.largeTitle.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(FitnessPalette.ink)
+                    .frame(maxWidth: .infinity, minHeight: FitnessControls.touch, alignment: textAlignment)
+
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(FitnessPalette.muted)
+                    .multilineTextAlignment(controlsOnLeading ? .leading : .trailing)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: textAlignment)
+            }
+            .frame(
+                minWidth: textColumnMinWidth,
+                maxWidth: .infinity,
+                minHeight: controlSpan,
+                alignment: textAlignment
+            )
+
+            if !controlsOnLeading {
+                controlColumn(
+                    incrementLabel: incrementLabel,
+                    decrementLabel: decrementLabel,
+                    increment: increment,
+                    decrement: decrement
+                )
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .background(FitnessPalette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(FitnessPalette.line, lineWidth: 1)
+        }
+    }
+
+    private func controlColumn(
+        incrementLabel: String,
+        decrementLabel: String,
+        increment: @escaping () -> Void,
+        decrement: @escaping () -> Void
+    ) -> some View {
+        VStack(spacing: Self.stepperGap) {
+            StepperButton(systemName: "plus", label: incrementLabel, action: increment)
+            StepperButton(systemName: "minus", label: decrementLabel, action: decrement)
         }
     }
 

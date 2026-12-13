@@ -8,9 +8,9 @@ Both clients use the same Rails API. Rails calculates progression and the next s
 
 | Home | Active workout |
 |:---:|:---:|
-| <img src="docs/screenshots/ios-after-home-light.png" width="220" alt="Home with Upper A suggested, a start button, and recent basketball and recovery activities"> | <img src="docs/screenshots/ios-after-active-light.png" width="220" alt="Bench press ready for set 3, showing 80 kg × 8–10 reps and Log Set"> |
+| <img src="docs/screenshots/ios-after-home-light.png" width="220" alt="Home with Upper A suggested, a start button, and recent basketball and recovery activities"> | <img src="docs/screenshots/ios-after-active-light.png" width="220" alt="Bench press ready for set 3, showing 80 kg × 8–10 reps, with Log Set at the bottom"> |
 
-Home leads with the next workout, or the one already underway. During a session the current exercise stays on screen: load, reps, the sets already logged, and a control to complete the set. Rest is timed on the phone. Logging an activity and opening history stay one tap away.
+Home leads with the next workout, or the one already underway. During a session the current exercise stays on screen with the prescribed load and reps for the set you are on. Log Set records what you performed, then the phone times the rest. Logging an activity and opening history stay one tap away.
 
 ## Web
 

@@ -24,7 +24,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 22) {
                     dateHeader
                     readinessHeader
                     errorRows
@@ -32,9 +32,9 @@ struct HomeView: View {
                     quickActions
                     recentActivitySection
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 20)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(FitnessPalette.canvas)
@@ -87,7 +87,7 @@ struct HomeView: View {
                 .font(.subheadline)
                 .foregroundStyle(FitnessPalette.muted)
             Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                .font(.title3)
+                .font(.title2.weight(.semibold))
                 .foregroundStyle(FitnessPalette.ink)
         }
     }
@@ -95,7 +95,7 @@ struct HomeView: View {
     private var readinessHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workoutViewModel.activeSession == nil ? "Ready to train?" : "Workout in progress")
-                .font(.title2)
+                .font(.title.weight(.semibold))
                 .foregroundStyle(FitnessPalette.ink)
             Text(workoutViewModel.activeSession == nil ? "Next up in your program." : "Resume the session already underway.")
                 .font(.subheadline)
@@ -166,16 +166,23 @@ struct HomeView: View {
         systemImage: String,
         action: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(kicker)
-                .font(.caption)
+                .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
                 .tracking(0.6)
                 .foregroundStyle(FitnessPalette.muted)
 
             HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "dumbbell")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.accent)
+                    .frame(width: 40, height: 40)
+                    .background(FitnessPalette.accentSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous))
+
                 Text(title)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(FitnessPalette.ink)
                     .lineLimit(1)
 
@@ -195,10 +202,18 @@ struct HomeView: View {
                     .lineLimit(1)
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(FitnessPalette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(FitnessPalette.line, lineWidth: 1)
+        }
     }
 
     private var quickActions: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 10) {
             Button {
                 isChoosingActivity = true
             } label: {
@@ -212,38 +227,31 @@ struct HomeView: View {
                 }
             }
 
-            Divider()
-                .frame(height: 16)
-                .overlay(FitnessPalette.line)
-
             Button(action: onShowHistory) {
                 actionLabel("History", systemImage: "clock")
             }
         }
-        .buttonStyle(.plain)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(FitnessPalette.line)
-                .frame(height: 1)
-        }
+        .buttonStyle(FitnessOutlineButtonStyle())
     }
 
     private func actionLabel(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Image(systemName: systemImage)
             Text(title)
                 .lineLimit(1)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundStyle(FitnessPalette.muted)
         }
-        .font(.subheadline)
-        .foregroundStyle(FitnessPalette.ink)
-        .frame(maxWidth: .infinity, minHeight: FitnessControls.touch)
+        .font(.subheadline.weight(.medium))
     }
 
     private var recentActivitySection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Recent activity")
-                .font(.subheadline)
-                .foregroundStyle(FitnessPalette.muted)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(FitnessPalette.ink)
 
             if !activityViewModel.isLoading && activityViewModel.activities.isEmpty {
                 Text("No activities logged yet.")
@@ -257,8 +265,15 @@ struct HomeView: View {
                             Rectangle()
                                 .fill(FitnessPalette.line)
                                 .frame(height: 1)
+                                .padding(.leading, 16)
                         }
                     }
+                }
+                .background(FitnessPalette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(FitnessPalette.line, lineWidth: 1)
                 }
             }
 
@@ -433,12 +448,12 @@ private struct ActivityRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: activity.kind.systemImage)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(activity.kind.tint)
-                    .frame(width: 16)
+                    .frame(width: 20)
 
                 Text(activity.kind.title)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(FitnessPalette.ink)
 
                 if let duration = activity.durationLabel {
@@ -459,10 +474,11 @@ private struct ActivityRow: View {
                     .font(.caption)
                     .foregroundStyle(FitnessPalette.muted)
                     .lineLimit(1)
-                    .padding(.leading, 24)
+                    .padding(.leading, 28)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 }
 

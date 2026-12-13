@@ -34,12 +34,16 @@ struct ActiveWorkoutView: View {
                     if viewModel.restEndsAt != nil {
                         RestPanel(viewModel: viewModel)
                     } else if let currentSet = viewModel.currentSet {
-                        SetPrescriptionView(
-                            eyebrow: "Set \(currentSet.position) of \(activeExercise.workoutSessionSets.count)",
-                            loadText: prescriptionLoad(currentSet, loadType: activeExercise.selectedExercise.loadType).value,
-                            loadUnit: prescriptionLoad(currentSet, loadType: activeExercise.selectedExercise.loadType).unit,
-                            repsText: prescriptionReps(currentSet)
-                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Set \(currentSet.position) of \(activeExercise.workoutSessionSets.count)")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(FitnessPalette.muted)
+                            Text(prescriptionLine(currentSet, loadType: activeExercise.selectedExercise.loadType))
+                                .font(.title.weight(.semibold))
+                                .foregroundStyle(FitnessPalette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
 
                         Button {
                             viewModel.resetLoggingDraft()
@@ -95,30 +99,6 @@ struct ActiveWorkoutView: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    Task {
-                        _ = await viewModel.finishWorkout()
-                    }
-                } label: {
-                    Text("Finish")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(FitnessPalette.accentInk)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 14)
-                        .frame(minWidth: 76, minHeight: 32)
-                        .background(
-                            FitnessPalette.accent,
-                            in: RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous)
-                        )
-                        .opacity(viewModel.session.status == .active ? 1 : 0.45)
-                }
-                .buttonStyle(.plain)
-                .disabled(viewModel.session.status != .active)
-            }
-            .fitnessBareBackground()
 
             ToolbarItem(placement: .primaryAction) {
                 workoutMenu
@@ -283,6 +263,17 @@ struct ActiveWorkoutView: View {
             }
             .disabled(!viewModel.canModifySelectedExercise)
 
+            Divider()
+
+            Button {
+                Task {
+                    _ = await viewModel.finishWorkout()
+                }
+            } label: {
+                Label("Finish Workout", systemImage: "checkmark.circle")
+            }
+            .disabled(viewModel.session.status != .active)
+
             Button(role: .destructive) {
                 isConfirmingCancel = true
             } label: {
@@ -307,15 +298,16 @@ struct ActiveWorkoutView: View {
         (orderedExercises.firstIndex { $0.id == exercise.id } ?? 0) + 1
     }
 
-    private func prescriptionLoad(
-        _ set: WorkoutSessionSet,
-        loadType: LoadType
-    ) -> (value: String, unit: String?) {
-        prescribedLoadText(set.plannedLoadValue, loadType: loadType)
-    }
-
-    private func prescriptionReps(_ set: WorkoutSessionSet) -> String {
-        prescribedRepsText(min: set.targetRepMin, max: set.targetRepMax)
+    private func prescriptionLine(_ set: WorkoutSessionSet, loadType: LoadType) -> String {
+        let load = prescribedLoadText(set.plannedLoadValue, loadType: loadType)
+        let reps = prescribedRepsText(min: set.targetRepMin, max: set.targetRepMax)
+        if load.value == "—" {
+            return reps
+        }
+        if let unit = load.unit {
+            return "\(load.value) \(unit) × \(reps)"
+        }
+        return "\(load.value) × \(reps)"
     }
 
     private func exerciseSubtitle(_ exercise: WorkoutSessionExercise) -> String {
@@ -346,96 +338,42 @@ struct ActiveWorkoutView: View {
     }
 }
 
-private struct SetPrescriptionView: View {
-    let eyebrow: String
-    let loadText: String
-    let loadUnit: String?
-    let repsText: String
-    var prominent = true
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(eyebrow)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FitnessPalette.muted)
-
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(loadText)
-                    .font(prominent ? .largeTitle.weight(.semibold) : .title.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(FitnessPalette.ink)
-                if let loadUnit {
-                    Text(loadUnit)
-                        .font(prominent ? .title3 : .body)
-                        .foregroundStyle(FitnessPalette.muted)
-                }
-            }
-
-            Text(repsText)
-                .font(prominent ? .title2 : .title3)
-                .foregroundStyle(FitnessPalette.ink)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(eyebrow), \(loadText) \(loadUnit ?? ""), \(repsText)")
-    }
-}
-
 private struct RestPanel: View {
+    @ScaledMetric(relativeTo: .largeTitle) private var timerSize: CGFloat = 72
     @ObservedObject var viewModel: ActiveWorkoutViewModel
 
     var body: some View {
         if let restEndsAt = viewModel.restEndsAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let remaining = max(Int(restEndsAt.timeIntervalSince(context.date).rounded()), 0)
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
+                VStack(spacing: 20) {
+                    VStack(spacing: 2) {
                         Text("Rest")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(FitnessPalette.muted)
                         Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
-                            .font(.largeTitle.monospacedDigit().weight(.semibold))
+                            .font(.system(size: timerSize, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundStyle(FitnessPalette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                     }
+                    .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Rest, \(remaining / 60) minutes and \(remaining % 60) seconds remaining")
+
+                    if let upcoming = viewModel.upcomingSetPrescription {
+                        Text(upcomingLine(upcoming))
+                            .font(.subheadline)
+                            .foregroundStyle(FitnessPalette.muted)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
 
                     Button("End rest") {
                         viewModel.dismissRest()
                     }
                     .buttonStyle(FitnessOutlineButtonStyle())
-
-                    if let upcoming = viewModel.upcomingSetPrescription {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Up next")
-                                .font(.caption.weight(.semibold))
-                                .textCase(.uppercase)
-                                .tracking(0.6)
-                                .foregroundStyle(FitnessPalette.muted)
-
-                            if upcoming.showsExerciseName {
-                                Text(upcoming.exerciseName)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(FitnessPalette.ink)
-                            }
-
-                            let load = prescribedLoadText(upcoming.plannedLoadValue, loadType: upcoming.loadType)
-                            SetPrescriptionView(
-                                eyebrow: "Set \(upcoming.setPosition) of \(upcoming.setCount)",
-                                loadText: load.value,
-                                loadUnit: load.unit,
-                                repsText: prescribedRepsText(min: upcoming.targetRepMin, max: upcoming.targetRepMax),
-                                prominent: false
-                            )
-                        }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(FitnessPalette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(FitnessPalette.line, lineWidth: 1)
-                        }
-                    }
                 }
             }
             .task(id: restEndsAt) {
@@ -450,11 +388,24 @@ private struct RestPanel: View {
             }
         }
     }
+
+    private func upcomingLine(_ upcoming: UpcomingSetPrescription) -> String {
+        let load = prescribedLoadText(upcoming.plannedLoadValue, loadType: upcoming.loadType)
+        let reps = prescribedRepsText(min: upcoming.targetRepMin, max: upcoming.targetRepMax)
+        let loadText = load.unit.map { "\(load.value) \($0)" } ?? load.value
+        let prescription = load.value == "—" ? reps : "\(loadText) × \(reps)"
+        let setLabel = "Set \(upcoming.setPosition) of \(upcoming.setCount)"
+        if upcoming.showsExerciseName {
+            return "Up next · \(upcoming.exerciseName) · \(setLabel) · \(prescription)"
+        }
+        return "Up next · \(setLabel) · \(prescription)"
+    }
 }
 
 private struct LogSetSheet: View {
     @ObservedObject var viewModel: ActiveWorkoutViewModel
     let onSaved: () -> Void
+    @State private var selectedReps: Int?
     @State private var isOther = false
     @State private var otherReps = ""
     @State private var isSaving = false
@@ -492,7 +443,7 @@ private struct LogSetSheet: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(FitnessFilledButtonStyle())
-                        .disabled(isSaving || !hasValidReps)
+                        .disabled(isSaving || chosenReps == nil)
                     }
                 }
                 .padding(20)
@@ -507,11 +458,17 @@ private struct LogSetSheet: View {
         .presentationBackground(FitnessPalette.canvas)
     }
 
-    private var hasValidReps: Bool {
-        guard let reps = Int(viewModel.repDraft) else {
-            return false
+    private var chosenReps: Int? {
+        if isOther {
+            guard let reps = Int(otherReps), reps > 0 else {
+                return nil
+            }
+            return reps
         }
-        return reps > 0
+        guard let selectedReps, selectedReps > 0 else {
+            return nil
+        }
+        return selectedReps
     }
 
     private func loadEditor(for set: WorkoutSessionSet, loadType: LoadType) -> some View {
@@ -562,10 +519,10 @@ private struct LogSetSheet: View {
                     ForEach(set.targetRepMin...set.targetRepMax, id: \.self) { value in
                         repChip(
                             title: "\(value)",
-                            selected: !isOther && viewModel.repDraft == "\(value)"
+                            selected: !isOther && selectedReps == value
                         ) {
                             isOther = false
-                            viewModel.repDraft = "\(value)"
+                            selectedReps = value
                         }
                         .accessibilityLabel("\(value) repetitions")
                     }
@@ -573,7 +530,7 @@ private struct LogSetSheet: View {
 
                 repChip(title: "Other", selected: isOther) {
                     isOther = true
-                    viewModel.repDraft = otherReps
+                    selectedReps = nil
                 }
             }
 
@@ -615,9 +572,10 @@ private struct LogSetSheet: View {
     }
 
     private func save() {
-        guard !isSaving else {
+        guard !isSaving, let chosenReps else {
             return
         }
+        viewModel.repDraft = String(chosenReps)
         isSaving = true
         Task {
             let didSave = await viewModel.saveCurrentSet()

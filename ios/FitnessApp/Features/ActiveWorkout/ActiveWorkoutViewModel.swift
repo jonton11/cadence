@@ -132,6 +132,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
     func resetLoggingDraft() {
         prepareDraftForCurrentSet()
+        repDraft = ""
     }
 
     var isSessionComplete: Bool {

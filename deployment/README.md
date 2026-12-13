@@ -1,4 +1,9 @@
-# Production Deployment
+# Reference deployment on an Oracle Cloud VM
+
+This runbook describes one way to host Fitness. For other environments,
+start with the [hosting requirements](../docs/DEPLOYMENT.md). The
+[hosting decision](../docs/decisions/001-hosting-strategy.md) explains the
+cost, availability and privacy goals behind this example.
 
 The reference production host is an Oracle Cloud Infrastructure Always Free
 Ubuntu ARM64 VM. Docker Compose runs PostgreSQL, the Rails API, and Caddy. Caddy
@@ -6,12 +11,20 @@ serves the compiled React application and proxies API requests. Only Caddy is
 published to the host, and it listens on loopback so Tailscale Serve can expose
 the app privately over HTTPS.
 
+The SSH deployment scripts assume a Linux host with Docker Compose. The
+scheduled backup job uses systemd and an OCI instance principal for uploads.
+The application images and PostgreSQL dump format are independent of OCI.
+
 The repository contains no production credentials or owner account. A fork uses
 its own Tailscale identity, operator-owned SSH configuration, and host-local
 files. GitHub Actions verifies the production build but has no access to the
 production host.
 
 ## Host prerequisites
+
+This example targets zero ongoing hosting charges. Keep compute, storage and
+networking within the Always Free allowances. If capacity is unavailable,
+choose another host without enabling paid resources or upgrading the tenancy.
 
 Create an Always Free-eligible `VM.Standard.A1.Flex` instance with a supported
 Ubuntu LTS image. Keep Rails, PostgreSQL, port 8080, and SSH closed in the OCI

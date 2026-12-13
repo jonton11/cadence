@@ -378,16 +378,292 @@ final class FitnessAppTests: XCTestCase {
         try configurationStore.save(configuration)
         try routineSessionStartStore.save(pendingRoutineStart)
 
-        XCTAssertEqual(try activeWorkoutStore.load(), activeState)
+        XCTAssertEqual(try activeWorkoutStore.loadActive(), activeState)
         XCTAssertEqual(try configurationStore.load(), configuration)
         XCTAssertEqual(try routineSessionStartStore.load(), pendingRoutineStart)
 
-        try activeWorkoutStore.clear()
+        try activeWorkoutStore.remove(activeState.session.id)
         try routineSessionStartStore.clear()
 
-        XCTAssertNil(try activeWorkoutStore.load())
+        XCTAssertNil(try activeWorkoutStore.loadActive())
         XCTAssertEqual(try configurationStore.load(), configuration)
         XCTAssertNil(try routineSessionStartStore.load())
+    }
+
+    @MainActor
+    func testOfflineWorkoutsSurviveReopeningAndOnlyOneActiveSessionBlocksStart() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let template = offlineWorkoutTemplateFixture()
+        let first = try await logOfflineWorkout(template, store: store, day: 0, reps: 8)
+        let second = try await logOfflineWorkout(template, store: store, day: 14, reps: 6)
+        let canceled = try await logOfflineWorkout(template, store: store, day: 20, reps: 5, cancel: true)
+
+        let reopened = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        XCTAssertNil(try reopened.loadActive())
+        let templates = WorkoutTemplatesViewModel(activeWorkoutStore: reopened)
+        let started = await templates.startWorkout(template: template)
+        let active = try XCTUnwrap(started)
+        let duplicate = await templates.startWorkout(template: template)
+        XCTAssertNil(duplicate)
+        XCTAssertEqual(try reopened.loadActive()?.session, active)
+        let queued = try reopened.pendingWorkouts()
+        XCTAssertEqual(queued.map(\.session.id), [first.id, second.id, canceled.id])
+        XCTAssertEqual(queued.map(\.session.status), [.completed, .completed, .canceled])
+        XCTAssertEqual(queued.map(\.pendingSessionCreation?.id), [first.id, second.id, canceled.id])
+        XCTAssertEqual(queued.map(\.pendingSessionUpdate?.payload.status), [.completed, .completed, .canceled])
+        XCTAssertEqual(queued.map { $0.pendingSetUpdates.first?.payload.actualReps }, [8, 6, 5])
+        XCTAssertTrue(queued.allSatisfy { $0.workoutTemplate == template })
+        XCTAssertEqual(active.exercises.first?.workoutSessionSets.first?.plannedLoadValue, 70)
+
+        let history = WorkoutHistoryViewModel(
+            activeWorkoutStore: reopened,
+            retryFinishedWorkouts: { _ in },
+            listWorkoutSessions: { _ in throw URLError(.notConnectedToInternet) }
+        )
+        await history.load()
+        XCTAssertEqual(history.entries.map(\.session), [second, first])
+        XCTAssertEqual(history.entries.map(\.syncState), [.pending, .pending])
+        XCTAssertEqual(history.cancellationSyncState, .pending)
+    }
+
+    @MainActor
+    func testFinishedWorkoutsRetryInOrderAndKeepOnlyUnresolvedChanges() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let template = offlineWorkoutTemplateFixture()
+        let first = try await logOfflineWorkout(template, store: store, day: 0, reps: 8)
+        let second = try await logOfflineWorkout(template, store: store, day: 1, reps: 7)
+        let canceled = try await logOfflineWorkout(template, store: store, day: 2, reps: 5, cancel: true)
+        let templates = WorkoutTemplatesViewModel(activeWorkoutStore: store)
+        _ = await templates.startWorkout(template: template)
+        let active = try XCTUnwrap(store.loadActive())
+        var created: [UUID] = []
+        var logged: [UUID] = []
+        var finished: [UUID] = []
+        var rejectCompletion = true
+
+        func retry() async throws {
+            try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: store) { session, store in
+                ActiveWorkoutViewModel(
+                    session: session,
+                    store: store,
+                    createWorkoutSession: { payload in
+                        XCTAssertEqual(payload.id, session.id)
+                        created.append(payload.id)
+                        return session
+                    },
+                    updateWorkoutSession: { id, payload in
+                        XCTAssertEqual(id, session.id)
+                        XCTAssertEqual(payload.status, session.status)
+                        XCTAssertNil(try store.loadByID(id)?.pendingSessionCreation)
+                        XCTAssertEqual(try store.loadByID(id)?.pendingSetUpdates, [])
+                        finished.append(id)
+                        if id == second.id && rejectCompletion {
+                            throw WorkoutSessionAPIError.requestFailed(statusCode: 503)
+                        }
+                        return session
+                    },
+                    updateWorkoutSessionSet: { id, payload in
+                        let set = session.exercises[0].workoutSessionSets[0]
+                        XCTAssertEqual(id, set.id)
+                        XCTAssertEqual(payload.actualReps, set.actualReps)
+                        XCTAssertNil(try store.loadByID(session.id)?.pendingSessionCreation)
+                        logged.append(id)
+                        if session.id == first.id {
+                            throw WorkoutSessionAPIError.requestFailed(statusCode: 422)
+                        }
+                        return set
+                    }
+                )
+            }
+        }
+
+        try await retry()
+        XCTAssertEqual(created, [first.id, second.id, canceled.id])
+        XCTAssertEqual(logged, [first, second, canceled].map { $0.exercises[0].workoutSessionSets[0].id })
+        XCTAssertEqual(finished, [second.id, canceled.id])
+        XCTAssertEqual(try store.loadByID(first.id)?.syncIssues.first?.statusCode, 422)
+        XCTAssertNotNil(try store.loadByID(second.id)?.pendingSessionUpdate)
+        XCTAssertNil(try store.loadByID(canceled.id))
+
+        rejectCompletion = false
+        try await retry()
+        XCTAssertEqual(created.count, 3)
+        XCTAssertEqual(logged.count, 3)
+        XCTAssertEqual(finished, [second.id, canceled.id, second.id])
+        XCTAssertEqual(try store.pendingWorkouts().map(\.session.id), [first.id])
+        XCTAssertEqual(try store.loadActive(), active)
+    }
+
+    @MainActor
+    func testDelayedCompletionCannotClearNewWorkoutOrReplayInFlightFinish() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let template = offlineWorkoutTemplateFixture()
+        let original = workoutSessionFixture()
+        let templates = WorkoutTemplatesViewModel(activeWorkoutStore: store)
+        let workout = ActiveWorkoutViewModel(
+            session: original,
+            store: store,
+            updateWorkoutSession: { id, payload in
+                let started = await templates.startWorkout(template: template)
+                XCTAssertNotNil(started)
+                try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: store) { session, store in
+                    ActiveWorkoutViewModel(session: session, store: store, updateWorkoutSession: { _, _ in
+                        XCTFail("The original finish request is still in flight.")
+                        throw URLError(.cancelled)
+                    })
+                }
+                return original.finishingForTest(completedAt: try XCTUnwrap(payload.completedAt))
+            }
+        )
+
+        let finished = await workout.finishWorkout()
+        XCTAssertTrue(finished)
+        XCTAssertNil(try store.loadByID(original.id))
+        XCTAssertEqual(try store.loadActive()?.session, templates.activeSession)
+        XCTAssertNotNil(try store.loadActive()?.pendingSessionCreation)
+    }
+
+    @MainActor
+    func testLostCancellationReplyReconcilesOnlyMatchingServerState() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let original = workoutSessionFixture()
+        let workout = ActiveWorkoutViewModel(
+            session: original,
+            store: store,
+            updateWorkoutSession: { _, _ in throw URLError(.timedOut) }
+        )
+        let canceled = await workout.cancelWorkout()
+        XCTAssertTrue(canceled)
+
+        let history = WorkoutHistoryViewModel(
+            activeWorkoutStore: store,
+            retryFinishedWorkouts: { _ in },
+            listWorkoutSessions: { _ in WorkoutSessionPage(sessions: [], limit: 50, offset: 0, total: 0) }
+        )
+        for serverCopy in [original, workout.session] {
+            try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: store) { session, store in
+                ActiveWorkoutViewModel(
+                    session: session,
+                    store: store,
+                    getWorkoutSession: { _ in serverCopy },
+                    updateWorkoutSession: { _, _ in throw WorkoutSessionAPIError.requestFailed(statusCode: 422) }
+                )
+            }
+            await history.load()
+            XCTAssertTrue(history.entries.isEmpty)
+            if serverCopy.status == .active {
+                XCTAssertEqual(history.cancellationSyncState, .needsAttention)
+                XCTAssertNotNil(try store.loadByID(original.id)?.pendingSessionUpdate)
+            }
+        }
+        XCTAssertNil(try store.loadByID(original.id))
+        XCTAssertNil(history.cancellationSyncState)
+    }
+
+    @MainActor
+    func testOlderViewCannotOverwriteWorkoutFinishedWhileSetRequestWasInFlight() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let session = workoutSessionFixture()
+        var acknowledgedLocally = false
+        let workout = ActiveWorkoutViewModel(
+            session: session,
+            store: store,
+            updateWorkoutSessionSet: { _, _ in
+                XCTAssertTrue(acknowledgedLocally)
+                let reopened = ActiveWorkoutViewModel(session: session, store: store)
+                let finished = await reopened.finishWorkout()
+                XCTAssertTrue(finished)
+                return reopened.session.exercises[0].workoutSessionSets[0]
+            }
+        )
+
+        workout.repDraft = "7"
+        let saved = await workout.saveCurrentSet {
+            acknowledgedLocally = true
+            XCTAssertEqual(try? store.loadActive()?.pendingSetUpdates.first?.payload.actualReps, 7)
+        }
+        XCTAssertTrue(saved)
+        XCTAssertNil(try store.loadActive())
+        let queued = try XCTUnwrap(store.loadByID(session.id))
+        XCTAssertEqual(queued.session.status, .completed)
+        XCTAssertEqual(queued.pendingSessionUpdate?.payload.status, .completed)
+        XCTAssertEqual(queued.pendingSetUpdates.first?.payload.actualReps, 7)
+    }
+
+    @MainActor
+    func testHistoryPrefersAllUnsentCopiesAcrossPagesAndShowsConflicts() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let template = offlineWorkoutTemplateFixture()
+        let first = try await logOfflineWorkout(template, store: store, day: 0, reps: 8)
+        let second = try await logOfflineWorkout(template, store: store, day: 1, reps: 6)
+        var staleFirst = first
+        var staleSecond = second
+        staleFirst.workoutTemplateName = "Stale"
+        staleSecond.workoutTemplateName = "Stale"
+        let history = WorkoutHistoryViewModel(
+            activeWorkoutStore: store,
+            retryFinishedWorkouts: { store in
+                try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: store) { session, store in
+                    ActiveWorkoutViewModel(session: session, store: store, createWorkoutSession: { _ in
+                        if session.id == first.id {
+                            throw WorkoutSessionAPIError.requestFailed(statusCode: 422)
+                        }
+                        throw URLError(.notConnectedToInternet)
+                    })
+                }
+            },
+            listWorkoutSessions: { offset in
+                WorkoutSessionPage(sessions: [offset == 0 ? staleSecond : staleFirst], limit: 1, offset: offset, total: 2)
+            }
+        )
+        await history.load()
+        XCTAssertTrue(history.canLoadMore)
+        await history.loadMore()
+        XCTAssertEqual(history.entries.map(\.session), [second, first])
+        XCTAssertEqual(history.entries.map(\.syncState), [.pending, .needsAttention])
+        XCTAssertFalse(history.canLoadMore)
+    }
+
+    func testLegacyActiveAndFinishedWorkoutDocumentsRetainUnsentChanges() throws {
+        for isFinished in [false, true] {
+            let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+            let draft = try WorkoutSessionDraft(template: offlineWorkoutTemplateFixture())
+            let completedAt = "2026-10-10T18:00:00.000Z"
+            let state = ActiveWorkoutState(
+                session: isFinished ? draft.session.finishingForTest(completedAt: completedAt) : draft.session,
+                pendingSessionCreation: PendingWorkoutSessionCreation(payload: draft.payload),
+                pendingSessionUpdate: isFinished ? PendingWorkoutSessionUpdate(
+                    sessionID: draft.session.id,
+                    payload: WorkoutSessionStatusPayload(status: .completed, completedAt: completedAt, lockVersion: 0)
+                ) : nil
+            )
+            try database.save(JSONEncoder().encode(state), forKey: "active_workout")
+            let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+            XCTAssertEqual(try store.loadActive(), isFinished ? nil : state)
+            XCTAssertEqual(try store.pendingWorkouts(), isFinished ? [state] : [])
+            XCTAssertEqual(try store.loadByID(draft.session.id), state)
+            XCTAssertNil(try database.data(forKey: "active_workout"))
+        }
+    }
+
+    func testLegacyUpgradeNeverOverwritesAnotherCopyOfTheSameWorkout() throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let session = workoutSessionFixture()
+        let legacyData = try JSONEncoder().encode(ActiveWorkoutState(session: session))
+        let other = ActiveWorkoutState(session: session.finishingForTest(completedAt: "2026-10-10T18:00:00.000Z"))
+        try store.save(other)
+        try database.save(legacyData, forKey: "active_workout")
+        XCTAssertThrowsError(try store.loadActive())
+        XCTAssertEqual(try database.data(forKey: "active_workout"), legacyData)
+        let data = try XCTUnwrap(database.data(forKey: "workout_session.\(session.id.uuidString)"))
+        XCTAssertEqual(try JSONDecoder().decode(ActiveWorkoutState.self, from: data), other)
     }
 
     @MainActor
@@ -909,6 +1185,7 @@ final class FitnessAppTests: XCTestCase {
         olderServerSession.completedAt = "2026-10-02T12:30:00.000Z"
         let viewModel = WorkoutHistoryViewModel(
             activeWorkoutStore: activeWorkoutStore(box: box),
+            retryFinishedWorkouts: { _ in },
             listWorkoutSessions: { _ in
                 WorkoutSessionPage(
                     sessions: [staleServerCopy, olderServerSession],
@@ -960,6 +1237,7 @@ final class FitnessAppTests: XCTestCase {
         )
         let viewModel = WorkoutHistoryViewModel(
             activeWorkoutStore: activeWorkoutStore(box: box),
+            retryFinishedWorkouts: { _ in },
             listWorkoutSessions: { _ in throw URLError(.notConnectedToInternet) }
         )
 
@@ -982,6 +1260,7 @@ final class FitnessAppTests: XCTestCase {
         var requestedOffsets: [Int] = []
         let viewModel = WorkoutHistoryViewModel(
             activeWorkoutStore: activeWorkoutStore(box: ActiveWorkoutStoreBox(state: nil)),
+            retryFinishedWorkouts: { _ in },
             listWorkoutSessions: { offset in
                 requestedOffsets.append(offset)
                 if offset == 0 {
@@ -1024,12 +1303,13 @@ final class FitnessAppTests: XCTestCase {
         olderSession.status = .completed
         olderSession.startedAt = "2026-10-02T12:00:00.000Z"
         let failingStore = ActiveWorkoutStore(
-            load: { throw ActiveWorkoutStoreFailure.failed },
+            loadAll: { throw ActiveWorkoutStoreFailure.failed },
             save: { _ in },
-            clear: {}
+            remove: { _ in }
         )
         let viewModel = WorkoutHistoryViewModel(
             activeWorkoutStore: failingStore,
+            retryFinishedWorkouts: { _ in },
             listWorkoutSessions: { offset in
                 WorkoutSessionPage(
                     sessions: offset == 0 ? [newerSession] : [olderSession],
@@ -1045,7 +1325,7 @@ final class FitnessAppTests: XCTestCase {
 
         XCTAssertEqual(viewModel.entries.map(\.id), [newerSession.id, olderSession.id])
         XCTAssertFalse(viewModel.canLoadMore)
-        XCTAssertEqual(viewModel.errorMessage, "Could not load the workout awaiting sync.")
+        XCTAssertEqual(viewModel.errorMessage, "Could not load workouts awaiting sync.")
     }
 
     @MainActor
@@ -1386,9 +1666,9 @@ final class FitnessAppTests: XCTestCase {
     @MainActor
     func testActiveWorkoutSaveSetDoesNotMutateSessionWhenLocalPersistenceFails() async {
         let store = ActiveWorkoutStore(
-            load: { nil },
+            loadAll: { [] },
             save: { _ in throw ActiveWorkoutStoreFailure.failed },
-            clear: {}
+            remove: { _ in }
         )
         let viewModel = ActiveWorkoutViewModel(
             session: workoutSessionFixture(),
@@ -3054,11 +3334,36 @@ final class FitnessAppTests: XCTestCase {
         }
     }
 
+    @MainActor
+    private func logOfflineWorkout(
+        _ template: WorkoutTemplate,
+        store: ActiveWorkoutStore,
+        day: Int,
+        reps: Int,
+        cancel: Bool = false
+    ) async throws -> WorkoutSession {
+        let date = Date(timeIntervalSince1970: TimeInterval(day * 86_400))
+        let templates = WorkoutTemplatesViewModel(activeWorkoutStore: store, now: { date })
+        let started = await templates.startWorkout(template: template)
+        let workout = ActiveWorkoutViewModel(
+            session: try XCTUnwrap(started),
+            store: store,
+            now: { date.addingTimeInterval(600) },
+            createWorkoutSession: { _ in throw URLError(.notConnectedToInternet) }
+        )
+        workout.repDraft = String(reps)
+        let saved = await workout.saveCurrentSet()
+        XCTAssertTrue(saved)
+        let ended = cancel ? await workout.cancelWorkout() : await workout.finishWorkout()
+        XCTAssertTrue(ended)
+        return workout.session
+    }
+
     private func activeWorkoutStore(box: ActiveWorkoutStoreBox) -> ActiveWorkoutStore {
         ActiveWorkoutStore(
-            load: { box.state },
+            loadAll: { [box.state].compactMap { $0 } },
             save: { box.state = $0 },
-            clear: { box.state = nil }
+            remove: { id in if box.state?.session.id == id { box.state = nil } }
         )
     }
 

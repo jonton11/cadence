@@ -1,47 +1,76 @@
 import Foundation
 
 struct ActiveWorkoutStore: Sendable {
-    var load: @Sendable () throws -> ActiveWorkoutState?
+    private var loadAll: @Sendable () throws -> [ActiveWorkoutState]
+    var loadByID: @Sendable (UUID) throws -> ActiveWorkoutState?
     var save: @Sendable (ActiveWorkoutState) throws -> Void
-    var clear: @Sendable () throws -> Void
+    var remove: @Sendable (UUID) throws -> Void
 
     static let live = ActiveWorkoutStore(database: .shared)
 
     init(
-        load: @escaping @Sendable () throws -> ActiveWorkoutState?,
+        loadAll: @escaping @Sendable () throws -> [ActiveWorkoutState],
         save: @escaping @Sendable (ActiveWorkoutState) throws -> Void,
-        clear: @escaping @Sendable () throws -> Void
+        remove: @escaping @Sendable (UUID) throws -> Void
     ) {
-        self.load = load
+        self.loadAll = loadAll
+        loadByID = { id in try loadAll().first { $0.session.id == id } }
         self.save = save
-        self.clear = clear
+        self.remove = remove
     }
 
     init(database: FitnessLocalDatabase, legacyFileURL: URL? = ActiveWorkoutStore.legacyFileURL()) {
-        load = {
-            if let data = try database.data(forKey: ActiveWorkoutState.storageKey) {
-                return try ActiveWorkoutStore.decodeState(from: data)
-            }
-
-            guard let legacyFileURL,
-                  FileManager.default.fileExists(atPath: legacyFileURL.path) else {
-                return nil
-            }
-
-            let state = try ActiveWorkoutStore.decodeState(from: Data(contentsOf: legacyFileURL))
-            try database.save(JSONEncoder().encode(state), forKey: ActiveWorkoutState.storageKey)
-            try FileManager.default.removeItem(at: legacyFileURL)
-            return state
+        loadAll = {
+            try Self.importLegacyWorkout(database: database, fileURL: legacyFileURL)
+            return try database.data(forKeysWithPrefix: Self.prefix).map(Self.decodeState)
+        }
+        loadByID = { id in
+            try Self.importLegacyWorkout(database: database, fileURL: legacyFileURL)
+            return try database.data(forKey: Self.key(id)).map(Self.decodeState)
         }
         save = { state in
-            try database.save(
-                JSONEncoder().encode(state),
-                forKey: ActiveWorkoutState.storageKey
-            )
+            try database.save(JSONEncoder().encode(state), forKey: Self.key(state.session.id))
         }
-        clear = {
-            try database.deleteValue(forKey: ActiveWorkoutState.storageKey)
+        remove = { id in
+            try database.deleteValue(forKey: Self.key(id))
         }
+    }
+
+    func loadActive() throws -> ActiveWorkoutState? {
+        try loadAll().first { $0.session.status == .active }
+    }
+
+    func pendingWorkouts() throws -> [ActiveWorkoutState] {
+        try loadAll()
+            .filter { $0.session.status != .active && $0.hasUnsentChanges }
+            .sorted { $0.session.startedAt < $1.session.startedAt }
+    }
+
+    private static let prefix = "workout_session."
+
+    private static func key(_ id: UUID) -> String {
+        prefix + id.uuidString
+    }
+
+    private static func importLegacyWorkout(database: FitnessLocalDatabase, fileURL: URL?) throws {
+        // Rename the single-workout document in place, including any unsent mutations.
+        if let data = try database.data(forKey: "active_workout") {
+            let state = try decodeState(from: data)
+            try database.renameValue(forKey: "active_workout", to: key(state.session.id))
+        }
+
+        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let data = try Data(contentsOf: fileURL)
+        let state = try decodeState(from: data)
+        let destination = key(state.session.id)
+        if let existing = try database.data(forKey: destination) {
+            guard try decodeState(from: existing) == state else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+        } else {
+            try database.save(data, forKey: destination)
+        }
+        try FileManager.default.removeItem(at: fileURL)
     }
 
     private static func decodeState(from data: Data) throws -> ActiveWorkoutState {
@@ -71,14 +100,22 @@ struct ActiveWorkoutStore: Sendable {
 }
 
 struct ActiveWorkoutState: Codable, Equatable {
-    fileprivate static let storageKey = "active_workout"
-
     var session: WorkoutSession
     var workoutTemplate: WorkoutTemplate?
     var pendingSessionCreation: PendingWorkoutSessionCreation?
     var pendingSetUpdates: [PendingWorkoutSessionSetUpdate]
     var pendingSessionUpdate: PendingWorkoutSessionUpdate?
     var syncIssues: [WorkoutSessionSetSyncIssue]
+    var sessionSyncNeedsAttention = false
+
+    var needsAttention: Bool {
+        sessionSyncNeedsAttention || !syncIssues.isEmpty
+    }
+
+    var hasUnsentChanges: Bool {
+        pendingSessionCreation != nil || !pendingSetUpdates.isEmpty ||
+            pendingSessionUpdate != nil || !syncIssues.isEmpty
+    }
 
     init(
         session: WorkoutSession,
@@ -103,6 +140,7 @@ struct ActiveWorkoutState: Codable, Equatable {
         case pendingSetUpdates = "pending_set_updates"
         case pendingSessionUpdate = "pending_session_update"
         case syncIssues = "sync_issues"
+        case sessionSyncNeedsAttention = "session_sync_needs_attention"
     }
 
     private enum LegacyCodingKeys: String, CodingKey {
@@ -131,6 +169,7 @@ struct ActiveWorkoutState: Codable, Equatable {
             PendingWorkoutSessionUpdate.self,
             forKey: .pendingSessionCompletion
         )
+        sessionSyncNeedsAttention = try container.decodeIfPresent(Bool.self, forKey: .sessionSyncNeedsAttention) ?? false
         syncIssues = try container.decodeIfPresent(
             [WorkoutSessionSetSyncIssue].self,
             forKey: .syncIssues

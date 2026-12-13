@@ -50,13 +50,18 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         }
 
         do {
+            try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: activeWorkoutStore)
+        } catch {
+            errorMessage = "Could not load workouts awaiting sync."
+        }
+
+        do {
             async let fetchedTemplates = templateAPIClient.listWorkoutTemplates()
             async let fetchedExercises = exerciseAPIClient.listExercises()
             let (templates, exercises) = try await (fetchedTemplates, fetchedExercises)
             let configuration = WorkoutConfigurationSnapshot(templates: templates, exercises: exercises)
             self.templates = configuration.templates
             self.exercises = configuration.exercises
-            errorMessage = nil
             do {
                 try configurationStore.save(configuration)
             } catch {
@@ -75,7 +80,7 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         errorMessage = nil
 
         do {
-            if let activeWorkoutState = try activeWorkoutStore.load() {
+            if let activeWorkoutState = try activeWorkoutStore.loadActive() {
                 activeSession = activeWorkoutState.session
                 activeWorkoutTemplate = activeWorkoutState.workoutTemplate
                 errorMessage = "Finish or cancel the active workout before starting another."
@@ -111,7 +116,7 @@ final class WorkoutTemplatesViewModel: ObservableObject {
 
     func refreshActiveSession() {
         do {
-            let state = try activeWorkoutStore.load()
+            let state = try activeWorkoutStore.loadActive()
             activeSession = state?.session
             activeWorkoutTemplate = state?.workoutTemplate
         } catch {

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WorkoutTemplatesView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = WorkoutTemplatesViewModel()
     @State private var editingTemplate: WorkoutTemplate?
     @State private var isShowingForm = false
@@ -81,7 +82,7 @@ struct WorkoutTemplatesView: View {
                 }
             }
             .overlay {
-                if viewModel.isLoading {
+                if viewModel.isLoading && viewModel.templates.isEmpty {
                     ProgressView()
                 }
             }
@@ -98,7 +99,11 @@ struct WorkoutTemplatesView: View {
                     .accessibilityLabel("New Workout Template")
                 }
             }
-            .task {
+            .refreshable {
+                await viewModel.load()
+            }
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
                 await viewModel.load()
             }
             .sheet(isPresented: $isShowingForm) {

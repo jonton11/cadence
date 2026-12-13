@@ -12,6 +12,9 @@ final class ActiveWorkoutViewModel: ObservableObject {
     @Published private(set) var pendingSyncCount = 0
     @Published private(set) var syncIssueCount = 0
 
+    // An in-flight finish and a refresh can both see the same persisted workout.
+    private static var syncingSessionIDs = Set<UUID>()
+    private var connectionFailed = false
     private let store: ActiveWorkoutStore
     private let createWorkoutSession: (WorkoutSessionCreatePayload) async throws -> WorkoutSession
     private let getWorkoutSession: (UUID) async throws -> WorkoutSession
@@ -76,7 +79,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         self.createExerciseOption = createExerciseOption
         self.now = now
 
-        if let state = try? store.load(), state.session.id == session.id {
+        if let state = try? store.loadByID(session.id) {
             self.session = state.session
             self.workoutTemplate = state.workoutTemplate ?? workoutTemplate
             pendingSessionCreation = state.pendingSessionCreation
@@ -195,7 +198,9 @@ final class ActiveWorkoutViewModel: ObservableObject {
         restEndsAt = nil
     }
 
-    func saveCurrentSet() async -> Bool {
+    func saveCurrentSet(onSaved: () -> Void = {}) async -> Bool {
+        guard session.status == .active else { return false }
+
         guard let exerciseIndex = selectedExerciseIndex,
               let setIndex = currentSetIndex,
               let actualReps = Int(repDraft),
@@ -259,12 +264,15 @@ final class ActiveWorkoutViewModel: ObservableObject {
         syncIssues = updatedSyncIssues
         restEndsAt = completedAt.addingTimeInterval(TimeInterval(updatedSession.exercises[exerciseIndex].restSeconds))
         prepareDraftForCurrentSet()
+        onSaved()
         await retryPendingSync()
 
         return true
     }
 
     func finishWorkout() async -> Bool {
+        guard session.status == .active else { return false }
+
         errorMessage = nil
 
         let finishedAt = now()
@@ -481,7 +489,28 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
     }
 
+    static func retryFinishedWorkouts(
+        store: ActiveWorkoutStore,
+        makeViewModel: (WorkoutSession, ActiveWorkoutStore) -> ActiveWorkoutViewModel = {
+            ActiveWorkoutViewModel(session: $0, store: $1)
+        }
+    ) async throws {
+        for state in try store.pendingWorkouts() {
+            if Task.isCancelled || syncingSessionIDs.contains(state.session.id) { break }
+            // Reopen by ID so a previous retry's acknowledgements are respected.
+            let workout = makeViewModel(state.session, store)
+            await workout.retryPendingSync()
+            // Avoid waiting for a separate network timeout for every offline workout.
+            if workout.connectionFailed { break }
+        }
+    }
+
     func retryPendingSync() async {
+        let id = session.id
+        guard Self.syncingSessionIDs.insert(id).inserted else { return }
+        defer { Self.syncingSessionIDs.remove(id) }
+
+        connectionFailed = false
         await retryPendingSessionCreation()
 
         guard pendingSessionCreation == nil else {
@@ -508,7 +537,12 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
 
         do {
-            _ = try await createWorkoutSession(pendingSessionCreation.payload)
+            let created = try await createWorkoutSession(pendingSessionCreation.payload)
+            // A reopened workout can have newer local edits than this view model.
+            guard try store.loadByID(session.id)?.session == session else { return }
+            guard created.id == session.id else {
+                throw ActiveWorkoutSyncError.conflict(statusCode: 409)
+            }
             try store.save(
                 ActiveWorkoutState(
                     session: session,
@@ -521,7 +555,9 @@ final class ActiveWorkoutViewModel: ObservableObject {
             self.pendingSessionCreation = nil
             errorMessage = nil
         } catch {
-            if error.isNonRetryableSyncFailure {
+            connectionFailed = error is URLError
+            if error.isNonRetryableSyncFailure || error.workoutSessionStatusCode == 404 {
+                markSessionSyncIssue()
                 errorMessage = "Workout start sync needs attention."
             } else {
                 errorMessage = "Workout saved locally. Start sync pending."
@@ -534,19 +570,20 @@ final class ActiveWorkoutViewModel: ObservableObject {
             return
         }
 
-        var remainingUpdates = pendingSetUpdates
-        var currentSyncIssues = syncIssues
+        var attempted = Set<UUID>()
         var hadTransientFailure = false
 
-        for pendingUpdate in pendingSetUpdates {
-            guard remainingUpdates.contains(where: { $0.setID == pendingUpdate.setID }) else {
-                continue
-            }
-
+        // A set or a finish can be saved while an earlier request is in flight.
+        while let pendingUpdate = pendingSetUpdates.first(where: { !attempted.contains($0.setID) }) {
+            attempted.insert(pendingUpdate.setID)
             do {
                 let syncedSet = try await syncPendingSetUpdate(pendingUpdate)
-                let nextRemainingUpdates = remainingUpdates.filter { $0.setID != pendingUpdate.setID }
-                let nextSyncIssues = currentSyncIssues.removing(setID: pendingUpdate.setID)
+                guard try store.loadByID(session.id)?.session == session else { return }
+                guard syncedSet.id == pendingUpdate.setID else {
+                    throw ActiveWorkoutSyncError.setMissingFromServer
+                }
+                let nextRemainingUpdates = pendingSetUpdates.filter { $0.setID != pendingUpdate.setID }
+                let nextSyncIssues = syncIssues.removing(setID: pendingUpdate.setID)
                 let updatedSession = session.merging(syncedSet)
 
                 try store.save(
@@ -560,14 +597,12 @@ final class ActiveWorkoutViewModel: ObservableObject {
                     )
                 )
                 session = updatedSession
-                remainingUpdates = nextRemainingUpdates
-                currentSyncIssues = nextSyncIssues
-                pendingSetUpdates = remainingUpdates
-                syncIssues = currentSyncIssues
+                pendingSetUpdates = nextRemainingUpdates
+                syncIssues = nextSyncIssues
             } catch {
                 if error.isNonRetryableSyncFailure {
-                    let nextRemainingUpdates = remainingUpdates.filter { $0.setID != pendingUpdate.setID }
-                    let nextSyncIssues = currentSyncIssues.upserting(
+                    let nextRemainingUpdates = pendingSetUpdates.filter { $0.setID != pendingUpdate.setID }
+                    let nextSyncIssues = syncIssues.upserting(
                         WorkoutSessionSetSyncIssue(
                             setID: pendingUpdate.setID,
                             payload: pendingUpdate.payload,
@@ -576,6 +611,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
                     )
 
                     do {
+                        guard try store.loadByID(session.id)?.session == session else { return }
                         try store.save(
                             ActiveWorkoutState(
                                 session: session,
@@ -586,20 +622,22 @@ final class ActiveWorkoutViewModel: ObservableObject {
                                 syncIssues: nextSyncIssues
                             )
                         )
-                        remainingUpdates = nextRemainingUpdates
-                        currentSyncIssues = nextSyncIssues
-                        pendingSetUpdates = remainingUpdates
-                        syncIssues = currentSyncIssues
+                        pendingSetUpdates = nextRemainingUpdates
+                        syncIssues = nextSyncIssues
                     } catch {
                         hadTransientFailure = true
                     }
                 } else {
                     hadTransientFailure = true
+                    if error is URLError {
+                        connectionFailed = true
+                        break
+                    }
                 }
             }
         }
 
-        if !currentSyncIssues.isEmpty {
+        if !syncIssues.isEmpty {
             errorMessage = "Some set syncs need attention."
         } else if hadTransientFailure {
             errorMessage = "Set saved locally. Sync pending."
@@ -609,42 +647,34 @@ final class ActiveWorkoutViewModel: ObservableObject {
     }
 
     func retryPendingSessionUpdate() async {
-        guard let pendingSessionUpdate else {
+        guard let pendingSessionUpdate, pendingSessionCreation == nil,
+              pendingSetUpdates.isEmpty, syncIssues.isEmpty else {
             return
         }
 
         do {
             let syncedSession = try await syncPendingSessionUpdate(pendingSessionUpdate)
-
-            try store.save(
-                ActiveWorkoutState(
-                    session: syncedSession,
-                    workoutTemplate: workoutTemplate,
-                    pendingSessionCreation: pendingSessionCreation,
-                    pendingSetUpdates: pendingSetUpdates,
-                    syncIssues: syncIssues
-                )
-            )
-
+            guard syncedSession.id == session.id, syncedSession.matches(pendingSessionUpdate.payload) else {
+                throw ActiveWorkoutStatusSyncError.needsAttention
+            }
+            try store.remove(session.id)
             session = syncedSession
             self.pendingSessionUpdate = nil
             prepareDraftForCurrentSet()
-
-            if pendingSetUpdates.isEmpty && syncIssues.isEmpty {
-                do {
-                    try store.clear()
-                } catch {
-                    errorMessage = "Could not clear active workout."
-                    return
-                }
-            }
-
             errorMessage = nil
         } catch ActiveWorkoutStatusSyncError.needsAttention {
+            markSessionSyncIssue()
             errorMessage = "Workout \(pendingSessionUpdate.payload.actionName) sync needs attention."
         } catch {
+            connectionFailed = error is URLError
             errorMessage = "Workout saved locally. \(pendingSessionUpdate.payload.actionName.capitalized) sync pending."
         }
+    }
+
+    private func markSessionSyncIssue() {
+        guard var state = try? store.loadByID(session.id), !state.sessionSyncNeedsAttention else { return }
+        state.sessionSyncNeedsAttention = true
+        try? store.save(state)
     }
 
     private var selectedExerciseIndex: Int? {
@@ -713,7 +743,9 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 pendingUpdate.sessionID,
                 pendingUpdate.payload
             )
-        } catch let error as WorkoutSessionAPIError where error.isStaleConflict {
+        } catch let error as WorkoutSessionAPIError where error.isStaleConflict ||
+            (pendingUpdate.payload.status == .canceled && error == .requestFailed(statusCode: 422)) {
+            // Rails rejects canceling an already canceled workout if we lost its reply.
             let refreshedSession = try await getWorkoutSession(pendingUpdate.sessionID)
 
             guard refreshedSession.matches(pendingUpdate.payload) else {

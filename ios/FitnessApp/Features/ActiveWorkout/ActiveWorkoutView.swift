@@ -365,11 +365,9 @@ struct ActiveWorkoutView: View {
 
 private struct LoadRepEditor: View {
     private static let stepperGap: CGFloat = 12
-    private static let columnGap: CGFloat = 8
 
     @ObservedObject var viewModel: ActiveWorkoutViewModel
     let exercise: WorkoutSessionExercise
-    @ScaledMetric(relativeTo: .caption) private var textColumnMinWidth: CGFloat = 72
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -391,7 +389,6 @@ private struct LoadRepEditor: View {
                 metricCard(
                     title: "Load",
                     caption: loadCaption,
-                    controlsOnLeading: true,
                     value: $viewModel.loadDraft,
                     keyboard: .decimalPad,
                     decrementLabel: "Decrease load",
@@ -404,10 +401,11 @@ private struct LoadRepEditor: View {
                     Text(exercise.selectedExercise.loadType.label)
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(FitnessPalette.ink)
-                        .frame(maxWidth: .infinity, minHeight: FitnessControls.touch, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: FitnessControls.touch)
 
                     TextField("Load", text: $viewModel.loadDraft)
                         .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
                         .font(.body.monospacedDigit())
                 }
             }
@@ -418,7 +416,6 @@ private struct LoadRepEditor: View {
         metricCard(
             title: "Reps",
             caption: repsCaption,
-            controlsOnLeading: false,
             value: $viewModel.repDraft,
             keyboard: .numberPad,
             decrementLabel: "Decrease reps",
@@ -431,7 +428,6 @@ private struct LoadRepEditor: View {
     private func metricCard(
         title: String,
         caption: String,
-        controlsOnLeading: Bool,
         value: Binding<String>,
         keyboard: UIKeyboardType,
         decrementLabel: String,
@@ -439,63 +435,40 @@ private struct LoadRepEditor: View {
         decrement: @escaping () -> Void,
         increment: @escaping () -> Void
     ) -> some View {
-        let textAlignment: Alignment = controlsOnLeading ? .leading : .trailing
-        let columnAlignment: HorizontalAlignment = controlsOnLeading ? .leading : .trailing
-        let controlSpan = FitnessControls.touch * 2 + Self.stepperGap
+        VStack(spacing: 4) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(FitnessPalette.muted)
+                .textCase(.uppercase)
+                .tracking(0.6)
+                .frame(maxWidth: .infinity)
 
-        return HStack(alignment: .center, spacing: Self.columnGap) {
-            if controlsOnLeading {
-                controlColumn(
-                    incrementLabel: incrementLabel,
-                    decrementLabel: decrementLabel,
-                    increment: increment,
-                    decrement: decrement
-                )
+            TextField(title, text: value)
+                .keyboardType(keyboard)
+                .multilineTextAlignment(.center)
+                .font(.largeTitle.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(FitnessPalette.ink)
+                .frame(maxWidth: .infinity)
+
+            HStack(spacing: Self.stepperGap) {
+                StepperButton(systemName: "minus", label: decrementLabel, action: decrement)
+                StepperButton(systemName: "plus", label: incrementLabel, action: increment)
             }
+            .frame(maxWidth: .infinity)
 
-            VStack(alignment: columnAlignment, spacing: 4) {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.muted)
-                    .textCase(.uppercase)
-                    .tracking(0.6)
-                    .frame(maxWidth: .infinity, alignment: textAlignment)
-
-                TextField(title, text: value)
-                    .keyboardType(keyboard)
-                    .multilineTextAlignment(controlsOnLeading ? .leading : .trailing)
-                    .font(.largeTitle.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(FitnessPalette.ink)
-                    .frame(maxWidth: .infinity, minHeight: FitnessControls.touch, alignment: textAlignment)
-
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(FitnessPalette.muted)
-                    .multilineTextAlignment(controlsOnLeading ? .leading : .trailing)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: textAlignment)
-            }
-            .frame(
-                minWidth: textColumnMinWidth,
-                maxWidth: .infinity,
-                minHeight: controlSpan,
-                alignment: textAlignment
-            )
-
-            if !controlsOnLeading {
-                controlColumn(
-                    incrementLabel: incrementLabel,
-                    decrementLabel: decrementLabel,
-                    increment: increment,
-                    decrement: decrement
-                )
-            }
+            Text(caption)
+                .font(.caption)
+                .foregroundStyle(FitnessPalette.muted)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .top)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .center)
         .background(FitnessPalette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
@@ -504,32 +477,21 @@ private struct LoadRepEditor: View {
         }
     }
 
-    private func controlColumn(
-        incrementLabel: String,
-        decrementLabel: String,
-        increment: @escaping () -> Void,
-        decrement: @escaping () -> Void
-    ) -> some View {
-        VStack(spacing: Self.stepperGap) {
-            StepperButton(systemName: "plus", label: incrementLabel, action: increment)
-            StepperButton(systemName: "minus", label: decrementLabel, action: decrement)
-        }
-    }
-
     private func valueCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(spacing: 6) {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(FitnessPalette.muted)
                 .textCase(.uppercase)
                 .tracking(0.6)
+                .frame(maxWidth: .infinity)
 
             content()
         }
         .padding(.horizontal, 8)
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
         .background(FitnessPalette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {

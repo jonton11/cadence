@@ -6,7 +6,13 @@ devices reach them without changing the application code.
 
 The [VM runbook](../deployment/README.md) gives a worked example using Docker
 Compose, Caddy, Tailscale and Oracle Cloud. The [hosting decision](decisions/001-hosting-strategy.md)
-explains the choices and the next trial.
+explains the private Mac trial and records what has been verified.
+
+An intermittently available host can run the same stack. While it is asleep,
+the iPhone can keep training from cached plans. The browser, Health uploads
+and updated progression targets need the server. When the host returns,
+refresh Workouts to send pending sessions and fetch the latest plans.
+Check the last successful off-host backup after any long period asleep.
 
 ## Build and configure
 

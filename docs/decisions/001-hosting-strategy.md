@@ -32,7 +32,19 @@ on the phone alone cannot reach a sleeping server. When the Mac is awake,
 refresh Workouts to send pending changes and fetch current plans. Changes
 to a template leave a workout already in progress intact.
 
-## Private Mac trial
+## What the simulator verified
+
+The [iOS workout queue review](https://github.com/jonton11/fitness-app/pull/57)
+includes screenshots from a simulator connected to a local Rails API and
+PostgreSQL 17. With the API unreachable, two completed workouts, a cancellation
+and a fourth active workout survived a full app restart. After reconnection
+and repeated refreshes, the database contained each session once. The active
+bench press plan stayed at 65 lb. A new session used the updated 70 lb target.
+
+## Remaining private Mac trial
+
+The simulator run leaves physical iPhone access, Mac sleep and wake, private
+networking, iPad editing and recovery from an independent backup to verify.
 
 Use an isolated test database, test credentials and a disposable client.
 Leave Health sync off and use fictional records. Keep the production

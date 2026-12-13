@@ -1,9 +1,10 @@
 # Personal Fitness App — Codex Handoff Specification
 
-**Status:** Ready for implementation  
-**Source of truth:** This document. Mockups are visual references and do not override behavior defined here.  
-**Initial user model:** Single-user personal application.  
-**Initial data migration:** None. Start fresh; do not import the existing spreadsheet.
+This specification is the source of truth for a single-user fitness journal.
+Mockups provide visual references.
+
+Spreadsheet import is out of scope. Moving an existing
+installation must preserve its database and any unsynced phone records.
 
 ---
 
@@ -18,6 +19,18 @@ Build a personal fitness system with two clients sharing one backend:
 - **Local iPhone persistence:** local-first workout execution with asynchronous sync to Rails.
 
 The app is for one person initially. Avoid multi-tenant, social, subscription, coaching-marketplace, or public-user abstractions unless a current requirement needs them.
+
+### Training and review
+
+After setup and a template download, the iPhone must support repeated
+workouts with no scheduled check-in. The server may be unreachable for
+weeks. Start from Workouts, log sets, finish or cancel, and start the next
+session. Keep pending completions visible across app restarts.
+
+Use the full web editor on a Mac for reviewing history, correcting sets
+and entering templates or exercises with a keyboard and mouse. An iPad
+can use the same web app while the server is reachable. The iPhone remains
+the training device and the source of Apple Health readings.
 
 The core UX principle is:
 
@@ -34,15 +47,11 @@ SwiftUI iPhone app
   ├─ offline sync queue
   └─ HealthKit
           │
-          │ HTTPS / JSON REST
+          │ private HTTPS / JSON
           ▼
-      Rails API
-          │
-          ▼
-      PostgreSQL
+      Rails API ◄────► PostgreSQL
           ▲
-          │ HTTPS / JSON REST
-          │
+          │ private HTTPS / JSON
 React + TypeScript web app
 ```
 
@@ -110,9 +119,9 @@ hosting, private HTTPS access and independently recoverable backups. Keep
 provider-specific configuration and tools in the deployment layer.
 
 See the [hosting requirements](DEPLOYMENT.md) for the runtime interface and
-the [hosting decision](decisions/001-hosting-strategy.md) for the original
-installation's constraints. Docker Compose remains the reference setup for
-local development, production verification and manual recovery on macOS.
+the [hosting decision](decisions/001-hosting-strategy.md) for the private
+Mac trial. Docker Compose remains the reference setup for local development,
+production verification and manual recovery.
 
 ### CI/CD
 
@@ -122,7 +131,7 @@ local development, production verification and manual recovery on macOS.
   `main` using the chosen host's tooling
 - keep deployment credentials and installation settings outside the repository
 - do not install a persistent GitHub Actions runner on the production host
-- Mac is not automatically promoted
+- failover requires an explicit operator decision
 
 ---
 
@@ -1213,7 +1222,8 @@ local completion over a server copy with the same UUID.
 
 The phone can start from cached templates until the server is reachable.
 Targets reflect the last successful template refresh. Rails calculates
-progression from synchronized history.
+progression from synchronized history. A refreshed target applies to the
+next new session. A workout already in progress keeps its original plan.
 
 ### Pulling server changes
 
@@ -1682,7 +1692,8 @@ changing application code.
 
 ## 41. Private Networking
 
-Provide private HTTPS access for the iPhone and browsers away from home.
+Provide private HTTPS access for the iPhone and browsers away from home
+while the host is online.
 Keep the API and PostgreSQL off the public internet. An internet-facing
 API behind a login still counts as public. Require application authentication
 for protected resources even on a private network.
@@ -1694,7 +1705,9 @@ purchased domain. Operators can choose the private network and TLS provider.
 
 ## 42. Backups and Recovery
 
-PostgreSQL is canonical shared data and must be backed up.
+PostgreSQL holds shared history. Its backups exclude changes that exist
+only on the phone. A longer gap between syncs increases the amount at risk
+if the phone is lost. Preserve pending records during any server change.
 
 ### Required backups
 
@@ -1702,7 +1715,7 @@ PostgreSQL is canonical shared data and must be backed up.
 - schedule full PostgreSQL dumps and retain recent daily and pre-deploy backups;
 - copy backups to private, encrypted storage independent of the primary host;
 - retain enough history to recover from bad deployments and accidental edits;
-- periodically verify a copy outside the hosting account by restoring on the Mac.
+- periodically restore an independent copy into an isolated database and verify it.
 
 Because the dataset is tiny, favor simple full logical dumps over complicated incremental systems.
 
@@ -1729,18 +1742,23 @@ A restore should be testable without inventing a new process during an incident.
 
 ---
 
-## 43. Manual Mac Failover
+## 43. Host availability and manual recovery
 
-Keep **one writable installation**. The Mac is a client and a manual recovery
-option. Do not implement automatic promotion or multi-primary replication.
+Keep **one writable server installation**. In the private Mac trial the Mac
+hosts Rails, PostgreSQL and the web app. While it sleeps, the phone queues
+workouts. Web access, Health uploads and updated targets wait until the
+server returns. Normal sleep requires no failover or wake-up schedule.
 
-1. Stop the primary or prevent it from accepting writes if it comes back.
+If a separate server is the primary host, the Mac can serve as a recovery
+host. If the Mac itself fails, restore on a replacement host.
+
+1. Prevent the former primary from accepting writes, including on restart.
 2. Obtain the latest verified backup and check the iPhone for unsynced work.
-3. Restore to a separate database on the Mac and verify history, targets and
-   application health before redirecting clients.
-4. Promote the Mac manually, enable private HTTPS and reconcile pending changes.
-5. To move back, pause writes, take a verified backup from the Mac and restore
-   it on the replacement primary before switching clients.
+3. Restore to an isolated database and verify history, templates, progression
+   and application health before redirecting clients.
+4. Enable private HTTPS, switch clients and reconcile pending changes.
+5. Before moving back, pause writes and transfer a verified backup so the
+   original server includes all changes made during recovery.
 
 See the [recovery checks](DEPLOYMENT.md#move-an-existing-installation) and the
 [Compose failover procedure](../deployment/README.md#manual-mac-failover).
@@ -2014,7 +2032,7 @@ Acceptance:
   database endpoint;
 - the iPhone can finish offline, retry sync without duplicates and refresh
   its next targets;
-- an independent backup restores successfully on the Mac;
+- an independent backup restores successfully on a recovery host;
 - another operator can choose a different host without changing app code.
 
 ### Post-MVE follow-up — Agent review evals
@@ -2049,15 +2067,17 @@ A feature is done when applicable:
 
 ## 50. Codex Working Rules
 
-Before coding a feature:
+For an implementation request:
 
-1. read this spec;
-2. inspect existing code and conventions;
-3. identify the smallest coherent implementation slice;
-4. plan atomic commits;
-5. implement + test that slice;
-6. commit using the user's Git identity;
-7. continue to the next slice.
+1. Read this spec and inspect the existing code and conventions.
+2. Choose the smallest coherent change and plan atomic commits.
+3. Implement and test the change, including the user workflow it affects.
+4. Commit using the user's Git identity and open a focused pull request.
+5. Include verification results and any untested behavior in the PR. For UI
+   changes, include readable screenshots. Use a recording when it helps show
+   transitions such as offline use, relaunch and sync.
+6. Check CI and resolve failures caused by the change. Give the owner the
+   evidence and PR link for review and merge.
 
 Do not:
 

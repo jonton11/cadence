@@ -1003,42 +1003,47 @@ The data model should not intentionally make future external activity imports im
 
 ## 26. iPhone Navigation
 
-Primary navigation:
-
-```text
-Home
-Workouts
-Exercises
-History
-```
-
-Potential Health/Profile surface may be added as health functionality is implemented.
+The tab order is **Home → Workouts → Exercises → History → Settings**.
 
 ### Home
 
-- Suggested workout
-- quick Start Workout
-- quick Log Activity
-- recent status
+- Show **Resume workout** first when a session is active.
+- When the server confirms there are no workouts, explain how a saved
+  workout works and offer **Create workout**. Keep the journal empty until
+  the owner adds something.
+- With a suggested workout or one ready plan, show its name, exercise and
+  set counts, and **Start workout**. Otherwise let the owner choose or
+  finish setting up a saved workout.
+- Keep downloaded workouts available offline. If the server is unreachable
+  and there are no downloaded workouts, explain how to reconnect and retry.
+- Offer Rest day, Basketball, Recovery and Other movement directly, each
+  with an example. Show recent entries once they exist.
 
 ### Workouts
 
-- Workout Templates
-- Routines
-- create/edit/archive templates/routines
+- Create a workout from Home or Workouts. Name it, add a new or saved
+  exercise, choose sets and reps, and optionally enter a starting weight.
+  Use the exercise name as the initial label.
+- Keep advanced settings optional. Explain missing fields before saving.
+  Preserve existing per-set targets when editing other fields.
+- Start, resume or edit saved workouts. Keep routines available for
+  mobility and rehab checklists.
 
 ### Exercises
 
-- exercise library
-- create
-- edit
-- archive/restore
+- When the library is empty, explain how exercises are reused and show
+  **Add exercise**. After the first save, link to Workouts.
+- Create an exercise inside a workout without leaving the draft. Allow
+  searching saved exercises by name.
 
 ### History
 
-- workout sessions
-- routines
-- activities
+- Review workout sessions, including local completions awaiting sync,
+  and open routine history.
+
+### Settings
+
+- Manage the account, appearance and Apple Health sync.
 
 ---
 

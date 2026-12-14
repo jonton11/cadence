@@ -69,7 +69,11 @@ module WorkoutTemplates
     end
 
     def normalized_option_payloads(slot, slot_payload)
-      option_payloads = Array(slot_payload[:exercise_options]).map(&:dup)
+      # Compare client UUIDs in the same form as the persisted slot ID.
+      id_type = WorkoutTemplateExerciseOption.type_for_attribute("exercise_id")
+      option_payloads = Array(slot_payload[:exercise_options]).map do |option|
+        option.merge(exercise_id: id_type.cast(option[:exercise_id]))
+      end
       default_exercise_id = slot.default_exercise_id
 
       if option_payloads.none? { |option_payload| option_payload[:exercise_id] == default_exercise_id }

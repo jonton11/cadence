@@ -132,6 +132,21 @@ class WorkoutTemplatesApiTest < AuthenticatedApiTest
     assert_equal 65.0, warmup.fetch("load_value")
   end
 
+  test "keeps the selected exercise and weight when iPhone sends uppercase UUIDs" do
+    payload = template_payload
+    slot = payload[:workout_template][:slots].first
+    slot[:default_exercise_id] = incline_press.id.upcase
+    slot[:exercise_options].each { |option| option[:exercise_id] = option[:exercise_id].upcase }
+
+    post "/api/v1/workout_templates", params: payload, as: :json
+
+    assert_response :created
+    options = response.parsed_body.dig("workout_template", "slots", 0, "exercise_options")
+    assert_equal 2, options.size
+    assert_equal [ incline_press.id ], options.select { |option| option["is_default"] }.pluck("exercise_id")
+    assert_equal 60.0, options.first.fetch("planned_working_load_value")
+  end
+
   test "shows workout template" do
     template = create_template(name: "Upper Body")
 

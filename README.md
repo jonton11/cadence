@@ -33,9 +33,10 @@ These screens use fictional training and health data.
 Start with the [hosting requirements](docs/DEPLOYMENT.md) to run Fitness on
 your own infrastructure. The [VM runbook](deployment/README.md) shows one
 private deployment. The [hosting decision](docs/decisions/001-hosting-strategy.md)
-describes a trial with the Mac hosting Rails, PostgreSQL and the web editor
-when awake. The phone can train for weeks between syncs. A browser on the Mac
-or iPad can review history and edit templates when the host is reachable.
+explains why we run Rails, PostgreSQL and the web editor on a Mac with
+private HTTPS access. The iPhone can log workouts for weeks between syncs.
+While the Mac is awake, a browser on Mac or iPad can review history and
+edit templates.
 
 ## Local Development
 

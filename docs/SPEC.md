@@ -120,7 +120,7 @@ provider-specific configuration and tools in the deployment layer.
 
 See the [hosting requirements](DEPLOYMENT.md) for the runtime interface and
 the [hosting decision](decisions/001-hosting-strategy.md) for the private
-Mac trial. Docker Compose remains the reference setup for local development,
+Mac deployment. Docker Compose remains the reference setup for local development,
 production verification and manual recovery.
 
 ### CI/CD
@@ -1755,7 +1755,7 @@ A restore should be testable without inventing a new process during an incident.
 
 ## 43. Host availability and manual recovery
 
-Keep **one writable server installation**. In the private Mac trial the Mac
+Keep **one writable server installation**. In the Mac deployment, the Mac
 hosts Rails, PostgreSQL and the web app. While it sleeps, the phone queues
 workouts. Web access, Health uploads and updated targets wait until the
 server returns. Normal sleep requires no failover or wake-up schedule.

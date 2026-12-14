@@ -6,7 +6,7 @@ devices reach them without changing the application code.
 
 The [VM runbook](../deployment/README.md) gives a worked example using Docker
 Compose, Caddy, Tailscale and Oracle Cloud. The [hosting decision](decisions/001-hosting-strategy.md)
-explains the private Mac trial and records what has been verified.
+explains the private Mac deployment and how to verify it.
 
 An intermittently available host can run the same stack. While it is asleep,
 the iPhone can keep training from cached plans. The browser, Health uploads

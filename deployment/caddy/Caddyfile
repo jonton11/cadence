@@ -7,6 +7,15 @@
 	encode zstd gzip
 
 	handle /api/* {
+		# Rails assumes HTTPS behind the private TLS proxy. A browser on the
+		# same machine can also use the HTTP port published on loopback.
+		# Match the entire local origin before translating only its scheme.
+		@localBrowser {
+			host localhost 127.0.0.1
+			header Origin http://{hostport}
+		}
+		request_header @localBrowser Origin https://{hostport}
+
 		reverse_proxy api:3000 {
 			header_up X-Forwarded-Proto https
 		}

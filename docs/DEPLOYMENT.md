@@ -53,6 +53,22 @@ the Compose network. On another platform, supply equivalent routing using the
 actual internal service address. The browser uses relative API paths.
 `VITE_API_PROXY_TARGET` only configures the development server.
 
+### Browser on the same Mac
+
+The Compose web port is bound to loopback. Open `http://localhost:8080`
+on the host, using the configured port if it differs. Keep using the
+private HTTPS address for the iPhone and other devices.
+
+Rails assumes HTTPS behind the private proxy. For local HTTP browser
+requests, Caddy checks for `localhost` or `127.0.0.1` and an Origin that
+matches that exact host and port. Only then does it translate the scheme
+to HTTPS for Rails. Keep other origins intact for the Rails check.
+Keep the port bound to loopback and leave secure cookies enabled.
+
+After a release, sign in through the browser, reload, then open Exercises
+and Workouts. A successful health check alone cannot verify that the
+browser can submit JSON and retain a session.
+
 ## Release safely
 
 1. Select the exact commit from `main` that passed CI. An operator initiates

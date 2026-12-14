@@ -384,6 +384,42 @@ jobs:
           docker compose --env-file deployment/production.env.example -f compose.production.yml up -d --wait
       - name: Verify production health
         run: curl --fail --show-error http://127.0.0.1:8080/health
+      - name: Verify localhost login through the production proxy
+        run: |
+          set -euo pipefail
+          origin=http://localhost:8080
+          session="$origin/api/v1/session"
+          jar=$(mktemp)
+          trap 'rm -f "$jar"' EXIT
+          # Keep the disposable login out of job output and process arguments.
+          set +x
+          password=$(openssl rand -hex 24)
+          docker compose --env-file deployment/production.env.example -f compose.production.yml exec -T api \
+            bin/rails runner 'abort if User.exists?; User.create!(email_address: "browser@example.com", password: STDIN.read.chomp)' <<< "$password"
+
+          expect_status() {
+            local expected=$1 actual
+            shift
+            actual=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "$@")
+            if [ "$actual" != "$expected" ]; then
+              echo "Expected HTTP $expected, got $actual"
+              exit 1
+            fi
+          }
+
+          expect_status 403 "$session" -H "Origin: $origin" -d 'not-json'
+          expect_status 403 "$session" -H 'Origin: http://localhost:8081' --json '{}'
+          expect_status 403 "$session" -H 'Origin: http://127.0.0.1:8080' --json '{}'
+          expect_status 403 "$session" -H 'Host: fitness.example' -H 'Origin: http://fitness.example' --json '{}'
+          expect_status 201 "$session" -H "Origin: $origin" -c "$jar" --json @- <<JSON
+          {"session":{"email_address":"browser@example.com","password":"$password"}}
+          JSON
+          unset password
+          expect_status 200 "$session" -b "$jar"
+          expect_status 200 "$origin/api/v1/exercises" -b "$jar"
+          expect_status 403 "$session" -X DELETE -b "$jar" -H 'Origin: https://other.example'
+          expect_status 204 "$session" -X DELETE -b "$jar" -H "Origin: $origin"
+          expect_status 401 "$session" -b "$jar"
       - name: Clean up production stack
         if: always()
         env:

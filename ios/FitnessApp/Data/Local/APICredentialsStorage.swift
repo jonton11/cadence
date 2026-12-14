@@ -1,9 +1,25 @@
 import Foundation
 import Security
 
-struct APICredentials: Equatable, Sendable {
-    var serverURL: URL
-    var token: String
+struct APICredentials: Codable, Equatable, Sendable {
+    enum Secret: Codable, Equatable, Sendable {
+        case sessionCookie(String)
+        case legacyToken(String)
+    }
+
+    let serverURL: URL
+    let secret: Secret
+
+    // Previous builds stored the raw token and kept its server in preferences.
+    static func decode(_ data: Data, legacyServer: URL?) throws -> Self? {
+        if let token = String(data: data, encoding: .utf8), token.hasPrefix("fitness_") {
+            guard let legacyServer else { return nil }
+            return Self(serverURL: legacyServer, secret: .legacyToken(token))
+        }
+        let credentials = try JSONDecoder().decode(Self.self, from: data)
+        guard case .sessionCookie(let value) = credentials.secret, !value.isEmpty else { return nil }
+        return credentials
+    }
 }
 
 enum APICredentialsStorage {
@@ -26,30 +42,26 @@ enum APICredentialsStorage {
     }
 
     static func load() throws -> APICredentials? {
-        guard let serverURLValue = UserDefaults.standard.string(forKey: serverURLKey),
-              let serverURL = URL(string: serverURLValue),
-              let token = try KeychainAPIToken.load() else {
-            return nil
-        }
-
-        return APICredentials(serverURL: serverURL, token: token)
+        guard let data = try KeychainSession.load() else { return nil }
+        return try APICredentials.decode(data, legacyServer: rememberedServer)
     }
 
     static func save(_ credentials: APICredentials) throws {
-        try KeychainAPIToken.save(credentials.token)
+        // One atomic Keychain update binds the cookie to its original server.
+        try KeychainSession.save(JSONEncoder().encode(credentials))
         UserDefaults.standard.set(credentials.serverURL.absoluteString, forKey: serverURLKey)
     }
 
     static func clear() throws {
-        try KeychainAPIToken.clear()
+        try KeychainSession.clear()
     }
 }
 
-private enum KeychainAPIToken {
+private enum KeychainSession {
     private static let account = "api-token"
     private static let service = Bundle.main.bundleIdentifier ?? "com.jonton11.fitnessapp"
 
-    static func load() throws -> String? {
+    static func load() throws -> Data? {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(
             [
@@ -66,21 +78,20 @@ private enum KeychainAPIToken {
             return nil
         }
         guard status == errSecSuccess,
-              let data = item as? Data,
-              let token = String(data: data, encoding: .utf8) else {
+              let data = item as? Data else {
             throw APICredentialsStorageError.keychain(status)
         }
-        return token
+        return data
     }
 
-    static func save(_ token: String) throws {
+    static func save(_ data: Data) throws {
         let query = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: account
         ] as CFDictionary
         let attributes = [
-            kSecValueData: Data(token.utf8),
+            kSecValueData: data,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ] as CFDictionary
         let updateStatus = SecItemUpdate(query, attributes)
@@ -97,7 +108,7 @@ private enum KeychainAPIToken {
                 kSecClass: kSecClassGenericPassword,
                 kSecAttrService: service,
                 kSecAttrAccount: account,
-                kSecValueData: Data(token.utf8),
+                kSecValueData: data,
                 kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             ] as CFDictionary,
             nil

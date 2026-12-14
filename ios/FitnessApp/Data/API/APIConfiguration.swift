@@ -1,20 +1,16 @@
 import Foundation
 
 struct APIConfiguration: Sendable {
+    static let cookieName = "fitness_session"
+
     private let loadCredentials: @Sendable () -> APICredentials?
 
     static let live = APIConfiguration {
         try? APICredentialsStorage.load()
     }
 
-    init(
-        baseURL: URL,
-        bearerToken: String? = nil
-    ) {
-        let credentials = APICredentials(
-            serverURL: baseURL,
-            token: bearerToken?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        )
+    init(baseURL: URL, sessionCookie: String = "") {
+        let credentials = APICredentials(serverURL: baseURL, secret: .sessionCookie(sessionCookie))
         loadCredentials = { credentials }
     }
 
@@ -43,9 +39,16 @@ struct APIConfiguration: Sendable {
         }
 
         var request = URLRequest(url: requestURL)
-        if !credentials.token.isEmpty {
-            request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
+        switch credentials.secret {
+        case .sessionCookie(let value):
+            if !value.isEmpty {
+                request.setValue("\(Self.cookieName)=\(value)", forHTTPHeaderField: "Cookie")
+            }
+        case .legacyToken(let token):
+            // Existing installations only, until the first successful exchange.
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        // Never pick up a different session from the process-wide cookie jar.
         request.httpShouldHandleCookies = false
         return request
     }
@@ -89,4 +92,26 @@ enum APIConfigurationError: Error, Equatable {
     case signedOut
     case invalidURL
     case insecureServerURL
+}
+
+extension URLSession {
+    static let fitness: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration, delegate: RejectRedirects(), delegateQueue: nil)
+    }()
+}
+
+// A redirect must never forward a password or session to another origin.
+private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
 }

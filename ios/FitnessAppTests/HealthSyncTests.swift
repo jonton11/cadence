@@ -9,7 +9,7 @@ final class HealthSyncTests: XCTestCase {
         let client = HealthMetricAPIClient(
             baseURL: URL(string: "https://fitness.example")!,
             session: URLSession(configuration: configuration),
-            bearerToken: "token"
+            sessionCookie: "token"
         )
         let metricID = UUID()
         let deletedMetricID = UUID()
@@ -44,7 +44,8 @@ final class HealthSyncTests: XCTestCase {
 
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url?.path, "/api/v1/health_metrics")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=token")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(metrics.first?["id"] as? String, metricID.uuidString)
         XCTAssertEqual(metrics.first?["kind"] as? String, "body_weight")
         XCTAssertEqual(metrics.first?["unit"] as? String, "kg")
@@ -180,7 +181,7 @@ final class HealthSyncTests: XCTestCase {
         )
         let existingCredentials = APICredentials(
             serverURL: URL(string: "https://fitness.example")!,
-            token: "fitness_existing_token"
+            secret: .sessionCookie("existing")
         )
         let connectionSettings = ConnectionSettingsViewModel(
             client: .stubbed,
@@ -238,7 +239,7 @@ final class HealthSyncTests: XCTestCase {
             loadCredentials: {
                 APICredentials(
                     serverURL: URL(string: "https://fitness.example")!,
-                    token: "fitness_existing_token"
+                    secret: .sessionCookie("existing")
                 )
             },
             saveCredentials: { _ in },

@@ -186,7 +186,7 @@ final class FitnessAppTests: XCTestCase {
         let apiClient = WorkoutSessionAPIClient(
             baseURL: URL(string: "https://fitness.example")!,
             session: urlSession,
-            bearerToken: "fitness_test_token"
+            sessionCookie: "fitness_test_token"
         )
 
         URLProtocolStub.requestHandler = { request in
@@ -220,7 +220,8 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url?.path, "/api/v1/workout_sessions")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fitness_test_token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=fitness_test_token")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
         XCTAssertEqual(payload["workout_template_id"] as? String, templateID.uuidString)
         XCTAssertEqual(payload["started_at"] as? String, "2026-10-03T12:00:00.000Z")
@@ -907,7 +908,7 @@ final class FitnessAppTests: XCTestCase {
         let apiClient = WorkoutTemplateAPIClient(
             baseURL: URL(string: "https://fitness.example")!,
             session: URLSession(configuration: configuration),
-            bearerToken: "fitness_test_token"
+            sessionCookie: "fitness_test_token"
         )
 
         URLProtocolStub.requestHandler = { request in
@@ -939,7 +940,8 @@ final class FitnessAppTests: XCTestCase {
 
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.url?.path, "/api/v1/workout_suggestion")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fitness_test_token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=fitness_test_token")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(suggestion.workoutTemplateID, templateID)
         XCTAssertEqual(suggestion.workoutTemplateName, "Upper Body")
         XCTAssertEqual(suggestion.focusTags, ["Upper Body"])
@@ -2350,12 +2352,13 @@ final class FitnessAppTests: XCTestCase {
         )
         settings.onCredentialsChange = { changes += 1 }
         let data = Data("""
-        {"user":{"id":"\(owner.id)","email_address":"owner@example.com"},"token":"fitness_new"}
+        {"user":{"id":"\(owner.id)","email_address":"owner@example.com"}}
         """.utf8)
         URLProtocolStub.requestHandler = { request in
             requestBox.request = request
             let status = request.httpMethod == "POST" ? 201 : 204
-            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, data)
+            let headers = ["Set-Cookie": "fitness_session=abc%2Bxyz%3D; path=/; HttpOnly; Secure; SameSite=Strict"]
+            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!, data)
         }
         defer { URLProtocolStub.requestHandler = nil }
         settings.serverURL = " HTTPS://fitness.example/ "
@@ -2365,13 +2368,14 @@ final class FitnessAppTests: XCTestCase {
 
         let post = try XCTUnwrap(requestBox.request)
         XCTAssertEqual(post.httpMethod, "POST")
-        XCTAssertEqual(post.url?.absoluteString, "https://fitness.example/api/v1/device_session")
+        XCTAssertEqual(post.url?.absoluteString, "https://fitness.example/api/v1/session")
         XCTAssertNil(post.value(forHTTPHeaderField: "Authorization"))
         XCTAssertFalse(post.httpShouldHandleCookies)
         let payload = try XCTUnwrap(post.httpBody ?? post.httpBodyStream?.readData())
         let decoded = try JSONDecoder().decode([String: [String: String]].self, from: payload)
         XCTAssertEqual(decoded["session"], ["email_address": "owner@example.com", "password": " keep spaces "])
-        XCTAssertEqual(saved?.token, "fitness_new")
+        XCTAssertEqual(saved?.secret, .sessionCookie("abc%2Bxyz%3D"))
+        XCTAssertNil(post.value(forHTTPHeaderField: "Cookie"))
         XCTAssertEqual(remembered, owner)
         XCTAssertTrue(settings.password.isEmpty)
         XCTAssertTrue(settings.hasCredentials)
@@ -2383,7 +2387,9 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(settings.serverURL, "https://fitness.example")
         XCTAssertEqual(settings.email, owner.emailAddress)
         XCTAssertEqual(requestBox.request?.httpMethod, "DELETE")
-        XCTAssertEqual(requestBox.request?.value(forHTTPHeaderField: "Authorization"), "Bearer fitness_new")
+        XCTAssertEqual(requestBox.request?.url?.path, "/api/v1/session")
+        XCTAssertEqual(requestBox.request?.value(forHTTPHeaderField: "Cookie"), "fitness_session=abc%2Bxyz%3D")
+        XCTAssertNil(requestBox.request?.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(changes, 2)
     }
 
@@ -2420,13 +2426,85 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(settings.errorMessage, "Email or password is incorrect.")
     }
 
+    func testStoredSessionStaysBoundToItsOriginalServer() throws {
+        let original = URL(string: "https://fitness.example")!
+        let login = APICredentials(serverURL: original, secret: .sessionCookie("saved"))
+        let restored = try APICredentials.decode(
+            JSONEncoder().encode(login), legacyServer: URL(string: "https://other.example")
+        )
+        XCTAssertEqual(restored, login)
+        let request = try APIConfiguration { restored }.makeRequest(path: "/api/v1/session")
+        XCTAssertEqual(request.url?.host, original.host)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=saved")
+        XCTAssertFalse(request.httpShouldHandleCookies)
+        XCTAssertNil(try APICredentials.decode(Data("fitness_old".utf8), legacyServer: nil))
+    }
+
     @MainActor
-    func testLegacyLoginWorksOfflineAndOnlyConfirmedRevocationSignsOut() async throws {
-        let legacy = APICredentials(serverURL: URL(string: "https://fitness.example")!, token: "fitness_legacy")
+    func testLegacyLoginExchangesOnceAfterOfflineLaunchAndKeepsHealthConsent() async throws {
+        let server = URL(string: "https://fitness.example")!
+        let legacy = try XCTUnwrap(APICredentials.decode(Data("fitness_old".utf8), legacyServer: server))
+        let owner = SessionUser(id: UUID(), emailAddress: "owner@example.com")
+        var saved = legacy
+        let settings = ConnectionSettingsViewModel(
+            client: .stubbed, loadCredentials: { saved }, saveCredentials: { saved = $0 },
+            clearCredentials: { XCTFail() }, rememberedServer: server, rememberedUser: owner, remember: { _ in }
+        )
+        settings.onCredentialsChange = { XCTFail("Do not reset Health Sync during migration") }
+        URLProtocolStub.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        defer { URLProtocolStub.requestHandler = nil }
+        await settings.refreshAccount()
+        XCTAssertTrue(settings.hasCredentials)
+        XCTAssertEqual(saved, legacy)
+        URLProtocolStub.requestHandler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/session")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fitness_old")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            let headers = ["Set-Cookie": "fitness_session=upgraded; HttpOnly; Secure; Path=/"]
+            return (HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil, headerFields: headers)!,
+                    try JSONEncoder().encode(["user": owner]))
+        }
+        await settings.refreshAccount()
+        XCTAssertEqual(saved.secret, .sessionCookie("upgraded"))
+        URLProtocolStub.requestHandler = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=upgraded")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    try JSONEncoder().encode(["user": owner]))
+        }
+        await settings.refreshAccount()
+        XCTAssertTrue(settings.hasCredentials)
+    }
+
+    @MainActor
+    func testMissingOrUnprotectedSessionCookieDoesNotSignIn() async throws {
+        let owner = SessionUser(id: UUID(), emailAddress: "owner@example.com")
+        let settings = ConnectionSettingsViewModel(
+            client: .stubbed, loadCredentials: { nil }, saveCredentials: { _ in XCTFail() }, rememberedServer: nil
+        )
+        settings.serverURL = "https://fitness.example"
+        settings.email = owner.emailAddress
+        defer { URLProtocolStub.requestHandler = nil }
+        for header in ["other=value; HttpOnly", "fitness_session=unsafe", "fitness_session=; HttpOnly"] {
+            URLProtocolStub.requestHandler = { request in
+                (HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil,
+                                 headerFields: ["Set-Cookie": header])!, try JSONEncoder().encode(["user": owner]))
+            }
+            settings.password = "secret"
+            await settings.signIn()
+            XCTAssertFalse(settings.hasCredentials)
+        }
+    }
+
+    @MainActor
+    func testCookieLoginWorksOfflineAndOnlyConfirmedRevocationSignsOut() async throws {
+        let existing = APICredentials(serverURL: URL(string: "https://fitness.example")!, secret: .sessionCookie("existing"))
         var cleared = false
         var profile: SessionUser?
         let settings = ConnectionSettingsViewModel(
-            client: .stubbed, loadCredentials: { legacy }, saveCredentials: { _ in XCTFail() },
+            client: .stubbed, loadCredentials: { existing }, saveCredentials: { _ in XCTFail() },
             clearCredentials: { cleared = true }, rememberedServer: nil, rememberedUser: nil, remember: { profile = $0 }
         )
         XCTAssertTrue(settings.hasCredentials)
@@ -2438,7 +2516,8 @@ final class FitnessAppTests: XCTestCase {
         let user = SessionUser(id: UUID(), emailAddress: "owner@example.com")
         URLProtocolStub.requestHandler = { request in
             XCTAssertEqual(request.url?.path, "/api/v1/session")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fitness_legacy")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=existing")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
                     try JSONEncoder().encode(["user": user]))
         }
@@ -2456,12 +2535,56 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testRevokedSessionLeavesOfflineWorkRetryableAfterSameOwnerSignsIn() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let pending = try await logOfflineWorkout(offlineWorkoutTemplateFixture(), store: store, day: 1, reps: 8)
+        let server = URL(string: "https://fitness.example")!
+        let owner = SessionUser(id: UUID(), emailAddress: "owner@example.com")
+        var stored: APICredentials? = APICredentials(serverURL: server, secret: .sessionCookie("expired"))
+        let settings = ConnectionSettingsViewModel(
+            client: .stubbed, loadCredentials: { stored }, saveCredentials: { stored = $0 },
+            clearCredentials: { stored = nil }, rememberedServer: server, rememberedUser: owner, remember: { _ in }
+        )
+
+        try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: store) { session, store in
+            ActiveWorkoutViewModel(session: session, store: store, createWorkoutSession: { _ in
+                throw WorkoutSessionAPIError.requestFailed(statusCode: 401)
+            })
+        }
+        URLProtocolStub.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        defer { URLProtocolStub.requestHandler = nil }
+        await settings.refreshAccount()
+        XCTAssertFalse(settings.hasCredentials)
+        XCTAssertNil(stored)
+
+        URLProtocolStub.requestHandler = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            let headers = ["Set-Cookie": "fitness_session=replacement; HttpOnly; Secure; Path=/"]
+            return (HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil, headerFields: headers)!,
+                    try JSONEncoder().encode(["user": owner]))
+        }
+        settings.password = "secret"
+        await settings.signIn()
+        XCTAssertTrue(settings.hasCredentials)
+        XCTAssertEqual(stored?.secret, .sessionCookie("replacement"))
+        let reopened = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let queued = try XCTUnwrap(reopened.pendingWorkouts().first)
+        XCTAssertFalse(queued.needsAttention)
+        XCTAssertEqual(queued.pendingSessionCreation?.id, pending.id)
+        XCTAssertEqual(queued.pendingSetUpdates.first?.payload.actualReps, 8)
+        XCTAssertEqual(queued.pendingSessionUpdate?.payload.status, .completed)
+    }
+
+    @MainActor
     func testOfflineSignOutPreservesPendingWorkAndRejectsAnotherOwner() async throws {
         let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
         let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
         let pending = try await logOfflineWorkout(offlineWorkoutTemplateFixture(), store: store, day: 1, reps: 8)
-        let legacy = APICredentials(serverURL: URL(string: "https://fitness.example")!, token: "fitness_legacy")
-        var stored: APICredentials? = legacy
+        let existing = APICredentials(serverURL: URL(string: "https://fitness.example")!, secret: .sessionCookie("existing"))
+        var stored: APICredentials? = existing
         let owner = SessionUser(id: UUID(), emailAddress: "owner@example.com")
         let settings = ConnectionSettingsViewModel(
             client: .stubbed, loadCredentials: { stored }, saveCredentials: { stored = $0 },
@@ -2479,11 +2602,12 @@ final class FitnessAppTests: XCTestCase {
         await settings.signIn()
         XCTAssertTrue(settings.errorMessage?.contains("original server") == true)
         XCTAssertNil(stored)
-        settings.serverURL = legacy.serverURL.absoluteString
-        let reply = #"{"user":{"id":"11111111-1111-1111-1111-111111111111","email_address":"other@example.com"},"token":"fitness_other"}"#
+        settings.serverURL = existing.serverURL.absoluteString
+        let reply = #"{"user":{"id":"11111111-1111-1111-1111-111111111111","email_address":"other@example.com"}}"#
         URLProtocolStub.requestHandler = { request in
             let status = request.httpMethod == "POST" ? 201 : 204
-            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(reply.utf8))
+            let headers = ["Set-Cookie": "fitness_session=abc%2Bxyz%3D; path=/; HttpOnly; Secure; SameSite=Strict"]
+            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!, Data(reply.utf8))
         }
         await settings.signIn()
         XCTAssertFalse(settings.hasCredentials)
@@ -3399,10 +3523,10 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertFalse(viewModel.isLoading)
     }
 
-    func testAPIConfigurationRejectsBearerTokenOverRemoteHTTP() {
+    func testAPIConfigurationRejectsSessionCookieOverRemoteHTTP() {
         let configuration = APIConfiguration(
             baseURL: URL(string: "http://fitness.example")!,
-            bearerToken: "fitness_test_token"
+            sessionCookie: "fitness_test_token"
         )
 
         XCTAssertThrowsError(try configuration.makeRequest(path: "/api/v1/exercises")) { error in

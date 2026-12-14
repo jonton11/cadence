@@ -1,6 +1,6 @@
 require "test_helper"
 
-class HealthMetricsApiTest < ActionDispatch::IntegrationTest
+class HealthMetricsApiTest < AuthenticatedApiTest
   test "ingests an atomic batch of normalized health metrics" do
     assert_difference -> { HealthMetric.count }, 2 do
       post "/api/v1/health_metrics", params: health_metrics_payload

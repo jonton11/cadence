@@ -5,6 +5,7 @@ module Authentication
   ERROR_CODE_UNAUTHORIZED = "unauthorized"
 
   included do
+    before_action :require_same_origin_json, unless: -> { request.get? || request.head? }
     before_action :require_authentication
   end
 
@@ -16,14 +17,27 @@ module Authentication
 
   private
 
+  # API-only Rails has no form authenticity token. Disallow simple form
+  # submissions (including login) and keep credentialed cross-origin CORS off.
+  def require_same_origin_json
+    same_origin = request.origin.nil? || request.origin == request.base_url
+    # Older clients send a bodyless DELETE. A real DELETE requires preflight,
+    # unlike a POST with a method override.
+    return if same_origin && (request.media_type == "application/json" || request.method == "DELETE")
+
+    render_api_error(field: "base", code: "forbidden", message: "Expected a same-origin JSON request", status: :forbidden)
+  end
+
   def require_authentication
     Current.user = if request.authorization.present?
       authenticate_with_bearer_token
     else
       authenticate_with_session_cookie
     end
-    return if Current.user
+    authentication_required unless Current.user
+  end
 
+  def authentication_required
     render_api_error(
       field: "base",
       code: ERROR_CODE_UNAUTHORIZED,
@@ -32,11 +46,12 @@ module Authentication
     )
   end
 
-  def authenticate_with_bearer_token
+  # Compatibility for signed-in builds during rollout. Exchange consumes the digest.
+  def authenticate_with_bearer_token(tokens = ApiToken.all)
     scheme, token = request.authorization.to_s.split(" ", 2)
     return unless scheme&.casecmp?("Bearer")
 
-    Current.api_token = ApiToken.find_by_token(token)
+    Current.api_token = tokens.find_by_token(token)
     Current.api_token&.user
   end
 

@@ -14,33 +14,17 @@ module ActiveSupport
   end
 end
 
-module AuthenticatedIntegrationRequests
-  TEST_API_TOKEN = "fitness_test_token"
+class AuthenticatedApiTest < ActionDispatch::IntegrationTest
+  setup do
+    post "/api/v1/session", params: {
+      session: { email_address: users(:primary).email_address, password: "correct-password" }
+    }, as: :json
+    assert_response :created
+  end
 
-  %i[get post patch put delete head options].each do |method|
+  %i[post patch put delete].each do |method|
     define_method(method) do |path, **options|
-      super(path, **authenticated_request_options(options))
+      super(path, as: :json, **options)
     end
   end
-
-  def without_api_authentication
-    @without_api_authentication = true
-    yield
-  ensure
-    @without_api_authentication = false
-  end
-
-  private
-
-  def authenticated_request_options(options)
-    return options if @without_api_authentication
-
-    options.merge(
-      headers: {
-        "Authorization" => "Bearer #{TEST_API_TOKEN}"
-      }.merge(options.fetch(:headers, {}))
-    )
-  end
 end
-
-ActionDispatch::IntegrationTest.prepend(AuthenticatedIntegrationRequests)

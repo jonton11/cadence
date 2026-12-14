@@ -17,6 +17,7 @@ final class ConnectionSettingsViewModel: ObservableObject {
     private let clearCredentials: () throws -> Void
     private let remember: (SessionUser) -> Void
     private let hasLocalWork: () throws -> Bool
+    private var isRefreshing = false
     private var storedCredentials: APICredentials?
     private var boundServer: URL?
     private var owner: SessionUser?
@@ -45,14 +46,14 @@ final class ConnectionSettingsViewModel: ObservableObject {
         email = owner?.emailAddress ?? ""
         serverURL = rememberedServer?.absoluteString ?? ""
         do {
-            if let credentials = try loadCredentials(), !credentials.token.isEmpty {
+            if let credentials = try loadCredentials() {
                 guard let url = APIConfiguration.normalizedServerURL(from: credentials.serverURL.absoluteString) else {
                     errorMessage = "Check the saved server address."
                     return
                 }
                 boundServer = url
                 serverURL = url.absoluteString
-                storedCredentials = APICredentials(serverURL: url, token: credentials.token)
+                storedCredentials = APICredentials(serverURL: url, secret: credentials.secret)
                 hasCredentials = true
             }
         } catch {
@@ -110,7 +111,7 @@ final class ConnectionSettingsViewModel: ObservableObject {
         }
 
         password = ""
-        let credentials = APICredentials(serverURL: server, token: result.token)
+        let credentials = result.credentials
         if let owner, owner.id != result.user.id {
             errorMessage = "This journal belongs to a different account. Sign in with the original account."
             try? await client.revoke(credentials)
@@ -133,8 +134,32 @@ final class ConnectionSettingsViewModel: ObservableObject {
 
     // Refresh the profile of an existing installation without gating offline training on a request.
     func refreshAccount() async {
-        guard let credentials = storedCredentials, !isBusy else { return }
+        guard let credentials = storedCredentials, !isBusy, !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
         do {
+            if case .legacyToken = credentials.secret {
+                let login = try await client.exchange(credentials)
+                guard credentials == storedCredentials, !isBusy else {
+                    try? await client.revoke(login.credentials)
+                    return
+                }
+                guard owner == nil || owner?.id == login.user.id else {
+                    disconnect(message: "This account doesn’t match the saved journal.")
+                    try? await client.revoke(login.credentials)
+                    return
+                }
+                do {
+                    try saveCredentials(login.credentials)
+                } catch {
+                    disconnect(message: "Couldn’t save your session. Sign in again to resume your journal.")
+                    try? await client.revoke(login.credentials)
+                    return
+                }
+                storedCredentials = login.credentials
+                identify(login.user)
+                return
+            }
             let user = try await client.profile(credentials)
             guard credentials == storedCredentials, !isBusy else { return }
             if let owner, owner.id != user.id {

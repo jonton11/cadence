@@ -1,6 +1,6 @@
 require "test_helper"
 
-class WorkoutTemplateExerciseOptionsApiTest < ActionDispatch::IntegrationTest
+class WorkoutTemplateExerciseOptionsApiTest < AuthenticatedApiTest
   test "adds an exercise option and safely replays the same request" do
     slot = create_slot
 

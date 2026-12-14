@@ -1,6 +1,6 @@
 require "test_helper"
 
-class WorkoutSessionsApiTest < ActionDispatch::IntegrationTest
+class WorkoutSessionsApiTest < AuthenticatedApiTest
   test "creates workout session snapshot from an active template" do
     template = create_template
 

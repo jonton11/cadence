@@ -1,6 +1,6 @@
 require "test_helper"
 
-class RoutineSessionsApiTest < ActionDispatch::IntegrationTest
+class RoutineSessionsApiTest < AuthenticatedApiTest
   test "starts a routine session from a client-generated snapshot" do
     routine = create_routine
     session_id = SecureRandom.uuid

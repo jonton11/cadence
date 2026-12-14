@@ -6,11 +6,11 @@ struct RoutineAPIClient {
 
     static let live = RoutineAPIClient(
         configuration: .live,
-        session: .shared
+        session: .fitness
     )
 
-    init(baseURL: URL, session: URLSession, bearerToken: String? = nil) {
-        configuration = APIConfiguration(baseURL: baseURL, bearerToken: bearerToken)
+    init(baseURL: URL, session: URLSession, sessionCookie: String = "") {
+        configuration = APIConfiguration(baseURL: baseURL, sessionCookie: sessionCookie)
         self.session = session
     }
 

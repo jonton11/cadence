@@ -1,6 +1,6 @@
 require "test_helper"
 
-class WorkoutTemplatesApiTest < ActionDispatch::IntegrationTest
+class WorkoutTemplatesApiTest < AuthenticatedApiTest
   test "lists active workout templates with pagination metadata" do
     create_template(name: "Upper Body")
     create_template(name: "Archived Legs", archived_at: Time.current)

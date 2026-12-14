@@ -1,6 +1,6 @@
 require "test_helper"
 
-class RoutinesApiTest < ActionDispatch::IntegrationTest
+class RoutinesApiTest < AuthenticatedApiTest
   test "lists active routines with pagination metadata" do
     create_routine(name: "Daily Rehab")
     create_routine(name: "Archived Mobility", archived_at: Time.current)

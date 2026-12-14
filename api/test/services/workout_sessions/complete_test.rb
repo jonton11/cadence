@@ -107,6 +107,122 @@ module WorkoutSessions
       assert_equal BigDecimal("65"), option.reload.calculated_next_load_value
     end
 
+    test "replaying the same completion does not rewrite history or progression" do
+      template = create_progression_template(starting_load_value: 65, progression_increment: 5)
+      option = template.slots.first.exercise_options.first
+      session = Start.call(workout_template: template)
+      perform_working_sets(session, [ 8, 8, 8 ])
+      completed_at = Time.zone.parse("2026-10-02 12:00:00")
+
+      Complete.call(
+        workout_session: session,
+        attributes: { lock_version: session.lock_version, completed_at: },
+        completed_at: Time.current
+      )
+      session.reload
+      lock_version = session.lock_version
+      performed_reps = session.exercises.first.workout_session_sets.order(:position).map(&:actual_reps)
+
+      replayed = Complete.call(
+        workout_session: session,
+        attributes: { lock_version: 0, completed_at: },
+        completed_at: Time.current
+      )
+
+      assert_equal "completed", replayed.status
+      assert_equal completed_at, replayed.completed_at
+      assert_nil replayed.canceled_at
+      assert_equal lock_version, replayed.lock_version
+      assert_equal performed_reps, replayed.exercises.first.workout_session_sets.map(&:actual_reps)
+      assert_equal BigDecimal("70"), option.reload.calculated_next_load_value
+    end
+
+    test "does not replace the completion time of a finished workout" do
+      template = create_progression_template(starting_load_value: 65, progression_increment: 5)
+      option = template.slots.first.exercise_options.first
+      session = Start.call(workout_template: template)
+      perform_working_sets(session, [ 8, 8, 8 ])
+      completed_at = Time.zone.parse("2026-10-02 12:00:00")
+      Complete.call(
+        workout_session: session,
+        attributes: { lock_version: session.lock_version },
+        completed_at:
+      )
+      session.reload
+
+      error = assert_raises(ActiveRecord::RecordInvalid) do
+        Complete.call(
+          workout_session: session,
+          attributes: {
+            lock_version: session.lock_version,
+            completed_at: Time.zone.parse("2026-10-03 12:00:00")
+          }
+        )
+      end
+
+      assert_includes error.record.errors.full_messages, "Completed workout history cannot be changed"
+      assert_equal completed_at, session.reload.completed_at
+      assert_equal BigDecimal("70"), option.reload.calculated_next_load_value
+    end
+
+    test "does not complete a canceled workout or run progression" do
+      template = create_progression_template(starting_load_value: 65, progression_increment: 5)
+      option = template.slots.first.exercise_options.first
+      session = Start.call(workout_template: template)
+      sets = session.exercises.first.workout_session_sets.order(:position).to_a
+      sets.first.update!(
+        actual_reps: 8,
+        actual_load_value: 65,
+        completion_state: "completed",
+        completed_at: Time.zone.parse("2026-10-02 11:45:00")
+      )
+      canceled_at = Time.zone.parse("2026-10-02 12:00:00")
+      session.update!(status: "canceled", canceled_at:, completed_at: nil)
+
+      error = assert_raises(ActiveRecord::RecordInvalid) do
+        Complete.call(
+          workout_session: session.reload,
+          attributes: { lock_version: session.lock_version },
+          completed_at: Time.zone.parse("2026-10-02 12:30:00")
+        )
+      end
+
+      assert_includes error.record.errors.full_messages, "Status must be active"
+      session.reload
+      assert_equal "canceled", session.status
+      assert_nil session.completed_at
+      assert_equal canceled_at, session.canceled_at
+      assert_equal "completed", sets.first.reload.completion_state
+      assert_equal "pending", sets.second.reload.completion_state
+      assert_nil option.reload.calculated_next_load_value
+    end
+
+    test "preserves a set logged after the session was loaded" do
+      template = create_progression_template(starting_load_value: 65, progression_increment: 5)
+      session = Start.call(workout_template: template)
+      loaded = WorkoutSession.includes(exercises: :workout_session_sets).find(session.id)
+      logged_set = WorkoutSessionSet.find(loaded.exercises.first.workout_session_sets.first.id)
+      logged_set.update!(
+        actual_reps: 8,
+        actual_load_value: logged_set.planned_load_value,
+        completion_state: "completed",
+        completed_at: Time.zone.parse("2026-10-02 11:45:00")
+      )
+
+      completed = Complete.call(
+        workout_session: loaded,
+        attributes: { lock_version: loaded.lock_version },
+        completed_at: Time.zone.parse("2026-10-02 12:00:00")
+      )
+
+      assert_equal "completed", completed.status
+      assert_equal "completed", logged_set.reload.completion_state
+      assert_equal 8, logged_set.actual_reps
+      assert_equal BigDecimal(logged_set.planned_load_value.to_s), logged_set.actual_load_value
+      remaining = completed.exercises.first.workout_session_sets.where.not(id: logged_set.id)
+      assert remaining.all? { |set| set.completion_state == "not_performed" }
+    end
+
     private
 
     def create_workout_session

@@ -381,6 +381,112 @@ class WorkoutSessionsApiTest < AuthenticatedApiTest
     )
   end
 
+  test "replaying the same completion leaves the finished workout unchanged" do
+    session = WorkoutSessions::Start.call(workout_template: create_template)
+    completed_at = "2026-10-02T12:00:00.123Z"
+
+    patch "/api/v1/workout_sessions/#{session.id}", params: {
+      workout_session: {
+        status: "completed",
+        completed_at:,
+        lock_version: session.lock_version
+      }
+    }
+
+    assert_response :success
+    finished = response.parsed_body.fetch("workout_session")
+    lock_version = finished.fetch("lock_version")
+    working_set = session.exercises.first.workout_session_sets.find_by!(set_type: "working")
+
+    patch "/api/v1/workout_sessions/#{session.id}", params: {
+      workout_session: {
+        status: "completed",
+        completed_at:,
+        lock_version: session.lock_version
+      }
+    }
+
+    assert_response :success
+    replayed = response.parsed_body.fetch("workout_session")
+    assert_equal "completed", replayed.fetch("status")
+    assert_equal "2026-10-02T12:00:00.123Z", replayed.fetch("completed_at")
+    assert_nil replayed.fetch("canceled_at")
+    assert_equal lock_version, replayed.fetch("lock_version")
+    assert_equal "not_performed", working_set.reload.completion_state
+    assert_equal "not_performed", replayed.dig("exercises", 0, "workout_session_sets", 1, "completion_state")
+  end
+
+  test "does not replace the completion time of a finished workout" do
+    session = WorkoutSessions::Start.call(workout_template: create_template)
+
+    patch "/api/v1/workout_sessions/#{session.id}", params: {
+      workout_session: {
+        status: "completed",
+        completed_at: "2026-10-02T12:00:00Z",
+        lock_version: session.lock_version
+      }
+    }
+
+    assert_response :success
+    finished = response.parsed_body.fetch("workout_session")
+
+    patch "/api/v1/workout_sessions/#{session.id}", params: {
+      workout_session: {
+        status: "completed",
+        completed_at: "2026-10-03T12:00:00Z",
+        lock_version: finished.fetch("lock_version")
+      }
+    }
+
+    assert_response :unprocessable_content
+    assert_equal "Completed workout history cannot be changed", response.parsed_body.dig("errors", 0, "message")
+    assert_equal "2026-10-02T12:00:00.000Z", session.reload.completed_at.utc.iso8601(3)
+    assert_equal finished.fetch("lock_version"), session.lock_version
+  end
+
+  test "does not complete a canceled workout or recalculate progression" do
+    template = create_template
+    option = template.slots.first.exercise_options.first
+    session = WorkoutSessions::Start.call(workout_template: template)
+    working = session.exercises.first.workout_session_sets.find_by!(set_type: "working")
+    working.update!(
+      actual_reps: 8,
+      actual_load_value: 60,
+      completion_state: "completed",
+      completed_at: Time.zone.parse("2026-10-02 11:45:00")
+    )
+
+    patch "/api/v1/workout_sessions/#{session.id}", params: {
+      workout_session: {
+        status: "canceled",
+        canceled_at: "2026-10-02T12:00:00Z",
+        lock_version: session.lock_version
+      }
+    }
+
+    assert_response :success
+    canceled = response.parsed_body.fetch("workout_session")
+
+    patch "/api/v1/workout_sessions/#{session.id}", params: {
+      workout_session: {
+        status: "completed",
+        completed_at: "2026-10-02T12:30:00Z",
+        lock_version: canceled.fetch("lock_version")
+      }
+    }
+
+    assert_response :unprocessable_content
+    assert_equal "status", response.parsed_body.dig("errors", 0, "field")
+    assert_equal "Status must be active", response.parsed_body.dig("errors", 0, "message")
+    session.reload
+    assert_equal "canceled", session.status
+    assert_nil session.completed_at
+    assert_equal "2026-10-02T12:00:00.000Z", session.canceled_at.utc.iso8601(3)
+    assert_equal "completed", working.reload.completion_state
+    assert_equal "pending", session.exercises.first.workout_session_sets.find_by!(set_type: "warmup").completion_state
+    assert_nil option.reload.calculated_next_load_value
+  end
+
   test "returns conflict when completing a stale workout session" do
     session = WorkoutSessions::Start.call(workout_template: create_template)
     stale_lock_version = session.lock_version

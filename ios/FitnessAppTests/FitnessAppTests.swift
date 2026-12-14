@@ -3415,6 +3415,66 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testRoutinesCompleteTreatsLostResponseAsFinishedWhenServerSessionIsGone() async throws {
+        var activeSession = routineSessionFixture()
+        activeSession.items[0].completedAt = "2026-10-07T12:05:00.000Z"
+        var listCalls = 0
+        let viewModel = RoutinesViewModel(
+            listRoutines: { [] },
+            listActiveSessions: {
+                listCalls += 1
+                let sessions = listCalls == 1 ? [activeSession] : []
+                return RoutineSessionPage(
+                    sessions: sessions,
+                    limit: 50,
+                    offset: 0,
+                    total: sessions.count
+                )
+            },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.requestFailed(statusCode: 422) },
+            routineSessionStartStore: routineSessionStartStore()
+        )
+        await viewModel.load()
+
+        let didComplete = await viewModel.complete(sessionID: activeSession.id)
+
+        XCTAssertTrue(didComplete)
+        XCTAssertTrue(viewModel.activeSessions.isEmpty)
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(listCalls, 2)
+    }
+
+    @MainActor
+    func testRoutinesCompleteKeepsSessionWhenServerRejectsAndItStaysActive() async throws {
+        var activeSession = routineSessionFixture()
+        activeSession.items[0].completedAt = "2026-10-07T12:05:00.000Z"
+        let viewModel = RoutinesViewModel(
+            listRoutines: { [] },
+            listActiveSessions: {
+                RoutineSessionPage(
+                    sessions: [activeSession],
+                    limit: 50,
+                    offset: 0,
+                    total: 1
+                )
+            },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.requestFailed(statusCode: 422) },
+            routineSessionStartStore: routineSessionStartStore()
+        )
+        await viewModel.load()
+
+        let didComplete = await viewModel.complete(sessionID: activeSession.id)
+
+        XCTAssertFalse(didComplete)
+        XCTAssertEqual(viewModel.activeSessions.map(\.id), [activeSession.id])
+        XCTAssertEqual(viewModel.errorMessage, "Could not finish routine.")
+    }
+
+    @MainActor
     func testRoutineHistoryLoadsSubsequentPagesWithoutDuplicates() async {
         let firstSession = routineSessionFixture(status: .completed)
         let secondSession = routineSessionFixture(status: .completed)

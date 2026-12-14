@@ -193,6 +193,17 @@ final class RoutinesViewModel: ObservableObject {
             activeSessions.removeAll { $0.id == sessionID }
             return true
         } catch {
+            // A lost response retries with a new timestamp. The server keeps the
+            // original completion and rejects the second write. If the session is
+            // no longer active, the first write already finished it.
+            if let apiError = error as? RoutineAPIError,
+               apiError == .requestFailed(statusCode: 422),
+               let page = try? await listActiveSessions(),
+               !page.sessions.contains(where: { $0.id == sessionID }) {
+                activeSessions = page.sessions
+                return true
+            }
+
             errorMessage = "Could not finish routine."
             return false
         }

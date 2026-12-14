@@ -1,25 +1,137 @@
 import SwiftUI
 
+struct SignInView: View {
+    @ObservedObject var viewModel: ConnectionSettingsViewModel
+    @FocusState private var focus: Field?
+    private enum Field { case server, email, password }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Image(systemName: "dumbbell.fill")
+                        .font(.title2)
+                        .foregroundStyle(FitnessPalette.accentInk)
+                        .frame(width: 52, height: 52)
+                        .background(FitnessPalette.accent, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityHidden(true)
+                    Text("Sign in to Fitness")
+                        .font(.largeTitle.bold())
+                    Text("Use the same account as the web app.")
+                        .foregroundStyle(FitnessPalette.muted)
+                }
+                VStack(alignment: .leading, spacing: 18) {
+                    field("Server address") {
+                        TextField("https://fitness.example.com", text: $viewModel.serverURL)
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .focused($focus, equals: .server)
+                            .submitLabel(.next)
+                            .onSubmit { focus = .email }
+                    }
+                    field("Email address") {
+                        TextField("you@example.com", text: $viewModel.email)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.username)
+                            .focused($focus, equals: .email)
+                            .submitLabel(.next)
+                            .onSubmit { focus = .password }
+                    }
+                    field("Password") {
+                        SecureField("Password", text: $viewModel.password)
+                            .textContentType(.password)
+                            .focused($focus, equals: .password)
+                            .submitLabel(.go)
+                            .onSubmit { if viewModel.canSubmit { submit() } }
+                    }
+                }
+                .disabled(viewModel.isBusy)
+                if let message = viewModel.errorMessage ?? viewModel.notice {
+                    Text(message)
+                        .font(.callout)
+                        .foregroundStyle(viewModel.errorMessage == nil ? FitnessPalette.muted : FitnessPalette.danger)
+                }
+                Button(action: submit) {
+                    HStack {
+                        if viewModel.isBusy { ProgressView().tint(FitnessPalette.accentInk) }
+                        Text("Sign in")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .font(.headline)
+                .foregroundStyle(viewModel.canSubmit ? FitnessPalette.accentInk : FitnessPalette.muted)
+                .background(
+                    viewModel.canSubmit ? FitnessPalette.accent : FitnessPalette.line,
+                    in: RoundedRectangle(cornerRadius: FitnessControls.radius)
+                )
+                .disabled(!viewModel.canSubmit)
+            }
+            .frame(maxWidth: 460)
+            .padding(24)
+            .padding(.top, 30)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(FitnessPalette.canvas.ignoresSafeArea())
+    }
+
+    private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label).font(.subheadline.weight(.medium)).accessibilityHidden(true)
+            content()
+                .accessibilityLabel(label)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 14)
+                .frame(minHeight: 50)
+                .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: FitnessControls.radius))
+                .overlay(RoundedRectangle(cornerRadius: FitnessControls.radius).stroke(FitnessPalette.line))
+        }
+    }
+
+    private func submit() {
+        focus = nil
+        Task { await viewModel.signIn() }
+    }
+}
+
 struct ConnectionSettingsView: View {
     @AppStorage(AppearancePreference.storageKey)
     private var appearancePreference = AppearancePreference.system
-
+    @State private var confirmingSignOut = false
     @ObservedObject var viewModel: ConnectionSettingsViewModel
     @ObservedObject var healthSyncViewModel: HealthSyncViewModel
-    let isRequired: Bool
-
-    init(
-        viewModel: ConnectionSettingsViewModel,
-        isRequired: Bool = false,
-        healthSyncViewModel: HealthSyncViewModel = HealthSyncViewModel()
-    ) {
-        self.viewModel = viewModel
-        self.isRequired = isRequired
-        self.healthSyncViewModel = healthSyncViewModel
-    }
 
     var body: some View {
         Form {
+            Section("Account") {
+                if !viewModel.email.isEmpty {
+                    Label(viewModel.email, systemImage: "person.crop.circle")
+                        .textSelection(.enabled)
+                }
+                LabeledContent("Server", value: viewModel.serverURL)
+                    .font(.subheadline)
+                    .textSelection(.enabled)
+                Button(role: .destructive) {
+                    confirmingSignOut = true
+                } label: {
+                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                .disabled(viewModel.isBusy)
+                .alert("Sign out of Fitness?", isPresented: $confirmingSignOut) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Sign out", role: .destructive) {
+                        Task { await viewModel.signOut() }
+                    }
+                } message: {
+                    Text("Workouts stay on this iPhone. Sign back in to sync pending changes. Health Sync will turn off.")
+                }
+                if let error = viewModel.errorMessage {
+                    Text(error).foregroundStyle(FitnessPalette.danger)
+                }
+            }
             Section("Appearance") {
                 Picker("Appearance", selection: $appearancePreference) {
                     ForEach(AppearancePreference.allCases) { preference in
@@ -29,56 +141,13 @@ struct ConnectionSettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-
-            Section("Server") {
-                TextField("Server URL", text: $viewModel.serverURL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
-
-            Section("Credential") {
-                SecureField(viewModel.tokenFieldLabel, text: $viewModel.apiToken)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
-
-            if viewModel.hasCredentials && !isRequired {
-                healthSection
-            }
-
-            if let errorMessage = viewModel.errorMessage {
-                Section {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
-                }
-            }
-
-            if let confirmationMessage = viewModel.confirmationMessage {
-                Section {
-                    Text(confirmationMessage)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Section {
-                Button {
-                    viewModel.save()
-                } label: {
-                    Label("Save", systemImage: "checkmark")
-                }
-
-                if viewModel.hasCredentials {
-                    Button(role: .destructive) {
-                        viewModel.clear()
-                    } label: {
-                        Label("Clear Credentials", systemImage: "trash")
-                    }
-                }
-            }
+            healthSection
         }
-        .navigationTitle(isRequired ? "Connect" : "Settings")
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .fitnessChrome()
+        .task { await viewModel.refreshAccount() }
     }
 
     private var healthSection: some View {

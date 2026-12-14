@@ -30,13 +30,8 @@ struct ContentView: View {
         if connectionSettings.hasCredentials {
             mainTabs
         } else {
-            NavigationStack {
-                ConnectionSettingsView(
-                    viewModel: connectionSettings,
-                    isRequired: true,
-                    healthSyncViewModel: healthSync
-                )
-            }
+            SignInView(viewModel: connectionSettings)
+                .onAppear { selectedTab = .home }
         }
     }
 
@@ -79,6 +74,9 @@ struct ContentView: View {
         }
         .toolbarBackground(FitnessPalette.canvas, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .task(id: scenePhase) {
+            if scenePhase == .active { await connectionSettings.refreshAccount() }
+        }
         .task {
             await healthSync.syncIfEnabled()
         }

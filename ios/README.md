@@ -3,9 +3,22 @@
 SwiftUI iPhone client for the personal fitness app.
 
 The app includes workout templates, local-first workout execution, workout
-history, and exercise management. Enter the private server URL and issued bearer
-token on first launch; the token is stored in Keychain and can be changed later
-from Settings.
+history, and exercise management.
+
+## Sign in and sign out
+
+Enter the server's HTTPS address and the same email address and password as
+the web app. For a local simulator, HTTP is allowed on localhost. The app
+saves the session in Keychain. Existing installations open with their saved
+session, including offline. Update Rails before signing out on an older server.
+
+Use **Settings → Account → Sign out** to remove access on this iPhone. Other
+devices stay signed in. If the server cannot confirm revocation, the local
+sign-in is still cleared and the server credential may remain valid. Health
+Sync turns off. Sign in again with the original account to resume queued workouts
+and opt back into Health Sync if desired. Signing out keeps local workout data.
+To change the server address, finish active workouts and sync pending changes
+on the original server first. Do not uninstall the app while changes are pending.
 
 ## Training while the server is unavailable
 

@@ -2333,89 +2333,165 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
-    func testConnectionSettingsSavesNormalizedCredentials() throws {
-        var savedCredentials: APICredentials?
-        let viewModel = ConnectionSettingsViewModel(
+    func testSignInUsesWebPasswordAndSignOutRevokesOnlySavedSession() async throws {
+        let requestBox = URLRequestBox()
+        let owner = SessionUser(id: UUID(), emailAddress: "owner@example.com")
+        var saved: APICredentials?
+        var remembered: SessionUser?
+        var changes = 0
+        let settings = ConnectionSettingsViewModel(
+            client: .stubbed,
             loadCredentials: { nil },
-            saveCredentials: { savedCredentials = $0 },
-            clearCredentials: {}
+            saveCredentials: { saved = $0 },
+            clearCredentials: { saved = nil },
+            rememberedServer: nil,
+            rememberedUser: nil,
+            remember: { remembered = $0 }
         )
-        viewModel.serverURL = " HTTPS://fitness.example/ "
-        viewModel.apiToken = " fitness_test_token "
+        settings.onCredentialsChange = { changes += 1 }
+        let data = Data("""
+        {"user":{"id":"\(owner.id)","email_address":"owner@example.com"},"token":"fitness_new"}
+        """.utf8)
+        URLProtocolStub.requestHandler = { request in
+            requestBox.request = request
+            let status = request.httpMethod == "POST" ? 201 : 204
+            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, data)
+        }
+        defer { URLProtocolStub.requestHandler = nil }
+        settings.serverURL = " HTTPS://fitness.example/ "
+        settings.email = " owner@example.com "
+        settings.password = " keep spaces "
+        await settings.signIn()
 
-        viewModel.save()
+        let post = try XCTUnwrap(requestBox.request)
+        XCTAssertEqual(post.httpMethod, "POST")
+        XCTAssertEqual(post.url?.absoluteString, "https://fitness.example/api/v1/device_session")
+        XCTAssertNil(post.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertFalse(post.httpShouldHandleCookies)
+        let payload = try XCTUnwrap(post.httpBody ?? post.httpBodyStream?.readData())
+        let decoded = try JSONDecoder().decode([String: [String: String]].self, from: payload)
+        XCTAssertEqual(decoded["session"], ["email_address": "owner@example.com", "password": " keep spaces "])
+        XCTAssertEqual(saved?.token, "fitness_new")
+        XCTAssertEqual(remembered, owner)
+        XCTAssertTrue(settings.password.isEmpty)
+        XCTAssertTrue(settings.hasCredentials)
+        XCTAssertEqual(changes, 1)
 
-        let credentials = try XCTUnwrap(savedCredentials)
-        XCTAssertEqual(credentials.serverURL.absoluteString, "https://fitness.example")
-        XCTAssertEqual(credentials.token, "fitness_test_token")
-        XCTAssertTrue(viewModel.hasCredentials)
-        XCTAssertEqual(viewModel.serverURL, "https://fitness.example")
-        XCTAssertTrue(viewModel.apiToken.isEmpty)
-        XCTAssertEqual(viewModel.confirmationMessage, "Connection settings saved.")
-        XCTAssertNil(viewModel.errorMessage)
+        await settings.signOut()
+        XCTAssertNil(saved)
+        XCTAssertFalse(settings.hasCredentials)
+        XCTAssertEqual(settings.serverURL, "https://fitness.example")
+        XCTAssertEqual(settings.email, owner.emailAddress)
+        XCTAssertEqual(requestBox.request?.httpMethod, "DELETE")
+        XCTAssertEqual(requestBox.request?.value(forHTTPHeaderField: "Authorization"), "Bearer fitness_new")
+        XCTAssertEqual(changes, 2)
     }
 
     @MainActor
-    func testConnectionSettingsPreservesStoredTokenWhenOnlyServerChanges() throws {
-        let existingCredentials = APICredentials(
-            serverURL: URL(string: "https://fitness.example")!,
-            token: "fitness_existing_token"
-        )
-        var savedCredentials: APICredentials?
-        let viewModel = ConnectionSettingsViewModel(
-            loadCredentials: { existingCredentials },
-            saveCredentials: { savedCredentials = $0 },
-            clearCredentials: {}
-        )
-        viewModel.serverURL = "https://fitness-failover.example"
-
-        viewModel.save()
-
-        let credentials = try XCTUnwrap(savedCredentials)
-        XCTAssertEqual(credentials.serverURL.absoluteString, "https://fitness-failover.example")
-        XCTAssertEqual(credentials.token, existingCredentials.token)
-        XCTAssertTrue(viewModel.hasCredentials)
+    func testSignInRejectsInsecureOrAmbiguousAddressesBeforeSendingPassword() async {
+        let settings = ConnectionSettingsViewModel(client: .stubbed, loadCredentials: { nil }, rememberedServer: nil)
+        settings.email = "owner@example.com"
+        settings.password = "secret"
+        for unsafe in ["http://fitness.example", "https://owner@host", "https://host?token=x", "https://host#fragment"] {
+            settings.serverURL = unsafe
+            await settings.signIn()
+            XCTAssertFalse(settings.hasCredentials)
+            XCTAssertTrue(settings.errorMessage?.contains("HTTPS") == true)
+        }
+        XCTAssertEqual(APIConfiguration.normalizedServerURL(from: " HTTP://LOCALHOST:3000/ ")?.absoluteString, "http://localhost:3000")
+        XCTAssertThrowsError(try APIConfiguration(loadCredentials: { nil }).makeRequest(path: "/api/v1/exercises"))
     }
 
     @MainActor
-    func testConnectionSettingsAllowsLocalhostHTTPForDevelopment() throws {
-        var savedCredentials: APICredentials?
-        let viewModel = ConnectionSettingsViewModel(
-            loadCredentials: { nil },
-            saveCredentials: { savedCredentials = $0 },
-            clearCredentials: {}
+    func testBadPasswordNeverStoresCredentials() async {
+        let settings = ConnectionSettingsViewModel(
+            client: .stubbed, loadCredentials: { nil }, saveCredentials: { _ in XCTFail() }, rememberedServer: nil
         )
-        viewModel.serverURL = "HTTP://LOCALHOST:3000/"
-        viewModel.apiToken = "fitness_test_token"
-
-        viewModel.save()
-
-        let credentials = try XCTUnwrap(savedCredentials)
-        XCTAssertEqual(credentials.serverURL.absoluteString, "http://localhost:3000")
-        XCTAssertTrue(viewModel.hasCredentials)
-        XCTAssertNil(viewModel.errorMessage)
+        URLProtocolStub.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        defer { URLProtocolStub.requestHandler = nil }
+        settings.serverURL = "https://fitness.example"
+        settings.email = "owner@example.com"
+        settings.password = "incorrect"
+        await settings.signIn()
+        XCTAssertFalse(settings.hasCredentials)
+        XCTAssertTrue(settings.password.isEmpty)
+        XCTAssertEqual(settings.errorMessage, "Email or password is incorrect.")
     }
 
     @MainActor
-    func testConnectionSettingsRejectsRemoteHTTPServer() {
-        var didSave = false
-        let viewModel = ConnectionSettingsViewModel(
-            loadCredentials: { nil },
-            saveCredentials: { _ in didSave = true },
-            clearCredentials: {}
+    func testLegacyLoginWorksOfflineAndOnlyConfirmedRevocationSignsOut() async throws {
+        let legacy = APICredentials(serverURL: URL(string: "https://fitness.example")!, token: "fitness_legacy")
+        var cleared = false
+        var profile: SessionUser?
+        let settings = ConnectionSettingsViewModel(
+            client: .stubbed, loadCredentials: { legacy }, saveCredentials: { _ in XCTFail() },
+            clearCredentials: { cleared = true }, rememberedServer: nil, rememberedUser: nil, remember: { profile = $0 }
         )
-        viewModel.serverURL = "http://fitness.example"
-        viewModel.apiToken = "fitness_test_token"
-
-        viewModel.save()
-
-        XCTAssertFalse(didSave)
-        XCTAssertFalse(viewModel.hasCredentials)
-        XCTAssertEqual(
-            viewModel.errorMessage,
-            "Use HTTPS, or HTTP with localhost for development."
-        )
+        XCTAssertTrue(settings.hasCredentials)
+        URLProtocolStub.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        defer { URLProtocolStub.requestHandler = nil }
+        await settings.refreshAccount()
+        XCTAssertTrue(settings.hasCredentials)
+        XCTAssertFalse(cleared)
+        let user = SessionUser(id: UUID(), emailAddress: "owner@example.com")
+        URLProtocolStub.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/session")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fitness_legacy")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    try JSONEncoder().encode(["user": user]))
+        }
+        await settings.refreshAccount()
+        XCTAssertEqual(profile, user)
+        XCTAssertEqual(settings.email, user.emailAddress)
+        XCTAssertFalse(cleared)
+        URLProtocolStub.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        await settings.refreshAccount()
+        XCTAssertTrue(cleared)
+        XCTAssertFalse(settings.hasCredentials)
+        XCTAssertNotNil(settings.notice)
     }
+
+    @MainActor
+    func testOfflineSignOutPreservesPendingWorkAndRejectsAnotherOwner() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let pending = try await logOfflineWorkout(offlineWorkoutTemplateFixture(), store: store, day: 1, reps: 8)
+        let legacy = APICredentials(serverURL: URL(string: "https://fitness.example")!, token: "fitness_legacy")
+        var stored: APICredentials? = legacy
+        let owner = SessionUser(id: UUID(), emailAddress: "owner@example.com")
+        let settings = ConnectionSettingsViewModel(
+            client: .stubbed, loadCredentials: { stored }, saveCredentials: { stored = $0 },
+            clearCredentials: { stored = nil }, rememberedServer: nil, rememberedUser: owner,
+            remember: { _ in }, hasLocalWork: { try !store.pendingWorkouts().isEmpty }
+        )
+        URLProtocolStub.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        defer { URLProtocolStub.requestHandler = nil }
+        await settings.signOut()
+        XCTAssertFalse(settings.hasCredentials)
+        XCTAssertNil(stored)
+        XCTAssertNotNil(settings.notice)
+        settings.serverURL = "https://other.example"
+        settings.password = "secret"
+        await settings.signIn()
+        XCTAssertTrue(settings.errorMessage?.contains("original server") == true)
+        XCTAssertNil(stored)
+        settings.serverURL = legacy.serverURL.absoluteString
+        let reply = #"{"user":{"id":"11111111-1111-1111-1111-111111111111","email_address":"other@example.com"},"token":"fitness_other"}"#
+        URLProtocolStub.requestHandler = { request in
+            let status = request.httpMethod == "POST" ? 201 : 204
+            return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(reply.utf8))
+        }
+        await settings.signIn()
+        XCTAssertFalse(settings.hasCredentials)
+        XCTAssertNil(stored)
+        XCTAssertTrue(settings.errorMessage?.contains("different account") == true)
+        XCTAssertEqual(try store.pendingWorkouts().map(\.session), [pending])
+    }
+
 
     func testRoutineAPIClientListsActiveRoutines() async throws {
         let requestBox = URLRequestBox()
@@ -3749,6 +3825,14 @@ private final class URLRequestBox: @unchecked Sendable {
                 storedRequest = newValue
             }
         }
+    }
+}
+
+extension DeviceSessionAPIClient {
+    static var stubbed: DeviceSessionAPIClient {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        return DeviceSessionAPIClient(session: URLSession(configuration: configuration))
     }
 }
 

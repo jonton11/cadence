@@ -34,6 +34,7 @@
 		0A0000010000000000000029 /* WorkoutHistoryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000029 /* WorkoutHistoryViewModel.swift */; };
 		0A000001000000000000002A /* WorkoutHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000002A /* WorkoutHistoryView.swift */; };
 		0A000001000000000000002B /* APIConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000002B /* APIConfiguration.swift */; };
+		0A000001000000000000005F /* DeviceSessionAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000005F /* DeviceSessionAPIClient.swift */; };
 		0A000001000000000000002C /* APICredentialsStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000002C /* APICredentialsStorage.swift */; };
 		0A000001000000000000002D /* ConnectionSettingsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000002D /* ConnectionSettingsViewModel.swift */; };
 		0A000001000000000000002E /* ConnectionSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000002E /* ConnectionSettingsView.swift */; };
@@ -100,6 +101,7 @@
 		0A0000020000000000000029 /* WorkoutHistoryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryViewModel.swift; sourceTree = "<group>"; };
 		0A000002000000000000002A /* WorkoutHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryView.swift; sourceTree = "<group>"; };
 		0A000002000000000000002B /* APIConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIConfiguration.swift; sourceTree = "<group>"; };
+		0A000002000000000000005F /* DeviceSessionAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSessionAPIClient.swift; sourceTree = "<group>"; };
 		0A000002000000000000002C /* APICredentialsStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APICredentialsStorage.swift; sourceTree = "<group>"; };
 		0A000002000000000000002D /* ConnectionSettingsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSettingsViewModel.swift; sourceTree = "<group>"; };
 		0A000002000000000000002E /* ConnectionSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSettingsView.swift; sourceTree = "<group>"; };
@@ -213,6 +215,7 @@
 			children = (
 				0A0000020000000000000037 /* ActivityAPIClient.swift */,
 				0A000002000000000000002B /* APIConfiguration.swift */,
+				0A000002000000000000005F /* DeviceSessionAPIClient.swift */,
 				0A0000020000000000000011 /* ExerciseAPIClient.swift */,
 				0A0000020000000000000045 /* HealthMetricAPIClient.swift */,
 				0A0000020000000000000031 /* RoutineAPIClient.swift */,
@@ -471,6 +474,7 @@
 				0A0000010000000000000029 /* WorkoutHistoryViewModel.swift in Sources */,
 				0A000001000000000000002A /* WorkoutHistoryView.swift in Sources */,
 				0A000001000000000000002B /* APIConfiguration.swift in Sources */,
+				0A000001000000000000005F /* DeviceSessionAPIClient.swift in Sources */,
 				0A000001000000000000002C /* APICredentialsStorage.swift in Sources */,
 				0A000001000000000000002D /* ConnectionSettingsViewModel.swift in Sources */,
 				0A000001000000000000002E /* ConnectionSettingsView.swift in Sources */,

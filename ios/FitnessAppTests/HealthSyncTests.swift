@@ -152,7 +152,7 @@ final class HealthSyncTests: XCTestCase {
     }
 
     @MainActor
-    func testChangingCredentialsResetsHealthSyncConsentAndProgress() throws {
+    func testSignOutResetsHealthSyncConsentAndProgress() async throws {
         let defaults = try makeDefaults()
         defer {
             defaults.removePersistentDomain(forName: defaultsSuiteName)
@@ -183,6 +183,7 @@ final class HealthSyncTests: XCTestCase {
             token: "fitness_existing_token"
         )
         let connectionSettings = ConnectionSettingsViewModel(
+            client: .stubbed,
             loadCredentials: { existingCredentials },
             saveCredentials: { _ in },
             clearCredentials: {}
@@ -190,11 +191,10 @@ final class HealthSyncTests: XCTestCase {
         connectionSettings.onCredentialsChange = {
             viewModel.resetForCredentialChange()
         }
-        connectionSettings.serverURL = "https://fitness-new.example"
 
-        connectionSettings.save()
+        await connectionSettings.signOut()
 
-        XCTAssertTrue(connectionSettings.hasCredentials)
+        XCTAssertFalse(connectionSettings.hasCredentials)
         XCTAssertFalse(viewModel.isEnabled)
         XCTAssertNil(viewModel.lastSyncedAt)
         XCTAssertFalse(store.isEnabled)
@@ -203,7 +203,7 @@ final class HealthSyncTests: XCTestCase {
     }
 
     @MainActor
-    func testChangingCredentialsInvalidatesASuspendedHealthSync() async throws {
+    func testSignOutInvalidatesASuspendedHealthSync() async throws {
         let defaults = try makeDefaults()
         defer {
             defaults.removePersistentDomain(forName: defaultsSuiteName)
@@ -234,6 +234,7 @@ final class HealthSyncTests: XCTestCase {
             }
         )
         let connectionSettings = ConnectionSettingsViewModel(
+            client: .stubbed,
             loadCredentials: {
                 APICredentials(
                     serverURL: URL(string: "https://fitness.example")!,
@@ -253,8 +254,7 @@ final class HealthSyncTests: XCTestCase {
         await gate.waitUntilSuspended()
         XCTAssertTrue(viewModel.isSyncing)
 
-        connectionSettings.serverURL = "https://fitness-new.example"
-        connectionSettings.save()
+        await connectionSettings.signOut()
         await gate.resume(
             with: HealthSampleBatch(
                 metrics: [metric],

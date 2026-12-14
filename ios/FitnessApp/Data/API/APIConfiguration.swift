@@ -26,8 +26,8 @@ struct APIConfiguration: Sendable {
         path: String,
         queryItems: [URLQueryItem] = []
     ) throws -> URLRequest {
-        let credentials = loadCredentials()
-        let baseURL = credentials?.serverURL ?? URL(string: "http://localhost:3000")!
+        guard let credentials = loadCredentials() else { throw APIConfigurationError.signedOut }
+        let baseURL = credentials.serverURL
         guard Self.isAllowedServerURL(baseURL) else {
             throw APIConfigurationError.insecureServerURL
         }
@@ -43,9 +43,10 @@ struct APIConfiguration: Sendable {
         }
 
         var request = URLRequest(url: requestURL)
-        if let token = credentials?.token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if !credentials.token.isEmpty {
+            request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
         }
+        request.httpShouldHandleCookies = false
         return request
     }
 
@@ -53,7 +54,9 @@ struct APIConfiguration: Sendable {
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: value),
               let scheme = components.scheme?.lowercased(),
-              let host = components.host?.lowercased() else {
+              let host = components.host?.lowercased(), !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil else {
             return nil
         }
 
@@ -70,17 +73,20 @@ struct APIConfiguration: Sendable {
     private static func isAllowedServerURL(_ url: URL) -> Bool {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = components.scheme?.lowercased(),
-              let host = components.host?.lowercased() else {
+              let host = components.host?.lowercased(), !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil else {
             return false
         }
 
         return scheme == "https" || (
-            scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host)
+            scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
         )
     }
 }
 
 enum APIConfigurationError: Error, Equatable {
+    case signedOut
     case invalidURL
     case insecureServerURL
 }

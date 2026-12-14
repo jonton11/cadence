@@ -1,6 +1,6 @@
 require "test_helper"
 
-class WorkoutSessionExercisesApiTest < ActionDispatch::IntegrationTest
+class WorkoutSessionExercisesApiTest < AuthenticatedApiTest
   test "substitutes a pending session exercise and recalculates planned loads" do
     session_exercise = start_session.exercises.first
     warmup, working = session_exercise.workout_session_sets.to_a

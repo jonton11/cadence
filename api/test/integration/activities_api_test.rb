@@ -1,6 +1,6 @@
 require "test_helper"
 
-class ActivitiesApiTest < ActionDispatch::IntegrationTest
+class ActivitiesApiTest < AuthenticatedApiTest
   test "lists activities newest first with pagination metadata" do
     create_activity(kind: "rest_day", started_at: Time.zone.parse("2026-10-06 12:00:00"))
     create_activity(kind: "basketball", started_at: Time.zone.parse("2026-10-07 18:00:00"))

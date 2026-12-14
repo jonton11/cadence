@@ -273,7 +273,12 @@ describe('App', () => {
     ).toBeInTheDocument()
     expect(fetch).toHaveBeenLastCalledWith(
       '/api/v1/session',
-      expect.objectContaining({ method: 'DELETE' }),
+      expect.objectContaining({
+        method: 'DELETE',
+        headers: expect.objectContaining({
+          'Content-Type': 'application/json',
+        }),
+      }),
     )
   })
 

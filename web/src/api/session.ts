@@ -49,7 +49,7 @@ export async function createSession(
 export async function deleteSession(): Promise<void> {
   const response = await fetch('/api/v1/session', {
     method: 'DELETE',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
   })
 
   // A session already expired or ended in another tab is signed out.

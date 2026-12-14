@@ -8,7 +8,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': apiProxyTarget,
+      // Preserve the browser host for Rails' same-origin check.
+      '/api': { target: apiProxyTarget, changeOrigin: false },
     },
   },
   test: {

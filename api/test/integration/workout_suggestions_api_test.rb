@@ -1,6 +1,6 @@
 require "test_helper"
 
-class WorkoutSuggestionsApiTest < ActionDispatch::IntegrationTest
+class WorkoutSuggestionsApiTest < AuthenticatedApiTest
   test "returns the suggested active workout template" do
     template = WorkoutTemplate.create!(name: "Upper Body", focus_tags: [ "Upper Body" ])
 

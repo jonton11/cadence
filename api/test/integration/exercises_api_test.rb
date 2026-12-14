@@ -1,6 +1,6 @@
 require "test_helper"
 
-class ExercisesApiTest < ActionDispatch::IntegrationTest
+class ExercisesApiTest < AuthenticatedApiTest
   test "lists exercises with pagination metadata" do
     create_exercise(name: "Cable Lateral Raise", primary_muscle_group: "Shoulders", load_type: "machine_stack")
     create_exercise(name: "Dead Bug", primary_muscle_group: "Core", load_type: "none")

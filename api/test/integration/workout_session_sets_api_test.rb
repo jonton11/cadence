@@ -1,6 +1,6 @@
 require "test_helper"
 
-class WorkoutSessionSetsApiTest < ActionDispatch::IntegrationTest
+class WorkoutSessionSetsApiTest < AuthenticatedApiTest
   test "updates workout session set with actual reps and defaults load to planned load" do
     workout_session_set = create_workout_session_set(planned_load_value: 65)
 

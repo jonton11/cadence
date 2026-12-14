@@ -3,7 +3,7 @@ Rails.application.routes.draw do
 
   namespace :api do
     namespace :v1 do
-      resource :device_session, only: %i[create destroy]
+      resource :device_session, only: :destroy
       resource :session, only: %i[show create destroy]
       resources :activities, only: %i[index show create]
       resources :exercises, only: %i[index show create update]

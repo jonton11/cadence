@@ -7,7 +7,23 @@ struct APICredentials: Equatable, Sendable {
 }
 
 enum APICredentialsStorage {
+    // The local journal belongs to one installation and owner, even while signed out.
+    // These keys also let an existing token-only install upgrade without reconnecting.
+    private static let userKey = "fitness.api.owner"
     private static let serverURLKey = "fitness.api.server-url"
+
+    static var rememberedServer: URL? {
+        UserDefaults.standard.string(forKey: serverURLKey).flatMap(APIConfiguration.normalizedServerURL)
+    }
+
+    static var rememberedUser: SessionUser? {
+        guard let data = UserDefaults.standard.data(forKey: userKey) else { return nil }
+        return try? JSONDecoder().decode(SessionUser.self, from: data)
+    }
+
+    static func remember(_ user: SessionUser) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(user), forKey: userKey)
+    }
 
     static func load() throws -> APICredentials? {
         guard let serverURLValue = UserDefaults.standard.string(forKey: serverURLKey),
@@ -26,7 +42,6 @@ enum APICredentialsStorage {
 
     static func clear() throws {
         try KeychainAPIToken.clear()
-        UserDefaults.standard.removeObject(forKey: serverURLKey)
     }
 }
 

@@ -37,12 +37,57 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(payload.lockVersion, 4)
     }
 
+    @MainActor
+    func testWorkoutEditorRefreshesAllExercisePagesAndDistinguishesFailureFromEmpty() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        let client = ExerciseAPIClient(
+            baseURL: URL(string: "https://fitness.example")!, session: URLSession(configuration: configuration)
+        )
+        let model = WorkoutTemplatesViewModel(exerciseAPIClient: client)
+        defer { URLProtocolStub.requestHandler = nil }
+        URLProtocolStub.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"exercises":[],"meta":{"total":0}}"#.utf8))
+        }
+        let empty = await model.refreshExercises()
+        XCTAssertEqual(empty, .ready)
+        XCTAssertTrue(model.exercises.isEmpty)
+
+        URLProtocolStub.requestHandler = { @Sendable request in
+            guard let url = request.url,
+                  let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                  let offset = items.first(where: { $0.name == "offset" })?.value,
+                  offset == "0" || offset == "1" else {
+                throw URLError(.badURL)
+            }
+            let name = offset == "0" ? "Bench press" : "Squat"
+            let data = Data("""
+            {"exercises":[{"id":"\(UUID())","name":"\(name)","primary_muscle_group":"",
+              "secondary_muscle_groups":[],"load_type":"lb","created_at":"","updated_at":"","lock_version":0}],
+             "meta":{"total":2}}
+            """.utf8)
+            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        let populated = await model.refreshExercises()
+        XCTAssertEqual(populated, .ready)
+        XCTAssertEqual(model.exercises.map(\.name), ["Bench press", "Squat"])
+
+        URLProtocolStub.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        let unavailable = await model.refreshExercises()
+        XCTAssertEqual(unavailable, .offline)
+        XCTAssertEqual(model.exercises.map(\.name), ["Bench press", "Squat"])
+    }
+
     func testNewWorkoutUsesExerciseNameAndCreatesTheChosenNumberOfSets() throws {
         var movement = ExerciseFormState()
         XCTAssertFalse(movement.canSave)
         movement.name = "Goblet squat"
         movement.primaryMuscleGroup = "  "
-        XCTAssertFalse(movement.canSave)
+        XCTAssertTrue(movement.canSave)
+        XCTAssertEqual(movement.payload(lockVersion: nil).primaryMuscleGroup, "")
+        XCTAssertEqual(LoadType.lb.detail(muscleGroup: ""), "Pounds")
+        XCTAssertEqual(LoadType.lb.detail(muscleGroup: "Quads"), "Quads · Pounds")
         movement.primaryMuscleGroup = "Quads"
         XCTAssertTrue(movement.canSave)
 

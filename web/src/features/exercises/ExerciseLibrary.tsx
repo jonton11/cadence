@@ -246,7 +246,8 @@ export function ExerciseLibrary() {
                   <span>
                     <strong>{exercise.name}</strong>
                     <small>
-                      {exercise.primary_muscle_group} ·{' '}
+                      {exercise.primary_muscle_group &&
+                        `${exercise.primary_muscle_group} · `}
                       {loadTypeLabels[exercise.load_type]}
                       {exercise.archived_at ? ' · Archived' : ''}
                     </small>
@@ -297,7 +298,7 @@ export function ExerciseLibrary() {
               />
 
               <label className="field-label" htmlFor="primary-muscle">
-                Primary Muscle Group
+                Primary Muscle Group (optional)
               </label>
               <input
                 id="primary-muscle"
@@ -312,7 +313,7 @@ export function ExerciseLibrary() {
               />
 
               <label className="field-label" htmlFor="secondary-muscles">
-                Secondary Muscle Groups
+                Secondary Muscle Groups (optional)
               </label>
               <input
                 id="secondary-muscles"

@@ -38,7 +38,7 @@ struct WorkoutExerciseSubstitutionView: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(option.exercise.name)
                                             .foregroundStyle(.primary)
-                                        Text("\(option.exercise.primaryMuscleGroup) · \(option.exercise.loadType.label)")
+                                        Text(option.exercise.loadType.detail(muscleGroup: option.exercise.primaryMuscleGroup))
                                             .font(.subheadline)
                                             .foregroundStyle(.secondary)
                                     }
@@ -175,7 +175,7 @@ struct NewWorkoutSubstituteView: View {
                     Button(isSaving ? "Saving" : "Save") {
                         save()
                     }
-                    .disabled(isSaving)
+                    .disabled(isSaving || !form.canSave)
                 }
             }
         }

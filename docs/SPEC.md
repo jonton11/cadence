@@ -269,7 +269,7 @@ An exercise should support at least:
 ```text
 id
 name
-primary_muscle_group
+primary_muscle_group (optional)
 secondary_muscle_groups[]
 load_type
 notes
@@ -634,7 +634,7 @@ Minimum creation fields:
 ```text
 name
 load_type
-primary_muscle_group
+primary_muscle_group (optional)
 secondary_muscle_groups (optional)
 notes (optional)
 external_url (optional)
@@ -1016,13 +1016,18 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   finish setting up a saved workout.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
-- Offer Rest day, Basketball, Recovery and Other movement directly, each
-  with an example. Show recent entries once they exist.
+- Keep the workout as the primary action. Group Rest day, Basketball,
+  Recovery and Other movement under **Log rest or other movement**.
+  Show recent entries once they exist.
 
 ### Workouts
 
-- Create a workout from Home or Workouts. Name it, add a new or saved
-  exercise, choose sets and reps, and optionally enter a starting weight.
+- Create a workout from Home or Workouts. Load the current exercise
+  library when the editor opens, including exercises added on the web.
+  Show saved exercises directly for selection. Offer **Create exercise**
+  here only when the server confirms the library is empty. If it fails
+  to load, show a retry action and preserve the draft.
+- Choose sets, reps and an optional starting weight for each selection.
   Use the exercise name as the initial label.
 - Keep advanced settings optional. Explain missing fields before saving.
   Preserve existing per-set targets when editing other fields.
@@ -1033,8 +1038,12 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 
 - When the library is empty, explain how exercises are reused and show
   **Add exercise**. After the first save, link to Workouts.
-- Create an exercise inside a workout without leaving the draft. Allow
-  searching saved exercises by name.
+- Save by name alone using the default load type. Muscle groups, notes
+  and links are optional. The API returns an empty string for an unset
+  primary muscle group, including in workout and substitution responses.
+  Partial edits keep an omitted group. A blank value clears it.
+- Manage additional exercises in Exercises. Larger libraries support
+  search by name in the workout editor.
 
 ### History
 

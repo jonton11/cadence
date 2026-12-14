@@ -7,12 +7,9 @@ struct WorkoutTemplateFormView: View {
     @State private var form: WorkoutTemplateFormState
     @State private var isSaving = false
 
-    private enum ExerciseSheet: Identifiable {
-        case choose, create
-        var id: Self { self }
-    }
-
-    @State private var exerciseSheet: ExerciseSheet?
+    @State private var exerciseStatus = WorkoutTemplatesViewModel.LibraryStatus.loading
+    @State private var creatingFirstExercise = false
+    @State private var choosingAnother = false
     @State private var exerciseSearch = ""
     @State private var saveFailed = false
 
@@ -40,13 +37,7 @@ struct WorkoutTemplateFormView: View {
                     exerciseSection($slot)
                 }
 
-                Section {
-                    addExerciseButton
-                } footer: {
-                    if form.slots.isEmpty {
-                        Text("Add an exercise to choose your sets and reps.")
-                    }
-                }
+                exerciseSelection
 
                 Section {
                     DisclosureGroup("Notes and focus tags") {
@@ -98,68 +89,100 @@ struct WorkoutTemplateFormView: View {
             } message: {
                 Text("Check your connection and try again. Your edits are still here.")
             }
-            .sheet(item: $exerciseSheet) { sheet in
-                switch sheet {
-                case .create:
-                    ExerciseFormView(exercise: nil) { draft in
-                        do {
-                            let exercise = try await viewModel.createExercise(draft)
-                            form.addExercise(exercise)
-                            return true
-                        } catch {
-                            return false
-                        }
+            .task { await refreshExercises() }
+            .sheet(isPresented: $creatingFirstExercise) {
+                ExerciseFormView(exercise: nil) { draft in
+                    do {
+                        let exercise = try await viewModel.createExercise(draft)
+                        select(exercise)
+                        return true
+                    } catch {
+                        return false
                     }
-                case .choose:
-                    exercisePicker
                 }
             }
         }
     }
 
-    private var addExerciseButton: some View {
-        Button("Add exercise", systemImage: "plus.circle.fill") {
-            exerciseSearch = ""
-            exerciseSheet = viewModel.exercises.isEmpty ? .create : .choose
+    private func refreshExercises() async {
+        exerciseStatus = .loading
+        exerciseStatus = await viewModel.refreshExercises()
+    }
+
+    private func select(_ exercise: Exercise) {
+        form.addExercise(exercise)
+        choosingAnother = false
+        exerciseSearch = ""
+    }
+
+    @ViewBuilder
+    private var exerciseSelection: some View {
+        switch exerciseStatus {
+        case .loading:
+            ProgressView("Loading exercises…")
+        case .offline:
+            Section {
+                Text("Couldn’t load your exercises. Check your connection.")
+                Button("Try again") { Task { await refreshExercises() } }
+            }
+        case .ready where viewModel.exercises.isEmpty:
+            Section {
+                Text("Your exercise library is empty. Create an exercise to use in this workout.")
+                    .foregroundStyle(FitnessPalette.muted)
+                Button("Create exercise", systemImage: "plus.circle.fill") {
+                    creatingFirstExercise = true
+                }
+            } header: {
+                Text("Your first exercise")
+            }
+        case .ready where form.slots.isEmpty || choosingAnother:
+            exerciseList
+        case .ready:
+            Button("Select another exercise", systemImage: "list.bullet") {
+                choosingAnother = true
+            }
         }
     }
 
-    private var exercisePicker: some View {
+    private var exerciseList: some View {
         let matches = viewModel.exercises.filter {
             exerciseSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(exerciseSearch)
         }
-        return NavigationStack {
-            List {
-                Button("Create new exercise", systemImage: "plus.circle.fill") {
-                    exerciseSheet = .create
-                }
-                Section("Your exercises") {
-                    if matches.isEmpty {
-                        Text("No matching exercises").foregroundStyle(FitnessPalette.muted)
-                    }
-                    ForEach(matches) { exercise in
-                        Button {
-                            form.addExercise(exercise)
-                            exerciseSheet = nil
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(exercise.name).font(.headline).foregroundStyle(FitnessPalette.ink)
-                                Text("\(exercise.primaryMuscleGroup) · \(exercise.loadType.label)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(FitnessPalette.muted)
-                            }
-                        }
-                        .accessibilityLabel(exercise.name)
-                    }
-                }
+        return Section {
+            if viewModel.exercises.count > 5 {
+                TextField("Search exercises", text: $exerciseSearch)
+                    .autocorrectionDisabled()
             }
-            .searchable(text: $exerciseSearch, prompt: "Search exercises")
-            .navigationTitle("Add exercise")
-            .navigationBarTitleDisplayMode(.inline)
-            .fitnessChrome()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { exerciseSheet = nil }
+            if matches.isEmpty {
+                Text("No matching exercises").foregroundStyle(FitnessPalette.muted)
+            }
+            ForEach(matches) { exercise in
+                Button {
+                    select(exercise)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(exercise.name).font(.headline).foregroundStyle(FitnessPalette.ink)
+                            Text(exercise.loadType.detail(muscleGroup: exercise.primaryMuscleGroup))
+                                .font(.subheadline)
+                                .foregroundStyle(FitnessPalette.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "plus.circle")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Select \(exercise.name)")
+            }
+        } header: {
+            HStack {
+                Text("Select an exercise")
+                Spacer()
+                if !form.slots.isEmpty {
+                    Button("Cancel") {
+                        choosingAnother = false
+                        exerciseSearch = ""
+                    }
                 }
             }
         }

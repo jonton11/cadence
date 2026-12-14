@@ -66,11 +66,6 @@ struct ExerciseFormFields: View {
                 TextField("e.g. Goblet squat", text: $form.name)
                     .accessibilityLabel("Exercise name")
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Main muscle group").font(.subheadline.weight(.medium))
-                TextField("e.g. Quads", text: $form.primaryMuscleGroup)
-                    .accessibilityLabel("Main muscle group")
-            }
             Picker("Track by", selection: $form.loadType) {
                 ForEach(LoadType.allCases) { loadType in
                     Text(loadType.label).tag(loadType)
@@ -80,13 +75,16 @@ struct ExerciseFormFields: View {
             Text("Choose Bodyweight for exercises like push-ups.")
         }
 
-        Section("Optional details") {
-            TextField("Other muscle groups", text: $form.secondaryMuscleGroups)
-            TextField("Video or reference link", text: $form.externalURL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-            TextField("Notes", text: $form.notes, axis: .vertical)
-                .lineLimit(1...6)
+        Section {
+            DisclosureGroup("Optional details") {
+                TextField("Main muscle group", text: $form.primaryMuscleGroup)
+                TextField("Other muscle groups", text: $form.secondaryMuscleGroups)
+                TextField("Video or reference link", text: $form.externalURL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                TextField("Notes", text: $form.notes, axis: .vertical)
+                    .lineLimit(1...6)
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ module Api
       rescue_from ActiveRecord::StaleObjectError, with: :render_conflict
 
       def index
-        exercises = Exercise.order(:name)
+        exercises = Exercise.order(:name, :id)
         exercises = apply_status_filter(exercises)
         exercises = apply_search(exercises)
         total = exercises.count

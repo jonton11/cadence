@@ -37,7 +37,7 @@ struct ExercisesView: View {
                                     Text(exercise.name)
                                         .font(.headline)
                                         .foregroundStyle(FitnessPalette.ink)
-                                    Text("\(exercise.primaryMuscleGroup) · \(exercise.loadType.label)")
+                                    Text(exercise.loadType.detail(muscleGroup: exercise.primaryMuscleGroup))
                                         .font(.subheadline)
                                         .foregroundStyle(FitnessPalette.muted)
                                 }

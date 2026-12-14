@@ -17,9 +17,13 @@ class ApiToken < ApplicationRecord
     end
 
     def authenticate(token)
+      find_by_token(token)&.user
+    end
+
+    def find_by_token(token)
       return if token.blank?
 
-      find_by(token_digest: digest(token))&.user
+      find_by(token_digest: digest(token))
     end
 
     private

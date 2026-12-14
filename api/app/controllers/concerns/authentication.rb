@@ -17,7 +17,11 @@ module Authentication
   private
 
   def require_authentication
-    Current.user = authenticate_with_bearer_token || authenticate_with_session_cookie
+    Current.user = if request.authorization.present?
+      authenticate_with_bearer_token
+    else
+      authenticate_with_session_cookie
+    end
     return if Current.user
 
     render_api_error(
@@ -32,7 +36,8 @@ module Authentication
     scheme, token = request.authorization.to_s.split(" ", 2)
     return unless scheme&.casecmp?("Bearer")
 
-    ApiToken.authenticate(token)
+    Current.api_token = ApiToken.find_by_token(token)
+    Current.api_token&.user
   end
 
   def authenticate_with_session_cookie

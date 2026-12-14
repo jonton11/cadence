@@ -91,7 +91,7 @@ module Api
           templates = WorkoutTemplate.includes(slots: [
             :default_exercise,
             :set_prescriptions,
-            { exercise_options: [ :exercise, { workout_session_exercises: :workout_session } ] }
+            { exercise_options: :exercise }
           ])
           templates = templates.where(archived_at: nil) if session_payload[:id].blank?
           templates.find(session_payload[:workout_template_id])

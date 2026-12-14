@@ -11,13 +11,9 @@ module Progression
     end
 
     def call
-      calculated_next_load_value = nil
-
-      completed_session_exercises.each do |session_exercise|
-        calculated_next_load_value = CalculateNextTarget.call(session_exercise:).next_load_value
-      end
-
-      workout_template_exercise_option.update!(calculated_next_load_value:)
+      workout_template_exercise_option.update!(
+        calculated_next_load_value: next_load_from_latest_completion
+      )
       workout_template_exercise_option
     end
 
@@ -25,16 +21,26 @@ module Progression
 
     attr_reader :workout_template_exercise_option
 
+    def next_load_from_latest_completion
+      session_exercise = latest_completed_session_exercise
+      return if session_exercise.nil?
+
+      CalculateNextTarget.call(session_exercise:).next_load_value
+    end
+
+    def latest_completed_session_exercise
+      completed_session_exercises.reorder(
+        workout_sessions: { started_at: :desc, created_at: :desc },
+        workout_session_exercises: { position: :desc }
+      ).first
+    end
+
     def completed_session_exercises
       workout_template_exercise_option
         .workout_session_exercises
         .joins(:workout_session)
         .includes(:workout_session_sets)
         .where(workout_sessions: { status: COMPLETED_STATUS })
-        .order(
-          workout_sessions: { started_at: :asc, created_at: :asc },
-          workout_session_exercises: { position: :asc }
-        )
     end
   end
 end

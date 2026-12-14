@@ -145,6 +145,7 @@ struct WorkoutTemplateFormView: View {
     }
 
     private var exerciseList: some View {
+        let showLoadTypes = viewModel.exercises.showsLoadTypes
         let matches = viewModel.exercises.filter {
             exerciseSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(exerciseSearch)
         }
@@ -161,12 +162,7 @@ struct WorkoutTemplateFormView: View {
                     select(exercise)
                 } label: {
                     HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(exercise.name).font(.headline).foregroundStyle(FitnessPalette.ink)
-                            Text(exercise.loadType.detail(muscleGroup: exercise.primaryMuscleGroup))
-                                .font(.subheadline)
-                                .foregroundStyle(FitnessPalette.muted)
-                        }
+                        ExerciseRowLabel(exercise: exercise, showLoadTypes: showLoadTypes)
                         Spacer()
                         Image(systemName: "plus.circle")
                     }

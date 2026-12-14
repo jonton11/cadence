@@ -2,11 +2,13 @@ import Foundation
 
 @MainActor
 final class WorkoutTemplatesViewModel: ObservableObject {
+    enum LibraryStatus { case loading, ready, offline }
+
     @Published private(set) var templates: [WorkoutTemplate] = []
     @Published private(set) var exercises: [Exercise] = []
     @Published private(set) var activeSession: WorkoutSession?
     @Published private(set) var activeWorkoutTemplate: WorkoutTemplate?
-    @Published private(set) var isLoading = false
+    @Published private(set) var libraryStatus = LibraryStatus.loading
     @Published private(set) var startingTemplateID: UUID?
     @Published var errorMessage: String?
 
@@ -34,16 +36,14 @@ final class WorkoutTemplatesViewModel: ObservableObject {
     }
 
     func load() async {
-        isLoading = true
+        libraryStatus = .loading
         errorMessage = nil
         refreshActiveSession()
-        var loadedCachedConfiguration = false
 
         do {
             if let cachedConfiguration = try configurationStore.load() {
                 templates = cachedConfiguration.templates
                 exercises = cachedConfiguration.exercises
-                loadedCachedConfiguration = true
             }
         } catch {
             errorMessage = "Could not load saved workout templates."
@@ -62,18 +62,15 @@ final class WorkoutTemplatesViewModel: ObservableObject {
             let configuration = WorkoutConfigurationSnapshot(templates: templates, exercises: exercises)
             self.templates = configuration.templates
             self.exercises = configuration.exercises
+            libraryStatus = .ready
             do {
                 try configurationStore.save(configuration)
             } catch {
                 errorMessage = "Could not save workout templates for offline use."
             }
         } catch {
-            if !loadedCachedConfiguration {
-                errorMessage = "Could not load workout templates."
-            }
+            libraryStatus = .offline
         }
-
-        isLoading = false
     }
 
     func startWorkout(template: WorkoutTemplate) async -> WorkoutSession? {
@@ -88,6 +85,11 @@ final class WorkoutTemplatesViewModel: ObservableObject {
             }
         } catch {
             errorMessage = "Could not load active workout."
+            return nil
+        }
+
+        guard template.canStart else {
+            errorMessage = "Add an exercise with at least one set before starting this workout."
             return nil
         }
 
@@ -124,16 +126,30 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         }
     }
 
+    func createExercise(_ form: ExerciseFormState) async throws -> Exercise {
+        let exercise = try await exerciseAPIClient.createExercise(form.payload(lockVersion: nil))
+        exercises.append(exercise)
+        exercises.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return exercise
+    }
+
     func save(form: WorkoutTemplateFormState, template: WorkoutTemplate?) async -> Bool {
         errorMessage = nil
 
+        if let message = form.validationMessage {
+            errorMessage = message
+            return false
+        }
         do {
             let payload = form.payload(lockVersion: template?.lockVersion)
             let savedTemplate = try await saveTemplate(payload, existingTemplate: template)
             upsert(savedTemplate)
-            try configurationStore.save(
-                WorkoutConfigurationSnapshot(templates: templates, exercises: exercises)
-            )
+            do {
+                try configurationStore.save(WorkoutConfigurationSnapshot(templates: templates, exercises: exercises))
+            } catch {
+                // Rails has saved the workout. Submitting the form again would duplicate it.
+                errorMessage = "Workout saved. Refresh Workouts to download it for offline use."
+            }
             return true
         } catch {
             errorMessage = "Could not save workout template."
@@ -160,5 +176,15 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         }
 
         templates.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+extension WorkoutTemplate {
+    var canStart: Bool {
+        !slots.isEmpty && slots.allSatisfy { slot in
+            !slot.setPrescriptions.isEmpty && slot.exerciseOptions.contains {
+                $0.isDefault || $0.exerciseID == slot.defaultExerciseID
+            }
+        }
     }
 }

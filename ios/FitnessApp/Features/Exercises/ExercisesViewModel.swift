@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 final class ExercisesViewModel: ObservableObject {
     @Published private(set) var exercises: [Exercise] = []
-    @Published private(set) var isLoading = false
+    @Published private(set) var isLoading = true
     @Published var errorMessage: String?
 
     private let apiClient: ExerciseAPIClient

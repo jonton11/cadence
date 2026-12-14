@@ -73,8 +73,14 @@ enum FitnessPalette {
         light: (0.420, 0.388, 0.337),
         dark: (0.710, 0.675, 0.612)
     )
-    static let accent = Color(red: 0.365, green: 0.400, blue: 0.251)
-    static let accentInk = Color(red: 0.965, green: 0.953, blue: 0.918)
+    static let accent = adaptive(
+        light: (0.345, 0.388, 0.224),
+        dark: (0.769, 0.835, 0.565)
+    )
+    static let accentInk = adaptive(
+        light: (0.988, 0.980, 0.961),
+        dark: (0.110, 0.137, 0.067)
+    )
     static let accentSoft = adaptive(
         light: (0.902, 0.914, 0.847),
         dark: (0.227, 0.247, 0.180)

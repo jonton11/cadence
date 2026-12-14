@@ -380,7 +380,7 @@ describe('App', () => {
     fireEvent.change(await screen.findByLabelText('Name'), {
       target: { value: 'Cable Lateral Raise' },
     })
-    fireEvent.change(screen.getByLabelText('Primary Muscle Group'), {
+    fireEvent.change(screen.getByLabelText('Primary Muscle Group (optional)'), {
       target: { value: 'Shoulders' },
     })
     fireEvent.change(screen.getByLabelText('Load Type'), {
@@ -401,6 +401,33 @@ describe('App', () => {
       load_type: 'machine_stack',
     })
     expect(await screen.findByText('Cable Lateral Raise')).toBeInTheDocument()
+  })
+
+  it('saves an exercise by name alone and displays only its load type', async () => {
+    const savedExercise = {
+      ...deadBug,
+      primary_muscle_group: '',
+      load_type: 'lb',
+    } satisfies Exercise
+    mockJsonResponse({ workout_templates: [], meta: {} })
+    mockJsonResponse({ exercises: [], meta: {} })
+    mockJsonResponse({ exercises: [], meta: {} })
+    mockJsonResponse({ exercise: savedExercise }, 201)
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Exercises' }))
+    fireEvent.change(await screen.findByLabelText('Name'), {
+      target: { value: savedExercise.name },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    const row = await screen.findByRole('button', { name: /Dead Bug/ })
+    expect(within(row).getByText('Pounds')).toBeInTheDocument()
+    expect(lastExerciseRequest()).toMatchObject({
+      name: 'Dead Bug',
+      primary_muscle_group: '',
+      load_type: 'lb',
+    })
   })
 
   it('updates an exercise with lock version', async () => {

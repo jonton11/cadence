@@ -391,10 +391,11 @@ jobs:
           session="$origin/api/v1/session"
           jar=$(mktemp)
           trap 'rm -f "$jar"' EXIT
+          # Keep the disposable login out of job output and process arguments.
+          set +x
           password=$(openssl rand -hex 24)
-          echo "::add-mask::$password"
-          printf '%s' "$password" | docker compose --env-file deployment/production.env.example -f compose.production.yml exec -T api \
-            bin/rails runner 'abort if User.exists?; User.create!(email_address: "browser@example.com", password: STDIN.read)'
+          docker compose --env-file deployment/production.env.example -f compose.production.yml exec -T api \
+            bin/rails runner 'abort if User.exists?; User.create!(email_address: "browser@example.com", password: STDIN.read.chomp)' <<< "$password"
 
           expect_status() {
             local expected=$1 actual
@@ -406,13 +407,14 @@ jobs:
             fi
           }
 
-          json=(-H 'Content-Type: application/json')
-          credentials=$(printf '{"session":{"email_address":"browser@example.com","password":"%s"}}' "$password")
           expect_status 403 "$session" -H "Origin: $origin" -d 'not-json'
-          expect_status 403 "$session" -H 'Origin: http://localhost:8081' "${json[@]}" -d "$credentials"
-          expect_status 403 "$session" -H 'Origin: http://127.0.0.1:8080' "${json[@]}" -d "$credentials"
-          expect_status 403 "$session" -H 'Host: fitness.example' -H 'Origin: http://fitness.example' "${json[@]}" -d "$credentials"
-          expect_status 201 "$session" -H "Origin: $origin" "${json[@]}" -d "$credentials" -c "$jar"
+          expect_status 403 "$session" -H 'Origin: http://localhost:8081' --json '{}'
+          expect_status 403 "$session" -H 'Origin: http://127.0.0.1:8080' --json '{}'
+          expect_status 403 "$session" -H 'Host: fitness.example' -H 'Origin: http://fitness.example' --json '{}'
+          expect_status 201 "$session" -H "Origin: $origin" -c "$jar" --json @- <<JSON
+          {"session":{"email_address":"browser@example.com","password":"$password"}}
+          JSON
+          unset password
           expect_status 200 "$session" -b "$jar"
           expect_status 200 "$origin/api/v1/exercises" -b "$jar"
           expect_status 403 "$session" -X DELETE -b "$jar" -H 'Origin: https://other.example'

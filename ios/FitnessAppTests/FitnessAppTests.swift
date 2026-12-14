@@ -79,6 +79,25 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(model.exercises.map(\.name), ["Bench press", "Squat"])
     }
 
+    func testWorkoutEditorUsesSelectedTemplateForIdentityAndForm() {
+        let first = offlineWorkoutTemplateFixture()
+        let second = workoutTemplateFixture()
+        var editor = EditorDestination.edit(first)
+        XCTAssertEqual(editor.id, first.id)
+        let form = WorkoutTemplateFormState(template: editor.record)
+        XCTAssertEqual(form.name, first.name)
+        XCTAssertEqual(form.slots.first?.id, first.slots.first?.id)
+        XCTAssertEqual(form.slots.first?.setCount, first.slots.first?.setPrescriptions.count)
+
+        editor = .create
+        XCTAssertNil(editor.record)
+        XCTAssertTrue(WorkoutTemplateFormState(template: editor.record).slots.isEmpty)
+
+        editor = .edit(second)
+        XCTAssertEqual(editor.id, second.id)
+        XCTAssertEqual(editor.record, second)
+    }
+
     func testNewWorkoutUsesExerciseNameAndCreatesTheChosenNumberOfSets() throws {
         var movement = ExerciseFormState()
         XCTAssertFalse(movement.canSave)

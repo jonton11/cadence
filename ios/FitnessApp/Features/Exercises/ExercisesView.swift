@@ -2,8 +2,7 @@ import SwiftUI
 
 struct ExercisesView: View {
     @StateObject private var viewModel = ExercisesViewModel()
-    @State private var editingExercise: Exercise?
-    @State private var isShowingForm = false
+    @State private var editor: EditorDestination<Exercise>?
     let onShowWorkouts: () -> Void
 
     var body: some View {
@@ -30,8 +29,7 @@ struct ExercisesView: View {
                     Section {
                         ForEach(viewModel.exercises) { exercise in
                             Button {
-                                editingExercise = exercise
-                                isShowingForm = true
+                                editor = .edit(exercise)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(exercise.name)
@@ -66,16 +64,15 @@ struct ExercisesView: View {
             }
             .task { await viewModel.loadExercises() }
             .refreshable { await viewModel.loadExercises() }
-            .sheet(isPresented: $isShowingForm) {
-                ExerciseFormView(exercise: editingExercise) { form in
-                    await viewModel.save(form: form, exercise: editingExercise)
+            .sheet(item: $editor) { destination in
+                ExerciseFormView(exercise: destination.record) { form in
+                    await viewModel.save(form: form, exercise: destination.record)
                 }
             }
         }
     }
 
     private func addExercise() {
-        editingExercise = nil
-        isShowingForm = true
+        editor = .create
     }
 }

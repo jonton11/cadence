@@ -1,5 +1,17 @@
 import SwiftUI
 
+enum EditorDestination<Record: Identifiable>: Identifiable {
+    case create
+    case edit(Record)
+
+    var record: Record? {
+        guard case let .edit(record) = self else { return nil }
+        return record
+    }
+
+    var id: Record.ID? { record?.id }
+}
+
 private enum FitnessTab: Hashable {
     case home
     case workouts

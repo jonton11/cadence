@@ -3,8 +3,7 @@ import SwiftUI
 struct WorkoutTemplatesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = WorkoutTemplatesViewModel()
-    @State private var editingTemplate: WorkoutTemplate?
-    @State private var isShowingForm = false
+    @State private var editor: EditorDestination<WorkoutTemplate>?
     @State private var activeWorkoutSession: WorkoutSession?
 
     var body: some View {
@@ -71,8 +70,8 @@ struct WorkoutTemplatesView: View {
                 guard scenePhase == .active else { return }
                 await viewModel.load()
             }
-            .sheet(isPresented: $isShowingForm) {
-                WorkoutTemplateFormView(template: editingTemplate, viewModel: viewModel)
+            .sheet(item: $editor) { destination in
+                WorkoutTemplateFormView(template: destination.record, viewModel: viewModel)
             }
             .sheet(item: $activeWorkoutSession, onDismiss: viewModel.refreshActiveSession) { session in
                 NavigationStack {
@@ -83,15 +82,13 @@ struct WorkoutTemplatesView: View {
     }
 
     private func createWorkout() {
-        editingTemplate = nil
-        isShowingForm = true
+        editor = .create
     }
 
     private func workoutRow(_ template: WorkoutTemplate) -> some View {
         HStack(spacing: 12) {
             Button {
-                editingTemplate = template
-                isShowingForm = true
+                editor = .edit(template)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(template.name).font(.headline).foregroundStyle(FitnessPalette.ink)

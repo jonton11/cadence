@@ -37,6 +37,106 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(payload.lockVersion, 4)
     }
 
+    func testNewWorkoutUsesExerciseNameAndCreatesTheChosenNumberOfSets() throws {
+        var movement = ExerciseFormState()
+        XCTAssertFalse(movement.canSave)
+        movement.name = "Goblet squat"
+        movement.primaryMuscleGroup = "  "
+        XCTAssertFalse(movement.canSave)
+        movement.primaryMuscleGroup = "Quads"
+        XCTAssertTrue(movement.canSave)
+
+        let exercise = Exercise(
+            id: UUID(), name: movement.name, primaryMuscleGroup: movement.primaryMuscleGroup,
+            secondaryMuscleGroups: [], loadType: .lb, notes: nil, externalURL: nil, archivedAt: nil,
+            createdAt: "", updatedAt: "", lockVersion: 0
+        )
+        var form = WorkoutTemplateFormState()
+        XCTAssertNotNil(form.validationMessage)
+        form.name = "Leg day"
+        XCTAssertNotNil(form.validationMessage)
+        form.addExercise(exercise)
+        form.slots[0].setCount = 3
+        form.slots[0].startingLoadValue = "25"
+        XCTAssertNil(form.validationMessage)
+        let slot = try XCTUnwrap(form.payload(lockVersion: nil).slots.first)
+        XCTAssertEqual(slot.label, exercise.name)
+        XCTAssertEqual(slot.defaultExerciseID, exercise.id)
+        XCTAssertEqual(slot.exerciseOptions.first?.startingLoadValue, 25)
+        XCTAssertEqual(slot.setPrescriptions.map(\.position), [1, 2, 3])
+        XCTAssertTrue(slot.setPrescriptions.allSatisfy { $0.repMin == 5 && $0.repMax == 8 })
+    }
+
+    func testWorkoutRejectsAnIncompleteExerciseInsteadOfSilentlyOmittingIt() {
+        var form = WorkoutTemplateFormState()
+        form.name = "Leg day"
+        var slot = WorkoutTemplateSlotFormState(defaultExerciseID: UUID())
+        slot.label = "Squat"
+        form.slots = [slot, slot]
+        XCTAssertNil(form.validationMessage)
+        form.slots[1].label = "  "
+        XCTAssertNotNil(form.validationMessage)
+        form.slots[1] = slot
+        form.slots[1].repMin = "9"
+        XCTAssertNotNil(form.validationMessage)
+        form.slots[1] = slot
+        form.slots[1].startingLoadValue = "ten"
+        XCTAssertNotNil(form.validationMessage)
+        form.slots[1] = slot
+        form.slots[1].defaultExerciseID = nil
+        XCTAssertNotNil(form.validationMessage)
+    }
+
+    @MainActor
+    func testEmptyOrUnplannedWorkoutCannotStartAnUnloggableSession() async throws {
+        let box = ActiveWorkoutStoreBox(state: nil)
+        let model = WorkoutTemplatesViewModel(activeWorkoutStore: activeWorkoutStore(box: box))
+        var template = offlineWorkoutTemplateFixture()
+        XCTAssertTrue(template.canStart)
+        template.slots[0].setPrescriptions = []
+        let noSets = await model.startWorkout(template: template)
+        XCTAssertNil(noSets)
+        template.slots = []
+        let empty = await model.startWorkout(template: template)
+        XCTAssertNil(empty)
+        XCTAssertNil(box.state)
+        XCTAssertNil(model.activeSession)
+    }
+
+    @MainActor
+    func testUnavailableServerIsDifferentFromAnEmptyJournalAndKeepsCachedWorkouts() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = WorkoutConfigurationStore(database: database)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        let session = URLSession(configuration: configuration)
+        let url = URL(string: "https://fitness.example")!
+        let model = WorkoutTemplatesViewModel(
+            templateAPIClient: WorkoutTemplateAPIClient(baseURL: url, session: session),
+            exerciseAPIClient: ExerciseAPIClient(baseURL: url, session: session),
+            activeWorkoutStore: activeWorkoutStore(box: ActiveWorkoutStoreBox(state: nil)),
+            configurationStore: store
+        )
+        XCTAssertEqual(model.libraryStatus, .loading)
+        defer { URLProtocolStub.requestHandler = nil }
+        URLProtocolStub.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        await model.load()
+        XCTAssertEqual(model.libraryStatus, .offline)
+        XCTAssertTrue(model.templates.isEmpty)
+        let cached = offlineWorkoutTemplateFixture()
+        try store.save(WorkoutConfigurationSnapshot(templates: [cached], exercises: []))
+        await model.load()
+        XCTAssertEqual(model.libraryStatus, .offline)
+        XCTAssertEqual(model.templates, [cached])
+        URLProtocolStub.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"workout_templates":[],"exercises":[]}"#.utf8))
+        }
+        await model.load()
+        XCTAssertEqual(model.libraryStatus, .ready)
+        XCTAssertTrue(model.templates.isEmpty)
+    }
+
     func testWorkoutTemplateFormPayloadBuildsSlotPrescription() {
         let exerciseID = UUID()
         var form = WorkoutTemplateFormState()

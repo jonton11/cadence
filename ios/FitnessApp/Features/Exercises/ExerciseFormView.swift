@@ -7,6 +7,7 @@ struct ExerciseFormView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var form: ExerciseFormState
     @State private var isSaving = false
+    @State private var saveFailed = false
 
     init(
         exercise: Exercise?,
@@ -22,12 +23,18 @@ struct ExerciseFormView: View {
             Form {
                 ExerciseFormFields(form: $form)
             }
-            .navigationTitle(exercise == nil ? "New Exercise" : "Edit Exercise")
+            .fitnessChrome()
+            .navigationTitle(exercise == nil ? "New exercise" : "Edit exercise")
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isSaving)
+            .alert("Couldn’t save exercise", isPresented: $saveFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Check your connection and any link you entered. Your entries are still here.")
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
+                    Button("Cancel") { dismiss() }.disabled(isSaving)
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
@@ -36,11 +43,13 @@ struct ExerciseFormView: View {
                             isSaving = true
                             if await onSave(form) {
                                 dismiss()
+                            } else {
+                                saveFailed = true
                             }
                             isSaving = false
                         }
                     }
-                    .disabled(isSaving)
+                    .disabled(isSaving || !form.canSave)
                 }
             }
         }
@@ -51,25 +60,33 @@ struct ExerciseFormFields: View {
     @Binding var form: ExerciseFormState
 
     var body: some View {
-        Section("Exercise") {
-            TextField("Name", text: $form.name)
-            TextField("Primary muscle group", text: $form.primaryMuscleGroup)
-            TextField("Secondary muscle groups", text: $form.secondaryMuscleGroups)
-
-            Picker("Load type", selection: $form.loadType) {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Exercise name").font(.subheadline.weight(.medium))
+                TextField("e.g. Goblet squat", text: $form.name)
+                    .accessibilityLabel("Exercise name")
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Main muscle group").font(.subheadline.weight(.medium))
+                TextField("e.g. Quads", text: $form.primaryMuscleGroup)
+                    .accessibilityLabel("Main muscle group")
+            }
+            Picker("Track by", selection: $form.loadType) {
                 ForEach(LoadType.allCases) { loadType in
                     Text(loadType.label).tag(loadType)
                 }
             }
+        } footer: {
+            Text("Choose Bodyweight for exercises like push-ups.")
         }
 
-        Section("Reference") {
-            TextField("External URL", text: $form.externalURL)
+        Section("Optional details") {
+            TextField("Other muscle groups", text: $form.secondaryMuscleGroups)
+            TextField("Video or reference link", text: $form.externalURL)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
-
             TextField("Notes", text: $form.notes, axis: .vertical)
-                .lineLimit(4, reservesSpace: true)
+                .lineLimit(1...6)
         }
     }
 }

@@ -26,10 +26,18 @@ and opt back into Health Sync if desired. Signing out keeps local workout data.
 To change the server address, finish active workouts and sync pending changes
 on the original server first. Do not uninstall the app while changes are pending.
 
+## First workout
+
+Connect to the server and choose **Create workout** on Home or Workouts.
+Name the workout and tap **Add exercise**. You can create an exercise
+right there or search your library. Choose sets and reps, add a starting
+weight if you want one, then save. Tap **Start workout** on Home or
+**Start** in Workouts. You can also build your library first in Exercises.
+
 ## Training while the server is unavailable
 
-Connect once and load Workouts to cache your templates. Start from Workouts
-when Home cannot fetch a suggestion. You can log sets, finish or cancel,
+Load your workouts once while connected. Start a saved workout on Home
+or choose one in Workouts. You can log sets, finish or cancel,
 and start the next workout without reconnecting. Only an active session
 needs to be finished or canceled first. Offline plans use the last targets
 fetched from Rails.

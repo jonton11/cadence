@@ -13,6 +13,27 @@ struct WorkoutTemplateFormState: Equatable {
         slots = template?.slots.map(WorkoutTemplateSlotFormState.init(slot:)) ?? []
     }
 
+    mutating func addExercise(_ exercise: Exercise) {
+        var slot = WorkoutTemplateSlotFormState(defaultExerciseID: exercise.id)
+        slot.label = exercise.name
+        if exercise.loadType == .bodyweight { slot.loadStrategy = .bodyweight }
+        if exercise.loadType == .none { slot.loadStrategy = .none }
+        slots.append(slot)
+    }
+
+    var validationMessage: String? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Give your workout a name."
+        }
+        guard !slots.isEmpty else { return "Add at least one exercise." }
+        for (index, slot) in slots.enumerated() {
+            if let message = slot.validationMessage {
+                return "Exercise \(index + 1) — \(message)"
+            }
+        }
+        return nil
+    }
+
     func payload(lockVersion: Int?) -> WorkoutTemplatePayload {
         WorkoutTemplatePayload(
             name: name,
@@ -29,6 +50,7 @@ struct WorkoutTemplateFormState: Equatable {
 
 struct WorkoutTemplateSlotFormState: Identifiable, Equatable {
     var localID = UUID()
+    var setCount = 1
     var id: UUID?
     var lockVersion: Int?
     var label: String
@@ -90,6 +112,29 @@ struct WorkoutTemplateSlotFormState: Identifiable, Equatable {
         loadValue = firstPrescription?.loadValue.draftString ?? ""
         existingExerciseOptions = slot.exerciseOptions
         existingSetPrescriptions = slot.setPrescriptions
+        setCount = max(1, slot.setPrescriptions.count)
+    }
+
+    var validationMessage: String? {
+        guard defaultExerciseID != nil, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Choose an exercise and give it a name."
+        }
+        guard let min = Int(repMin), let max = Int(repMax), min > 0, max >= min else {
+            return "Enter a valid rep range, starting at 1 or higher."
+        }
+        guard let rest = Int(restSeconds), rest >= 0 else { return "Enter a rest time in seconds." }
+        let amounts = [startingLoadValue, nextLoadValue, progressionIncrement]
+        for amount in amounts where !amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let value = amount.optionalDouble, value.isFinite, value >= 0 else {
+                return "Use positive numbers or zero for weights and increases."
+            }
+        }
+        if loadStrategy.requiresValue {
+            guard let value = loadValue.optionalDouble, value.isFinite, value >= 0 else {
+                return "Enter the weight or percentage for this set."
+            }
+        }
+        return nil
     }
 
     func payload(position: Int) -> WorkoutTemplateSlotPayload? {
@@ -156,7 +201,7 @@ struct WorkoutTemplateSlotFormState: Identifiable, Equatable {
 
     private func setPrescriptionPayloads() -> [WorkoutTemplateSetPrescriptionPayload] {
         guard let firstPrescriptionID = existingSetPrescriptions.sortedByPosition.first?.id else {
-            return [editedSetPrescriptionPayload(id: nil, position: 1)]
+            return (0..<setCount).map { editedSetPrescriptionPayload(id: nil, position: $0 + 1) }
         }
 
         return existingSetPrescriptions.map { prescription in

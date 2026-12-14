@@ -6,20 +6,20 @@ struct HomeView: View {
     @StateObject private var workoutViewModel: WorkoutTemplatesViewModel
     @StateObject private var suggestionViewModel: WorkoutSuggestionViewModel
     @State private var presentedKind: ActivityKind?
-    @State private var isChoosingActivity = false
+    @State private var creatingWorkout = false
     @State private var activeWorkoutSession: WorkoutSession?
-    private let onShowHistory: () -> Void
+    private let onShowWorkouts: () -> Void
 
     init(
         activityViewModel: ActivitiesViewModel = ActivitiesViewModel(),
         workoutViewModel: WorkoutTemplatesViewModel = WorkoutTemplatesViewModel(),
         suggestionViewModel: WorkoutSuggestionViewModel = WorkoutSuggestionViewModel(),
-        onShowHistory: @escaping () -> Void = {}
+        onShowWorkouts: @escaping () -> Void = {}
     ) {
         _activityViewModel = StateObject(wrappedValue: activityViewModel)
         _workoutViewModel = StateObject(wrappedValue: workoutViewModel)
         _suggestionViewModel = StateObject(wrappedValue: suggestionViewModel)
-        self.onShowHistory = onShowHistory
+        self.onShowWorkouts = onShowWorkouts
     }
 
     var body: some View {
@@ -27,10 +27,12 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     dateHeader
-                    readinessHeader
-                    errorRows
-                    heroCard
-                    quickActions
+                    training
+                    if let message = workoutViewModel.errorMessage {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(FitnessPalette.danger)
+                    }
+                    journalActions
                     recentActivitySection
                 }
                 .padding(.horizontal, 20)
@@ -39,11 +41,6 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(FitnessPalette.canvas)
-            .overlay {
-                if activityViewModel.isLoading && activityViewModel.activities.isEmpty {
-                    ProgressView()
-                }
-            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
@@ -56,6 +53,9 @@ struct HomeView: View {
                 guard scenePhase == .active else { return }
                 await workoutViewModel.load()
                 await suggestionViewModel.load()
+            }
+            .sheet(isPresented: $creatingWorkout) {
+                WorkoutTemplateFormView(template: nil, viewModel: workoutViewModel)
             }
             .sheet(item: $presentedKind) { kind in
                 NavigationStack {
@@ -82,182 +82,147 @@ struct HomeView: View {
     }
 
     private var dateHeader: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Today")
-                .font(.caption)
-                .foregroundStyle(FitnessPalette.muted)
-            Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                .font(.title3)
-                .foregroundStyle(FitnessPalette.ink)
-        }
-    }
-
-    private var readinessHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(workoutViewModel.activeSession == nil ? "Ready to train?" : "Workout in progress")
-                .font(.title.weight(.semibold))
+            Text("Today")
+                .font(.largeTitle.bold())
                 .foregroundStyle(FitnessPalette.ink)
-            Text(workoutViewModel.activeSession == nil ? "Next up in your program." : "Resume the session already underway.")
+                .accessibilityAddTraits(.isHeader)
+            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
                 .font(.subheadline)
                 .foregroundStyle(FitnessPalette.muted)
         }
     }
 
     @ViewBuilder
-    private var errorRows: some View {
-        if let errorMessage = activityViewModel.errorMessage {
-            Label(errorMessage, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(FitnessPalette.danger)
-        }
-
-        if let errorMessage = workoutViewModel.errorMessage {
-            Label(errorMessage, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(FitnessPalette.danger)
-        }
-
-        if let errorMessage = suggestionViewModel.errorMessage, suggestionViewModel.suggestion == nil {
-            Label(errorMessage, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(FitnessPalette.danger)
+    private var training: some View {
+        if let active = workoutViewModel.activeSession {
+            trainingCard(
+                heading: "In progress", title: active.workoutTemplateName,
+                detail: "Continue where you left off.", actionTitle: "Resume workout"
+            ) {
+                activeWorkoutSession = active
+            }
+        } else if workoutViewModel.templates.isEmpty {
+            EmptyWorkoutsView(status: workoutViewModel.libraryStatus) {
+                creatingWorkout = true
+            } retry: {
+                Task { await refresh() }
+            }
+        } else if let template = nextWorkout {
+            trainingCard(
+                heading: workoutViewModel.libraryStatus == .offline ? "Saved on this phone" : "Up next",
+                title: template.name, detail: template.summary, actionTitle: "Start workout"
+            ) {
+                Task { activeWorkoutSession = await workoutViewModel.startWorkout(template: template) }
+            }
+        } else {
+            let needsSetup = !workoutViewModel.templates.contains(where: \.canStart)
+            trainingCard(
+                heading: "Workouts", title: needsSetup ? "Finish your workout plan" : "What are you training today?",
+                detail: needsSetup ? "Open a saved workout to add exercises." : "Choose from your saved workouts.",
+                actionTitle: needsSetup ? "Edit workouts" : "Choose workout",
+                icon: "list.bullet"
+            ) { onShowWorkouts() }
         }
     }
 
-    @ViewBuilder
-    private var heroCard: some View {
-        if let activeSession = workoutViewModel.activeSession {
-            sessionCard(
-                kicker: "Active workout",
-                title: activeSession.workoutTemplateName,
-                detail: "Session already started",
-                actionTitle: "Resume",
-                systemImage: "play.fill"
-            ) {
-                activeWorkoutSession = activeSession
-            }
-        } else if suggestionViewModel.isLoading && suggestionViewModel.suggestion == nil {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        } else if let suggestion = suggestionViewModel.suggestion {
-            sessionCard(
-                kicker: "Suggested workout",
-                title: suggestion.workoutTemplateName,
-                detail: suggestionDetail(suggestion),
-                actionTitle: "Start",
-                systemImage: "play.fill"
-            ) {
-                startSuggestedWorkout(suggestion)
-            }
-            .disabled(
-                suggestedTemplate(for: suggestion) == nil ||
-                    workoutViewModel.startingTemplateID != nil
-            )
-        } else if suggestionViewModel.errorMessage == nil {
-            Text("No suggested workout yet.")
-                .font(.subheadline)
-                .foregroundStyle(FitnessPalette.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var nextWorkout: WorkoutTemplate? {
+        let ready = workoutViewModel.templates.filter(\.canStart)
+        if ready.count == 1 { return ready.first }
+        guard workoutViewModel.libraryStatus == .ready, let suggestion = suggestionViewModel.suggestion else {
+            return nil
         }
+        return ready.first { $0.id == suggestion.workoutTemplateID }
     }
 
-    private func sessionCard(
-        kicker: String,
-        title: String,
-        detail: String,
-        actionTitle: String,
-        systemImage: String,
-        action: @escaping () -> Void
+    private func trainingCard(
+        heading: String, title: String, detail: String, actionTitle: String,
+        icon: String = "play.fill", action: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(kicker)
-                .font(.caption.weight(.semibold))
-                .textCase(.uppercase)
-                .tracking(0.6)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(heading)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FitnessPalette.accent)
+            Text(title)
+                .font(.title.bold())
+                .foregroundStyle(FitnessPalette.ink)
+            Text(detail)
                 .foregroundStyle(FitnessPalette.muted)
-
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "dumbbell")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.accent)
-                    .frame(width: 40, height: 40)
-                    .background(FitnessPalette.accentSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: FitnessControls.radius, style: .continuous))
-
-                Text(title)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.ink)
-                    .lineLimit(1)
-
-                Spacer(minLength: 8)
-
-                Button(action: action) {
-                    Label(actionTitle, systemImage: systemImage)
-                        .font(.body.weight(.semibold))
-                }
-                .buttonStyle(FitnessFilledButtonStyle())
+            Button(action: action) {
+                Label(actionTitle, systemImage: icon)
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
             }
-
-            if !detail.isEmpty {
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(FitnessPalette.muted)
-                    .lineLimit(1)
-            }
+            .buttonStyle(FitnessFilledButtonStyle())
+            .padding(.top, 8)
         }
-        .padding(16)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FitnessPalette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 20))
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(FitnessPalette.line, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20).stroke(FitnessPalette.line, lineWidth: 1)
         }
     }
 
-    private var quickActions: some View {
-        HStack(spacing: 10) {
-            Button {
-                isChoosingActivity = true
-            } label: {
-                actionLabel("Log Activity", systemImage: "square.and.pencil")
-            }
-            .confirmationDialog("Log Activity", isPresented: $isChoosingActivity, titleVisibility: .visible) {
+    private var journalActions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Rest, sports & recovery")
+                .font(.title3.bold())
+                .foregroundStyle(FitnessPalette.ink)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
                 ForEach(ActivityKind.allCases) { kind in
-                    Button(kind.title) {
+                    Button {
+                        activityViewModel.errorMessage = nil
                         presentedKind = kind
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: kind.systemImage)
+                                .font(.title3)
+                                .foregroundStyle(FitnessPalette.accent)
+                                .frame(width: 30)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(kind.title)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(FitnessPalette.ink)
+                                Text(kind.detail)
+                                    .font(.subheadline)
+                                    .foregroundStyle(FitnessPalette.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(FitnessPalette.muted)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Log \(kind.title.lowercased())")
+                    .accessibilityHint(kind.detail)
+                    if kind != ActivityKind.allCases.last {
+                        Divider().padding(.leading, 60)
                     }
                 }
             }
-
-            Button(action: onShowHistory) {
-                actionLabel("History", systemImage: "clock")
-            }
+            .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
         }
-        .buttonStyle(FitnessOutlineButtonStyle())
     }
 
-    private func actionLabel(_ title: String, systemImage: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-            Text(title)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(FitnessPalette.muted)
-        }
-        .font(.subheadline.weight(.medium))
-    }
-
+    @ViewBuilder
     private var recentActivitySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Recent activity")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(FitnessPalette.ink)
+        if let message = activityViewModel.errorMessage, workoutViewModel.libraryStatus == .ready {
+            Text(message).font(.footnote).foregroundStyle(FitnessPalette.muted)
+        }
+        if !activityViewModel.activities.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Recent entries")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.ink)
 
-            if !activityViewModel.isLoading && activityViewModel.activities.isEmpty {
-                Text("No activities logged yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(FitnessPalette.muted)
-            } else if !activityViewModel.activities.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(activityViewModel.activities) { activity in
                         ActivityRow(activity: activity)
@@ -275,25 +240,25 @@ struct HomeView: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(FitnessPalette.line, lineWidth: 1)
                 }
-            }
 
-            if activityViewModel.canLoadMore {
-                Button {
-                    Task {
-                        await activityViewModel.loadMore()
+                if activityViewModel.canLoadMore {
+                    Button {
+                        Task {
+                            await activityViewModel.loadMore()
+                        }
+                    } label: {
+                        if activityViewModel.isLoadingMore {
+                            ProgressView()
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        } else {
+                            Text("Load More")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
                     }
-                } label: {
-                    if activityViewModel.isLoadingMore {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    } else {
-                        Text("Load More")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
+                    .buttonStyle(FitnessOutlineButtonStyle())
+                    .disabled(activityViewModel.isLoadingMore)
                 }
-                .buttonStyle(FitnessOutlineButtonStyle())
-                .disabled(activityViewModel.isLoadingMore)
             }
         }
     }
@@ -302,32 +267,6 @@ struct HomeView: View {
         await activityViewModel.load()
         await workoutViewModel.load()
         await suggestionViewModel.load()
-    }
-
-    private func suggestedTemplate(for suggestion: WorkoutSuggestion) -> WorkoutTemplate? {
-        workoutViewModel.templates.first { $0.id == suggestion.workoutTemplateID }
-    }
-
-    private func suggestionDetail(_ suggestion: WorkoutSuggestion) -> String {
-        var parts: [String] = []
-        if let template = suggestedTemplate(for: suggestion), !template.slots.isEmpty {
-            let count = template.slots.count
-            parts.append("\(count) \(count == 1 ? "exercise" : "exercises")")
-        }
-        if !suggestion.focusTags.isEmpty {
-            parts.append(suggestion.focusTags.joined(separator: ", "))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private func startSuggestedWorkout(_ suggestion: WorkoutSuggestion) {
-        guard let template = suggestedTemplate(for: suggestion) else {
-            return
-        }
-
-        Task {
-            activeWorkoutSession = await workoutViewModel.startWorkout(template: template)
-        }
     }
 }
 
@@ -356,39 +295,28 @@ private struct ActivityFormView: View {
                     .foregroundStyle(.red)
             }
 
-            Section("Activity") {
-                Picker("Type", selection: $draft.kind) {
-                    ForEach(ActivityKind.allCases) { kind in
-                        Label(kind.title, systemImage: kind.systemImage)
-                            .tag(kind)
+            Section {
+                if draft.kind == .restDay {
+                    DatePicker("Date", selection: $draft.startedAt, displayedComponents: [.date])
+                } else {
+                    DatePicker("Started", selection: $draft.startedAt, displayedComponents: [.date, .hourAndMinute])
+                    Toggle("Include end time", isOn: includesEndTime)
+                    if draft.endedAt != nil {
+                        DatePicker("Ended", selection: endedAt, displayedComponents: [.date, .hourAndMinute])
                     }
-                }
-
-                DatePicker(
-                    "Started",
-                    selection: $draft.startedAt,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
-
-                Toggle("Include end time", isOn: includesEndTime)
-
-                if draft.endedAt != nil {
-                    DatePicker(
-                        "Ended",
-                        selection: endedAt,
-                        displayedComponents: [.date, .hourAndMinute]
-                    )
                 }
             }
 
             Section("Details") {
-                TextField("Focus tags, separated by commas", text: $draft.focusTags)
-
+                if draft.kind != .restDay {
+                    TextField("Muscle groups (optional)", text: $draft.focusTags)
+                }
                 TextField("Notes (optional)", text: $draft.notes, axis: .vertical)
                     .lineLimit(4...8)
             }
         }
-        .navigationTitle("Log Activity")
+        .navigationTitle("Log \(draft.kind.title.lowercased())")
+        .fitnessChrome()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -486,13 +414,22 @@ private extension ActivityKind {
     var title: String {
         switch self {
         case .restDay:
-            "Rest Day"
+            "Rest day"
         case .basketball:
             "Basketball"
         case .recovery:
             "Recovery"
         case .other:
-            "Other"
+            "Other movement"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .restDay: "A day off training"
+        case .basketball: "Practice or a game"
+        case .recovery: "Stretching or mobility work"
+        case .other: "A walk, bike ride or another sport"
         }
     }
 
@@ -513,9 +450,7 @@ private extension ActivityKind {
         switch self {
         case .restDay:
             FitnessPalette.muted
-        case .basketball:
-            Color(red: 0.55, green: 0.38, blue: 0.27)
-        case .recovery:
+        case .basketball, .recovery:
             FitnessPalette.accent
         case .other:
             FitnessPalette.ink

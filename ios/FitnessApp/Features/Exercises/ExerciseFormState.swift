@@ -17,6 +17,10 @@ struct ExerciseFormState: Equatable {
         externalURL = exercise?.externalURL ?? ""
     }
 
+    var canSave: Bool {
+        [name, primaryMuscleGroup].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     func payload(lockVersion: Int?) -> ExercisePayload {
         ExercisePayload(
             name: name,

@@ -3,8 +3,8 @@ import SwiftUI
 private enum FitnessTab: Hashable {
     case home
     case workouts
-    case history
     case exercises
+    case history
     case settings
 }
 
@@ -37,7 +37,7 @@ struct ContentView: View {
 
     private var mainTabs: some View {
         TabView(selection: $selectedTab) {
-            HomeView(onShowHistory: { selectedTab = .history })
+            HomeView(onShowWorkouts: { selectedTab = .workouts })
                 .tag(FitnessTab.home)
                 .tabItem {
                     Label("Home", systemImage: "house")
@@ -49,16 +49,16 @@ struct ContentView: View {
                     Label("Workouts", systemImage: "figure.strengthtraining.traditional")
                 }
 
+            ExercisesView(onShowWorkouts: { selectedTab = .workouts })
+                .tag(FitnessTab.exercises)
+                .tabItem {
+                    Label("Exercises", systemImage: "list.bullet.rectangle")
+                }
+
             WorkoutHistoryView()
                 .tag(FitnessTab.history)
                 .tabItem {
                     Label("History", systemImage: "clock.arrow.circlepath")
-                }
-
-            ExercisesView()
-                .tag(FitnessTab.exercises)
-                .tabItem {
-                    Label("Exercises", systemImage: "list.bullet.rectangle")
                 }
 
             NavigationStack {

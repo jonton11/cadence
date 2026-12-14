@@ -11,8 +11,31 @@ struct WorkoutTemplatesView: View {
         NavigationStack {
             List {
                 if let errorMessage = viewModel.errorMessage {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
+                    Text(errorMessage).foregroundStyle(FitnessPalette.danger)
+                }
+
+                if let activeSession = viewModel.activeSession {
+                    Section("In progress") {
+                        Button {
+                            activeWorkoutSession = activeSession
+                        } label: {
+                            Label("Resume \(activeSession.workoutTemplateName)", systemImage: "play.fill")
+                        }
+                    }
+                }
+
+                if viewModel.templates.isEmpty {
+                    EmptyWorkoutsView(status: viewModel.libraryStatus, create: createWorkout) {
+                        Task { await viewModel.load() }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                } else {
+                    Section("Saved workouts") {
+                        ForEach(viewModel.templates) { template in
+                            workoutRow(template)
+                        }
+                    }
                 }
 
                 Section {
@@ -21,110 +44,153 @@ struct WorkoutTemplatesView: View {
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Routines")
-                                    .font(.headline)
+                                Text("Routines").font(.headline)
                                 Text("Mobility and rehab checklists")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
                         } icon: {
                             Image(systemName: "checklist")
-                                .foregroundStyle(FitnessPalette.accent)
                         }
                     }
-                }
-
-                if let activeSession = viewModel.activeSession {
-                    Section("Active Workout") {
-                        Button {
-                            activeWorkoutSession = activeSession
-                        } label: {
-                            Label(activeSession.workoutTemplateName, systemImage: "figure.strengthtraining.traditional")
-                        }
-                    }
-                }
-
-                ForEach(viewModel.templates) { template in
-                    HStack(spacing: 12) {
-                        Button {
-                            editingTemplate = template
-                            isShowingForm = true
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(template.name)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-
-                                Text("\(template.slots.count) \(template.slots.count == 1 ? "exercise" : "exercises")")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            Task {
-                                activeWorkoutSession = await viewModel.startWorkout(template: template)
-                            }
-                        } label: {
-                            if viewModel.startingTemplateID == template.id {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.title2)
-                            }
-                        }
-                        .disabled(viewModel.startingTemplateID != nil)
-                        .accessibilityLabel("Start \(template.name)")
-                        .buttonStyle(.borderless)
-                    }
-                }
-            }
-            .overlay {
-                if viewModel.isLoading && viewModel.templates.isEmpty {
-                    ProgressView()
                 }
             }
             .navigationTitle("Workouts")
+            .navigationBarTitleDisplayMode(.inline)
             .fitnessChrome()
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        editingTemplate = nil
-                        isShowingForm = true
-                    } label: {
-                        Image(systemName: "plus")
+                if !viewModel.templates.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("New", action: createWorkout)
+                            .accessibilityLabel("Create workout")
                     }
-                    .accessibilityLabel("New Workout Template")
                 }
             }
-            .refreshable {
-                await viewModel.load()
-            }
+            .refreshable { await viewModel.load() }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 await viewModel.load()
             }
             .sheet(isPresented: $isShowingForm) {
-                WorkoutTemplateFormView(
-                    template: editingTemplate,
-                    exercises: viewModel.exercises
-                ) { form in
-                    await viewModel.save(form: form, template: editingTemplate)
-                }
+                WorkoutTemplateFormView(template: editingTemplate, viewModel: viewModel)
             }
-            .sheet(item: $activeWorkoutSession) { session in
+            .sheet(item: $activeWorkoutSession, onDismiss: viewModel.refreshActiveSession) { session in
                 NavigationStack {
-                    ActiveWorkoutView(
-                        session: session,
-                        workoutTemplate: viewModel.activeWorkoutTemplate
-                    )
+                    ActiveWorkoutView(session: session, workoutTemplate: viewModel.activeWorkoutTemplate)
                 }
-                    .onDisappear {
-                        viewModel.refreshActiveSession()
-                    }
             }
+        }
+    }
+
+    private func createWorkout() {
+        editingTemplate = nil
+        isShowingForm = true
+    }
+
+    private func workoutRow(_ template: WorkoutTemplate) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                editingTemplate = template
+                isShowingForm = true
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(template.name).font(.headline).foregroundStyle(FitnessPalette.ink)
+                    Text(template.canStart ? template.summary : "Add exercises to finish setup")
+                        .font(.subheadline)
+                        .foregroundStyle(FitnessPalette.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edit workout")
+            if template.canStart && viewModel.activeSession == nil {
+                Button("Start") {
+                    Task { activeWorkoutSession = await viewModel.startWorkout(template: template) }
+                }
+                .buttonStyle(FitnessFilledButtonStyle())
+                .disabled(viewModel.startingTemplateID != nil)
+                .accessibilityLabel("Start \(template.name)")
+            }
+        }
+    }
+}
+
+extension WorkoutTemplate {
+    var summary: String {
+        let sets = slots.reduce(0) { $0 + $1.setPrescriptions.count }
+        return "\(slots.count) \(slots.count == 1 ? "exercise" : "exercises") · \(sets) \(sets == 1 ? "set" : "sets")"
+    }
+}
+
+struct EmptyWorkoutsView: View {
+    let status: WorkoutTemplatesViewModel.LibraryStatus
+    let create: () -> Void
+    let retry: () -> Void
+
+    var body: some View {
+        switch status {
+        case .loading:
+            ProgressView("Loading workouts…")
+                .frame(maxWidth: .infinity, minHeight: 150)
+        case .ready:
+            SetupCard(
+                icon: "figure.strengthtraining.traditional",
+                title: "Your first workout",
+                detail: "Add exercises and choose your sets and reps. Save the workout to train with it anytime, even offline.",
+                actionTitle: "Create workout",
+                action: create
+            )
+        case .offline:
+            SetupCard(
+                icon: "wifi.slash",
+                title: "No workouts on this phone",
+                detail: "Connect to your server to download saved workouts or create a new one.",
+                actionTitle: "Try again",
+                actionIcon: "arrow.clockwise",
+                action: retry
+            )
+        }
+    }
+}
+
+struct SetupCard: View {
+    let icon: String
+    let title: String
+    let detail: String
+    let actionTitle: String
+    var actionIcon = "plus"
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(FitnessPalette.accent)
+                .frame(width: 54, height: 54)
+                .background(FitnessPalette.accentSoft, in: Circle())
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.title2.bold())
+                .foregroundStyle(FitnessPalette.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(detail)
+                .font(.body)
+                .foregroundStyle(FitnessPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: action) {
+                Label(actionTitle, systemImage: actionIcon)
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FitnessFilledButtonStyle())
+            .padding(.top, 6)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 20))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20).stroke(FitnessPalette.line, lineWidth: 1)
         }
     }
 }

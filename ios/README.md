@@ -29,10 +29,15 @@ on the original server first. Do not uninstall the app while changes are pending
 ## First workout
 
 Connect to the server and choose **Create workout** on Home or Workouts.
-Name the workout and tap **Add exercise**. You can create an exercise
-right there or search your library. Choose sets and reps, add a starting
-weight if you want one, then save. Tap **Start workout** on Home or
-**Start** in Workouts. You can also build your library first in Exercises.
+Name the workout and select an exercise from the list. If the library
+is empty, tap **Create exercise** and enter a name. Muscle groups are
+optional. Set the reps and number of sets for each exercise. Use **Select
+another exercise** to include more movements. Save and tap **Start workout**
+on Home or **Start** in Workouts.
+
+Add more exercises in Exercises or in the web editor. Reopen the workout
+builder to load the latest list. Logging rest, sports and recovery is
+available under **Log rest or other movement** on Home.
 
 ## Training while the server is unavailable
 

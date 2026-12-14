@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_10_030000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_14_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -56,7 +56,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_10_030000) do
     t.index ["archived_at"], name: "index_exercises_on_archived_at"
     t.check_constraint "load_type::text = ANY (ARRAY['lb'::character varying, 'kg'::character varying, 'machine_stack'::character varying, 'plate_count'::character varying, 'bodyweight'::character varying, 'bodyweight_plus_added'::character varying, 'assisted'::character varying, 'none'::character varying]::text[])", name: "exercises_load_type_valid"
     t.check_constraint "name::text <> ''::text", name: "exercises_name_present"
-    t.check_constraint "primary_muscle_group::text <> ''::text", name: "exercises_primary_muscle_group_present"
   end
 
   create_table "health_metrics", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|

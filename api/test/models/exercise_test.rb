@@ -19,7 +19,6 @@ class ExerciseTest < ActiveSupport::TestCase
 
     assert_not exercise.valid?
     assert_includes exercise.errors[:name], "can't be blank"
-    assert_includes exercise.errors[:primary_muscle_group], "can't be blank"
     assert_includes exercise.errors[:load_type], "can't be blank"
   end
 

@@ -95,6 +95,30 @@ class ExercisesApiTest < AuthenticatedApiTest
     assert_match(/\A\d{4}-\d{2}-\d{2}T/, exercise.fetch("created_at"))
   end
 
+  test "a muscle group is optional and remains a string for existing clients" do
+    post "/api/v1/exercises", params: { exercise: { name: "Push-up", load_type: "bodyweight" } }, as: :json
+
+    assert_response :created
+    exercise = response.parsed_body.fetch("exercise")
+    assert_equal "", exercise.fetch("primary_muscle_group")
+
+    get "/api/v1/exercises"
+    assert_response :success
+    assert_equal "", response.parsed_body.fetch("exercises").sole.fetch("primary_muscle_group")
+  end
+
+  test "partial updates preserve the muscle group unless explicitly cleared" do
+    exercise = create_exercise(name: "Bench press", primary_muscle_group: "Chest", load_type: "lb")
+    path = "/api/v1/exercises/#{exercise.id}"
+    patch path, params: { exercise: { name: "Bench", lock_version: exercise.lock_version } }, as: :json
+    assert_response :success
+    assert_equal "Chest", exercise.reload.primary_muscle_group
+
+    patch path, params: { exercise: { primary_muscle_group: "  ", lock_version: exercise.lock_version } }, as: :json
+    assert_response :success
+    assert_equal "", exercise.reload.primary_muscle_group
+  end
+
   test "shows exercise" do
     exercise = create_exercise(name: "Jefferson Curl", primary_muscle_group: "Back", load_type: "bodyweight")
 

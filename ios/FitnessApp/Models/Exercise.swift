@@ -40,6 +40,10 @@ enum LoadType: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
+    func detail(muscleGroup: String) -> String {
+        muscleGroup.isEmpty ? label : "\(muscleGroup) · \(label)"
+    }
+
     var label: String {
         switch self {
         case .lb:

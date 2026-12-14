@@ -166,11 +166,7 @@ struct HomeView: View {
     }
 
     private var journalActions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Rest, sports & recovery")
-                .font(.title3.bold())
-                .foregroundStyle(FitnessPalette.ink)
-                .accessibilityAddTraits(.isHeader)
+        DisclosureGroup {
             VStack(spacing: 0) {
                 ForEach(ActivityKind.allCases) { kind in
                     Button {
@@ -209,7 +205,16 @@ struct HomeView: View {
                 }
             }
             .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
+            .padding(.top, 8)
+        } label: {
+            Label("Log rest or other movement", systemImage: "square.and.pencil")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(FitnessPalette.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .tint(FitnessPalette.muted)
     }
 
     @ViewBuilder

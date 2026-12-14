@@ -126,6 +126,16 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         }
     }
 
+    // A different tab or the web editor may have changed the library since Home loaded.
+    func refreshExercises() async -> LibraryStatus {
+        do {
+            exercises = try await exerciseAPIClient.listExercises()
+            return .ready
+        } catch {
+            return .offline
+        }
+    }
+
     func createExercise(_ form: ExerciseFormState) async throws -> Exercise {
         let exercise = try await exerciseAPIClient.createExercise(form.payload(lockVersion: nil))
         exercises.append(exercise)

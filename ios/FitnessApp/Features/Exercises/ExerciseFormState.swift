@@ -18,13 +18,13 @@ struct ExerciseFormState: Equatable {
     }
 
     var canSave: Bool {
-        [name, primaryMuscleGroup].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     func payload(lockVersion: Int?) -> ExercisePayload {
         ExercisePayload(
             name: name,
-            primaryMuscleGroup: primaryMuscleGroup,
+            primaryMuscleGroup: primaryMuscleGroup.trimmingCharacters(in: .whitespacesAndNewlines),
             secondaryMuscleGroups: secondaryMuscleGroups
                 .split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }

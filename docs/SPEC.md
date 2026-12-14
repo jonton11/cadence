@@ -91,7 +91,7 @@ Do not independently reimplement progression rules in React and Swift.
 - local SQLite-backed persistence
 - prefer Apple-native persistence first; introduce a third-party SQLite library only if a concrete sync requirement justifies it
 - HealthKit
-- Keychain for API credentials/tokens
+- Keychain for the device session obtained at sign-in
 - TestFlight distribution
 
 ### Web
@@ -1150,18 +1150,25 @@ Use client-generated UUIDs for locally created records so replaying a create doe
 
 ## 29. Authentication
 
-Single-user only in v1.
+Each installation has one provisioned owner. Start the personal journal empty.
+Keep demo data and automated tests on disposable installations. There is no
+public sign-up or separate administrator role.
 
-Requirements:
-
-- no public sign-up flow;
-- one user is provisioned explicitly;
-- web uses a secure HTTP-only session or similarly simple secure browser auth;
-- iOS uses a bearer/API credential stored in Keychain;
-- both map to the same User;
-- application authentication remains mandatory on private networks.
-
-Do not build roles/permissions/admin panels unless needed later.
+- Use the same email address and password on web and iPhone. The phone needs
+  the server address on first use. Remember the address for the next sign-in.
+  Never ask the owner to generate, paste or rotate a device token.
+- The web app uses an encrypted HTTP-only session cookie. The native app
+  saves only its server-issued session secret in Keychain and discards the
+  password. Both identify the same Rails user. Authenticate on private networks too.
+- Provide a visible Sign out action on each client. End only that session.
+  On iPhone, remove local access even offline and report when the server
+  could not confirm revocation. Turn off Health Sync on sign-out.
+- Preserve an existing signed-in installation through an upgrade. An unavailable
+  server must not log the owner out or block training from cached templates.
+  A rejected session requires sign-in again.
+- Keep active sessions, pending changes and cached templates on the phone
+  through sign-out. Restore access only to the same journal. Never send a
+  saved bearer credential to a newly entered server.
 
 ---
 
@@ -1683,7 +1690,7 @@ changing application code.
   in operator-owned configuration.
 - Keep production access out of CI. Require explicit operator action from
   a trusted workstation for each release.
-- Provision the owner and device credentials separately for each installation.
+- Provision the owner once per installation. Devices sign in with that account.
   Never ship a default account or shared secrets.
 - Preserve AMD64 and ARM64 support and the documented Ubuntu VM example.
   Additional hosts can supply equivalent services through their own tooling.

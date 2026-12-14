@@ -65,10 +65,15 @@ actual internal service address. The browser uses relative API paths.
    database or `bin/rails db:migrate` for an existing one. Start the services,
    check `/health` through the proxy and verify that an unauthenticated
    `GET /api/v1/workout_sessions` returns 401.
-4. For a new installation, [provision the owner and issue a device token](../README.md#single-user-authentication)
-   in the production Rails environment. Configure the iPhone with the HTTPS
-   origin and token. A restored database already contains its owner and token
-   digests.
+4. For a new installation, [provision the owner](../README.md#single-user-authentication)
+   once. Leave the personal journal empty. Use a separate database and simulator
+   for sample data. For an upgrade, keep the existing owner and token digests.
+5. Roll out Rails before the iOS update. Sign in on both clients with the same
+   email and password. The phone also needs the server's HTTPS address.
+   Check that the existing phone can reopen offline. On a disposable client,
+   check that signing out ends its own session and leaves the browser signed in.
+   If rolling Rails back, avoid signing out on iOS until device login is available
+   again. No schema or workout migration is required for this change.
 
 ## Keep a recoverable copy
 
@@ -121,8 +126,10 @@ Compare the next plan from both installations. The web history page shows
 only a subset of the database.
 
 Keep **one writable installation**. After switching, verify synchronization
-and refresh the phone's templates. Changing the server URL or token
-[resets Health sync](../ios/FitnessApp/Features/Health/HealthSyncViewModel.swift).
+and refresh the phone's templates. Before changing servers, finish and sync
+active workouts, resolve pending changes and sign out. Sign in to the restored
+owner account on the new host.
+Signing out [resets Health sync](../ios/FitnessApp/Features/Health/HealthSyncViewModel.swift).
 Re-enable it if previously enabled and verify the readings after replay.
 
 If verification fails before new writes, switch back to the preserved source.

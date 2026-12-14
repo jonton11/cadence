@@ -193,7 +193,7 @@ Do not add `--volumes` when stopping a production or recovery stack.
 ## Initial account
 
 There is no public sign-up flow. After the first successful deploy, provision
-the installation's owner and issue the iPhone API token on the host. Read the
+the installation's owner on the host. Read the
 password without putting it in shell history:
 
 ```sh
@@ -204,20 +204,12 @@ printf '\n'
 export FITNESS_USER_EMAIL FITNESS_USER_PASSWORD
 docker compose --env-file /etc/fitness-app/production.env -f compose.production.yml run --rm \
   -e FITNESS_USER_EMAIL -e FITNESS_USER_PASSWORD api bin/rails fitness:provision_user
-unset FITNESS_USER_PASSWORD
+unset FITNESS_USER_EMAIL FITNESS_USER_PASSWORD
 ```
 
-Issue the token and copy its one-time plaintext output directly into the app's
-Keychain-backed configuration:
-
-```sh
-export FITNESS_API_TOKEN_NAME=iPhone
-docker compose --env-file /etc/fitness-app/production.env -f compose.production.yml run --rm \
-  -e FITNESS_USER_EMAIL -e FITNESS_API_TOKEN_NAME api bin/rails fitness:issue_api_token
-unset FITNESS_USER_EMAIL FITNESS_API_TOKEN_NAME
-```
-
-Do not add the password or printed API token to `production.env`, Git, or GitHub.
+Use the same email and password on the web and iPhone. Enter the private HTTPS
+address on first use. The app manages its session automatically. Keep passwords
+and session secrets out of `production.env`, Git and GitHub.
 
 ## Backups
 

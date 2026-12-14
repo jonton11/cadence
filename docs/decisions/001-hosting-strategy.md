@@ -46,7 +46,8 @@ bench press plan stayed at 65 lb. A new session used the updated 70 lb target.
 The simulator run leaves physical iPhone access, Mac sleep and wake, private
 networking, iPad editing and recovery from an independent backup to verify.
 
-Use an isolated test database, test credentials and a disposable client.
+Start the owner’s journal empty. Keep all fixtures on a separate test database
+with its own credentials and a disposable client.
 Leave Health sync off and use fictional records. Keep the production
 [Compose example](../../compose.production.yml) bound to loopback. Test
 private HTTPS to the web proxy through Tailscale Serve or an equivalent

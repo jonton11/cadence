@@ -72,17 +72,16 @@ cd api
 FITNESS_USER_EMAIL=owner@example.com FITNESS_USER_PASSWORD='replace-me' asdf exec bundle exec rails fitness:provision_user
 ```
 
-Browser clients can sign in with that email and password using an encrypted,
-HTTP-only session cookie. Issue a bearer token for non-browser clients separately:
+Use that email address and password on both clients. Start with an empty
+journal. On iPhone, enter the server's HTTPS address on the first sign-in.
+The web navigation and iPhone Settings each have a **Sign out** action.
 
-```sh
-cd api
-FITNESS_USER_EMAIL=owner@example.com FITNESS_API_TOKEN_NAME='Jonathan iPhone' asdf exec bundle exec rails fitness:issue_api_token
-```
-
-The token is shown once and Rails stores only its SHA-256 digest. The iOS client
-stores it in Keychain. Issuing another token with the same name rotates that
-device's credential and immediately invalidates the old token.
+The browser receives an encrypted HTTP-only cookie. iOS uses the same password
+check at `POST /api/v1/device_session` with `session.email_address` and
+`session.password`. The response contains `user` and a new `token` for Keychain.
+Rails keeps the digest. `GET /api/v1/session` identifies the current account.
+`DELETE /api/v1/device_session` revokes only the supplied bearer credential.
+A browser cookie cannot revoke a phone. Existing iPhone credentials keep working.
 
 With Docker:
 

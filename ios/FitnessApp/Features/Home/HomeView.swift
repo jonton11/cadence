@@ -46,6 +46,9 @@ struct HomeView: View {
             .refreshable {
                 await refresh()
             }
+            .task(id: scenePhase) {
+                if scenePhase == .active { await ActiveWorkoutStore.live.refreshRecentWorkouts() }
+            }
             .task {
                 await activityViewModel.load()
             }

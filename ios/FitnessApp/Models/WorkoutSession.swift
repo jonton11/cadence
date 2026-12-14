@@ -65,6 +65,10 @@ struct WorkoutSessionExercise: Codable, Equatable, Identifiable {
 }
 
 extension WorkoutSessionExercise {
+    func setNumber(for set: WorkoutSessionSet) -> Int {
+        1 + workoutSessionSets.filter { $0.setType == set.setType && $0.position < set.position }.count
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 

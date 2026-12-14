@@ -8,6 +8,37 @@ struct ActiveWorkoutStore: Sendable {
 
     static let live = ActiveWorkoutStore(database: .shared)
 
+    // Completed results are a disposable cache, separate from the durable sync queue.
+    private var historyDatabase: FitnessLocalDatabase?
+    private static let historyKey = "recent_workout_results"
+
+    @MainActor
+    func rememberCompleted(_ sessions: [WorkoutSession]) throws {
+        guard let historyDatabase else { return }
+        let history = RecentWorkouts(sessions: sessions + (try cachedSessions()))
+        try historyDatabase.save(JSONEncoder().encode(history.sessions), forKey: Self.historyKey)
+    }
+
+    func cachedSessions() throws -> [WorkoutSession] {
+        guard let data = try historyDatabase?.data(forKey: Self.historyKey) else { return [] }
+        return try JSONDecoder().decode([WorkoutSession].self, from: data)
+    }
+
+    func recentWorkouts() -> RecentWorkouts {
+        let pending = (try? pendingWorkouts()) ?? []
+        let pendingIDs = Set(pending.map(\.session.id))
+        let cached = ((try? cachedSessions()) ?? []).filter { !pendingIDs.contains($0.id) }
+        return RecentWorkouts(sessions: pending.map(\.session) + cached)
+    }
+
+    @MainActor
+    func refreshRecentWorkouts() async {
+        // A failed refresh must never block starting or logging a workout.
+        guard let page = try? await WorkoutSessionAPIClient.live.listWorkoutSessions(),
+              !Task.isCancelled else { return }
+        try? rememberCompleted(page.sessions)
+    }
+
     init(
         loadAll: @escaping @Sendable () throws -> [ActiveWorkoutState],
         save: @escaping @Sendable (ActiveWorkoutState) throws -> Void,
@@ -20,6 +51,7 @@ struct ActiveWorkoutStore: Sendable {
     }
 
     init(database: FitnessLocalDatabase, legacyFileURL: URL? = ActiveWorkoutStore.legacyFileURL()) {
+        historyDatabase = database
         loadAll = {
             try Self.importLegacyWorkout(database: database, fileURL: legacyFileURL)
             return try database.data(forKeysWithPrefix: Self.prefix).map(Self.decodeState)
@@ -96,6 +128,59 @@ struct ActiveWorkoutStore: Sendable {
         return directoryURL
             .appending(path: "FitnessApp")
             .appending(path: "active_workout_session.json")
+    }
+}
+
+struct RecentWorkouts {
+    let sessions: [WorkoutSession]
+
+    init(sessions: [WorkoutSession] = []) {
+        var seen = Set<UUID>()
+        self.sessions = Array(sessions.filter {
+            $0.status == .completed && seen.insert($0.id).inserted
+        }.sorted { $0.startedAt > $1.startedAt }.prefix(50))
+    }
+
+    func performances(for exercise: WorkoutSessionExercise, before session: WorkoutSession) -> [Performance] {
+        var results: [Performance] = []
+        for previous in sessions where previous.id != session.id && previous.startedAt < session.startedAt {
+            let matches = previous.exercises.filter {
+                $0.selectedExerciseID == exercise.selectedExerciseID &&
+                $0.selectedExercise.loadType == exercise.selectedExercise.loadType &&
+                $0.workoutSessionSets.contains { $0.completionState.isPerformed && $0.actualReps != nil }
+            }
+            // A repeated movement in the same workout may have different prescriptions.
+            let sameSlot = matches.first {
+                exercise.workoutTemplateSlotID != nil && $0.workoutTemplateSlotID == exercise.workoutTemplateSlotID
+            }
+            guard let match = sameSlot ?? (matches.count == 1 ? matches.first : nil) else { continue }
+            results.append(Performance(date: previous.startedAt, exercise: match))
+            if results.count == 3 { break }
+        }
+        return results
+    }
+
+    struct Performance {
+        let date: String
+        let exercise: WorkoutSessionExercise
+
+        func result(for set: WorkoutSessionSet, in current: WorkoutSessionExercise) -> WorkoutSessionSet? {
+            let sets = exercise.workoutSessionSets.filter { $0.setType == set.setType }
+            let matchingID = sets.first {
+                set.workoutTemplateSetPrescriptionID != nil &&
+                $0.workoutTemplateSetPrescriptionID == set.workoutTemplateSetPrescriptionID
+            }
+            // Template edits can recreate IDs. Count warm-ups and working sets independently.
+            let ordinal = current.setNumber(for: set) - 1
+            let ordered = sets.sorted { $0.position < $1.position }
+            guard let result = matchingID ?? (ordinal < ordered.count ? ordered[ordinal] : nil),
+                  result.completionState.isPerformed, result.actualReps != nil else { return nil }
+            if matchingID == nil, let id = result.workoutTemplateSetPrescriptionID,
+               current.workoutSessionSets.contains(where: { $0.workoutTemplateSetPrescriptionID == id }) {
+                return nil
+            }
+            return result
+        }
     }
 }
 

@@ -5,8 +5,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
     @Published private(set) var session: WorkoutSession
     @Published private(set) var workoutTemplate: WorkoutTemplate?
     @Published private(set) var selectedExerciseID: UUID?
-    @Published var repDraft = ""
-    @Published var loadDraft = ""
     @Published var errorMessage: String?
     @Published private(set) var restEndsAt: Date?
     @Published private(set) var pendingSyncCount = 0
@@ -15,6 +13,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
     // An in-flight finish and a refresh can both see the same persisted workout.
     private static var syncingSessionIDs = Set<UUID>()
     private var connectionFailed = false
+    private var syncingSetID: UUID?
     private let store: ActiveWorkoutStore
     private let createWorkoutSession: (WorkoutSessionCreatePayload) async throws -> WorkoutSession
     private let getWorkoutSession: (UUID) async throws -> WorkoutSession
@@ -93,7 +92,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
 
         selectedExerciseID = self.session.exercises.sortedByPosition.first?.id
-        prepareDraftForCurrentSet()
     }
 
     var selectedExercise: WorkoutSessionExercise? {
@@ -108,36 +106,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         selectedExercise?.workoutSessionSets.sortedByPosition.first { $0.completionState == .pending }
     }
 
-    var upcomingSetPrescription: UpcomingSetPrescription? {
-        if let selectedExercise,
-           let set = selectedExercise.workoutSessionSets.sortedByPosition.first(where: { $0.completionState == .pending }) {
-            return UpcomingSetPrescription(
-                exerciseName: selectedExercise.selectedExercise.name,
-                showsExerciseName: false,
-                setPosition: set.position,
-                setCount: selectedExercise.workoutSessionSets.count,
-                plannedLoadValue: set.plannedLoadValue,
-                loadType: selectedExercise.selectedExercise.loadType,
-                targetRepMin: set.targetRepMin,
-                targetRepMax: set.targetRepMax
-            )
-        }
-
-        let exercises = session.exercises.sortedByPosition
-        let laterExercises = exercises.filter { exercise in
-            guard let selectedPosition = selectedExercise?.position else {
-                return true
-            }
-            return exercise.position > selectedPosition
-        }
-        return pendingPrescription(in: laterExercises) ?? pendingPrescription(in: exercises)
-    }
-
-    func resetLoggingDraft() {
-        prepareDraftForCurrentSet()
-        repDraft = ""
-    }
-
     var isSessionComplete: Bool {
         session.exercises.allSatisfy { exercise in
             exercise.workoutSessionSets.allSatisfy { $0.completionState != .pending }
@@ -145,8 +113,12 @@ final class ActiveWorkoutViewModel: ObservableObject {
     }
 
     var substitutionOptions: [WorkoutTemplateExerciseOption] {
-        guard let selectedExercise,
-              let workoutTemplateSlotID = selectedExercise.workoutTemplateSlotID,
+        guard let selectedExercise else { return [] }
+        return options(for: selectedExercise)
+    }
+
+    func options(for selectedExercise: WorkoutSessionExercise) -> [WorkoutTemplateExerciseOption] {
+        guard let workoutTemplateSlotID = selectedExercise.workoutTemplateSlotID,
               let slot = workoutTemplate?.slots.first(where: { $0.id == workoutTemplateSlotID }) else {
             return []
         }
@@ -159,9 +131,13 @@ final class ActiveWorkoutViewModel: ObservableObject {
     }
 
     var canModifySelectedExercise: Bool {
+        guard let selectedExercise else { return false }
+        return canModify(selectedExercise)
+    }
+
+    func canModify(_ selectedExercise: WorkoutSessionExercise) -> Bool {
         guard session.status == .active,
               pendingSessionCreation == nil,
-              let selectedExercise,
               selectedExercise.workoutTemplateSlotID != nil else {
             return false
         }
@@ -171,58 +147,39 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
     func selectExercise(_ exercise: WorkoutSessionExercise) {
         selectedExerciseID = exercise.id
-        prepareDraftForCurrentSet()
-    }
-
-    func incrementReps() {
-        let currentValue = Int(repDraft) ?? 0
-        repDraft = String(currentValue + 1)
-    }
-
-    func decrementReps() {
-        let currentValue = Int(repDraft) ?? 0
-        repDraft = String(max(currentValue - 1, 0))
-    }
-
-    func adjustLoad(by steps: Int) {
-        let trimmedLoad = loadDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let currentValue = Double(trimmedLoad) ?? currentSet?.plannedLoadValue ?? 0
-        let configuredStep = selectedExercise?.progressionIncrement ?? 0
-        let step = configuredStep > 0 ? configuredStep : 1
-        let nextValue = max(0, currentValue + (Double(steps) * step))
-        loadDraft = nextValue.draftString
-        errorMessage = nil
     }
 
     func dismissRest() {
         restEndsAt = nil
     }
 
-    func saveCurrentSet(onSaved: () -> Void = {}) async -> Bool {
-        guard session.status == .active else { return false }
-
-        guard let exerciseIndex = selectedExerciseIndex,
-              let setIndex = currentSetIndex,
-              let actualReps = Int(repDraft),
-              actualReps > 0 else {
+    // Commit the tapped row and its queued change together before dismissing input.
+    func record(set: WorkoutSessionSet, exerciseID: UUID, reps actualReps: Int, load actualLoad: Double?) -> Bool {
+        guard session.status == .active,
+              let exerciseIndex = session.exercises.firstIndex(where: { $0.id == exerciseID }),
+              let setIndex = session.exercises[exerciseIndex].workoutSessionSets.firstIndex(where: { $0.id == set.id }),
+              session.exercises[exerciseIndex].workoutSessionSets[setIndex] == set,
+              set.completionState != .notPerformed else {
+            errorMessage = "This set changed. Reopen it to continue."
+            return false
+        }
+        guard set.id != syncingSetID else {
+            errorMessage = "This set is syncing. Try again in a moment."
+            return false
+        }
+        guard actualReps > 0, actualReps <= Int32.max else {
             errorMessage = "Enter reps before saving."
             return false
         }
-
-        errorMessage = nil
-
-        var updatedSession = session
-        let completedAt = now()
-        var updatedSet = updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex]
-        let actualLoad: Double?
-
-        do {
-            actualLoad = try actualLoadValue(plannedLoad: updatedSet.plannedLoadValue)
-        } catch {
+        if let actualLoad, !actualLoad.isFinite || !(0...99_999_999.99).contains(actualLoad) {
             errorMessage = "Enter a valid load."
             return false
         }
-        let completedAtTimestamp = completedAt.apiTimestamp
+        errorMessage = nil
+        var updatedSession = session
+        let completedAt = now()
+        var updatedSet = set
+        let completedAtTimestamp = set.completedAt ?? completedAt.apiTimestamp
         let completionState = completionState(actualReps: actualReps, targetRepMin: updatedSet.targetRepMin)
         let pendingUpdate = PendingWorkoutSessionSetUpdate(
             setID: updatedSet.id,
@@ -262,11 +219,11 @@ final class ActiveWorkoutViewModel: ObservableObject {
         session = updatedSession
         pendingSetUpdates = updatedPendingSetUpdates
         syncIssues = updatedSyncIssues
-        restEndsAt = completedAt.addingTimeInterval(TimeInterval(updatedSession.exercises[exerciseIndex].restSeconds))
-        prepareDraftForCurrentSet()
-        onSaved()
-        await retryPendingSync()
-
+        selectedExerciseID = exerciseID
+        if set.completionState == .pending {
+            let rest = updatedSession.exercises[exerciseIndex].restSeconds
+            restEndsAt = rest > 0 ? completedAt.addingTimeInterval(TimeInterval(rest)) : nil
+        }
         return true
     }
 
@@ -305,7 +262,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
         session = updatedSession
         pendingSessionUpdate = pendingUpdate
-        prepareDraftForCurrentSet()
         await retryPendingSync()
         return true
     }
@@ -373,7 +329,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         pendingSetUpdates = updatedPendingSetUpdates
         syncIssues = updatedSyncIssues
         restEndsAt = nil
-        prepareDraftForCurrentSet()
         await retryPendingSync()
         return true
     }
@@ -415,7 +370,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         session = updatedSession
         pendingSessionUpdate = pendingUpdate
         restEndsAt = nil
-        prepareDraftForCurrentSet()
         await retryPendingSync()
         return true
     }
@@ -449,7 +403,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 )
             )
             session = updatedSession
-            prepareDraftForCurrentSet()
             return true
         } catch {
             errorMessage = "Could not swap exercise."
@@ -560,7 +513,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 markSessionSyncIssue()
                 errorMessage = "Workout start sync needs attention."
             } else {
-                errorMessage = "Workout saved locally. Start sync pending."
+                errorMessage = connectionFailed ? nil : "Workout saved locally. Start sync pending."
             }
         }
     }
@@ -576,6 +529,8 @@ final class ActiveWorkoutViewModel: ObservableObject {
         // A set or a finish can be saved while an earlier request is in flight.
         while let pendingUpdate = pendingSetUpdates.first(where: { !attempted.contains($0.setID) }) {
             attempted.insert(pendingUpdate.setID)
+            syncingSetID = pendingUpdate.setID
+            defer { syncingSetID = nil }
             do {
                 let syncedSet = try await syncPendingSetUpdate(pendingUpdate)
                 guard try store.loadByID(session.id)?.session == session else { return }
@@ -640,7 +595,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         if !syncIssues.isEmpty {
             errorMessage = "Some set syncs need attention."
         } else if hadTransientFailure {
-            errorMessage = "Set saved locally. Sync pending."
+            errorMessage = connectionFailed ? nil : "Set saved locally. Sync pending."
         } else {
             errorMessage = nil
         }
@@ -657,10 +612,12 @@ final class ActiveWorkoutViewModel: ObservableObject {
             guard syncedSession.id == session.id, syncedSession.matches(pendingSessionUpdate.payload) else {
                 throw ActiveWorkoutStatusSyncError.needsAttention
             }
+            if syncedSession.status == .completed {
+                try? store.rememberCompleted([syncedSession])
+            }
             try store.remove(session.id)
             session = syncedSession
             self.pendingSessionUpdate = nil
-            prepareDraftForCurrentSet()
             errorMessage = nil
         } catch ActiveWorkoutStatusSyncError.needsAttention {
             markSessionSyncIssue()
@@ -683,23 +640,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
 
         return session.exercises.firstIndex { $0.id == selectedExerciseID }
-    }
-
-    private var currentSetIndex: Int? {
-        guard let selectedExerciseIndex else {
-            return nil
-        }
-
-        let currentPendingSet = session.exercises[selectedExerciseIndex]
-            .workoutSessionSets
-            .sortedByPosition
-            .first { $0.completionState == .pending }
-
-        guard let currentPendingSet else {
-            return nil
-        }
-
-        return session.exercises[selectedExerciseIndex].workoutSessionSets.firstIndex { $0.id == currentPendingSet.id }
     }
 
     private func completionState(actualReps: Int, targetRepMin: Int) -> WorkoutSessionSetCompletionState {
@@ -762,50 +702,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
     }
 
-    private func pendingPrescription(in exercises: [WorkoutSessionExercise]) -> UpcomingSetPrescription? {
-        for exercise in exercises {
-            guard let set = exercise.workoutSessionSets.sortedByPosition.first(where: { $0.completionState == .pending }) else {
-                continue
-            }
-            return UpcomingSetPrescription(
-                exerciseName: exercise.selectedExercise.name,
-                showsExerciseName: true,
-                setPosition: set.position,
-                setCount: exercise.workoutSessionSets.count,
-                plannedLoadValue: set.plannedLoadValue,
-                loadType: exercise.selectedExercise.loadType,
-                targetRepMin: set.targetRepMin,
-                targetRepMax: set.targetRepMax
-            )
-        }
-        return nil
-    }
-
-    private func prepareDraftForCurrentSet() {
-        guard let currentSet else {
-            repDraft = ""
-            loadDraft = ""
-            return
-        }
-
-        repDraft = String(currentSet.actualReps ?? currentSet.targetRepMax)
-        loadDraft = currentSet.actualLoadValue?.draftString ?? currentSet.plannedLoadValue?.draftString ?? ""
-    }
-
-    private func actualLoadValue(plannedLoad: Double?) throws -> Double? {
-        let trimmedLoad = loadDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmedLoad.isEmpty else {
-            return plannedLoad
-        }
-
-        guard let load = Double(trimmedLoad), load >= 0 else {
-            throw ActiveWorkoutValidationError.invalidLoad
-        }
-
-        return load
-    }
-
     private func upsertExerciseOption(_ option: WorkoutTemplateExerciseOption, slotID: UUID) {
         guard var template = workoutTemplate,
               let slotIndex = template.slots.firstIndex(where: { $0.id == slotID }) else {
@@ -820,21 +716,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
         workoutTemplate = template
     }
-}
-
-struct UpcomingSetPrescription: Equatable {
-    var exerciseName: String
-    var showsExerciseName: Bool
-    var setPosition: Int
-    var setCount: Int
-    var plannedLoadValue: Double?
-    var loadType: LoadType
-    var targetRepMin: Int
-    var targetRepMax: Int
-}
-
-private enum ActiveWorkoutValidationError: Error {
-    case invalidLoad
 }
 
 private enum ActiveWorkoutSyncError: Error {
@@ -1033,20 +914,5 @@ private extension Array where Element == WorkoutSessionSetSyncIssue {
 
     func removing(setID: UUID) -> [WorkoutSessionSetSyncIssue] {
         filter { $0.setID != setID }
-    }
-}
-
-private extension Double {
-    var draftString: String {
-        let rounded = (self * 100).rounded() / 100
-        if rounded.rounded() == rounded {
-            return String(Int(rounded))
-        }
-
-        var text = String(format: "%.2f", rounded)
-        while text.contains(".") && (text.hasSuffix("0") || text.hasSuffix(".")) {
-            text.removeLast()
-        }
-        return text
     }
 }

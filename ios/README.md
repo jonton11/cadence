@@ -39,16 +39,28 @@ Add more exercises in Exercises or in the web editor. Reopen the workout
 builder to load the latest list. Logging rest, sports and recovery is
 available under **Log rest or other movement** on Home.
 
+## Logging sets
+
+Tap the name of a saved workout to preview it or choose **Edit**.
+Start the workout to see all sets. **Last time** shows reps × load for the
+last completed session with that exercise. A dash means there is no matching
+result. W1, W2 and so on are warm-ups. Tap the date for recent sessions.
+
+Tap a reps cell and choose the number you did. Use **Other** for a different
+count. To change the weight, tap the load first. Recording reps saves on
+the phone and starts rest. Tap a logged set to correct it before finishing.
+
 ## Training while the server is unavailable
 
 Load your workouts once while connected. Start a saved workout on Home
 or choose one in Workouts. You can log sets, finish or cancel,
 and start the next workout without reconnecting. Only an active session
 needs to be finished or canceled first. Offline plans use the last targets
-fetched from Rails.
+fetched from Rails. The phone keeps results from up to 50 recent completed
+workouts for comparison, including workouts still waiting to sync.
 
-History shows locally completed workouts awaiting sync, including any
-conflicts. A separate notice flags pending or conflicting cancellations.
+Offline, History shows recent saved results and workouts awaiting sync,
+including any conflicts. A separate notice flags pending or conflicting cancellations.
 Canceled sessions stay out of completed history.
 Reconnect and open or refresh Home, Workouts or History to retry. Refresh
 Workouts after sync for the next targets and template edits. Full server

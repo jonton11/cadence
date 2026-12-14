@@ -19,6 +19,7 @@ final class WorkoutHistoryViewModel: ObservableObject {
     @Published private(set) var entries: [WorkoutHistoryEntry] = []
     @Published private(set) var cancellationSyncState: WorkoutHistoryEntry.SyncState?
     @Published private(set) var isLoading = false
+    @Published private(set) var isOffline = false
     @Published private(set) var isLoadingMore = false
     @Published private(set) var canLoadMore = false
     @Published var errorMessage: String?
@@ -63,10 +64,23 @@ final class WorkoutHistoryViewModel: ObservableObject {
 
         do {
             let page = try await listWorkoutSessions(0)
+            try? activeWorkoutStore.rememberCompleted(page.sessions)
             serverSessions = page.sessions
             applyPagination(page)
+            isOffline = false
             errorMessage = storeErrorMessage
+        } catch let error as URLError where error.code != .cancelled {
+            isOffline = true
+            canLoadMore = false
+            errorMessage = storeErrorMessage
+            do {
+                appendServerSessions(try activeWorkoutStore.cachedSessions())
+            } catch {
+                errorMessage = storeErrorMessage ?? "Could not read saved history."
+            }
         } catch {
+            guard !Task.isCancelled else { return }
+            isOffline = false
             errorMessage = storeErrorMessage ?? "Could not refresh workout history."
         }
         refreshEntries()

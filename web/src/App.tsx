@@ -91,6 +91,7 @@ function App() {
 
     try {
       await deleteSession()
+      setSection('workouts')
       setAuthentication({ status: 'signed-out' })
     } catch (error) {
       setSignOutError(

@@ -52,7 +52,8 @@ export async function deleteSession(): Promise<void> {
     headers: { Accept: 'application/json' },
   })
 
-  if (!response.ok) {
+  // A session already expired or ended in another tab is signed out.
+  if (!response.ok && response.status !== 401) {
     throw await sessionError(response)
   }
 }

@@ -277,6 +277,33 @@ describe('App', () => {
     )
   })
 
+  it('returns to sign in if the browser session already ended', async () => {
+    mockJsonResponse({ workout_templates: [], meta: {} })
+    mockJsonResponse({ exercises: [], meta: {} })
+    mockJsonResponse({ errors: [{ message: 'Authentication required' }] }, 401)
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in' }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps sign out available when the server cannot end a session', async () => {
+    mockJsonResponse({ workout_templates: [], meta: {} })
+    mockJsonResponse({ exercises: [], meta: {} })
+    mockJsonResponse({ errors: [{ message: 'Server unavailable' }] }, 503)
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Server unavailable',
+    )
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled()
+  })
+
   it('renders exercises from the API', async () => {
     mockJsonResponse({ workout_templates: [], meta: {} })
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })

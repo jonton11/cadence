@@ -98,6 +98,22 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(editor.record, second)
     }
 
+    func testExerciseRowsHideOnlyAUniformWeightUnit() {
+        func exercise(_ type: LoadType) -> Exercise {
+            Exercise(
+                id: UUID(), name: "Row", primaryMuscleGroup: "Back",
+                secondaryMuscleGroups: [], loadType: type, notes: nil, externalURL: nil,
+                archivedAt: nil, createdAt: "", updatedAt: "", lockVersion: 0
+            )
+        }
+
+        XCTAssertFalse([exercise(.lb), exercise(.lb)].showsLoadTypes)
+        XCTAssertFalse([exercise(.kg)].showsLoadTypes)
+        XCTAssertTrue([exercise(.lb), exercise(.kg)].showsLoadTypes)
+        XCTAssertTrue([exercise(.lb), exercise(.bodyweight)].showsLoadTypes)
+        XCTAssertTrue([exercise(.machineStack)].showsLoadTypes)
+    }
+
     func testNewWorkoutUsesExerciseNameAndCreatesTheChosenNumberOfSets() throws {
         var movement = ExerciseFormState()
         XCTAssertFalse(movement.canSave)

@@ -26,19 +26,13 @@ struct ExercisesView: View {
                 }
 
                 if !viewModel.exercises.isEmpty {
+                    let showLoadTypes = viewModel.exercises.showsLoadTypes
                     Section {
                         ForEach(viewModel.exercises) { exercise in
                             Button {
                                 editor = .edit(exercise)
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(exercise.name)
-                                        .font(.headline)
-                                        .foregroundStyle(FitnessPalette.ink)
-                                    Text(exercise.loadType.detail(muscleGroup: exercise.primaryMuscleGroup))
-                                        .font(.subheadline)
-                                        .foregroundStyle(FitnessPalette.muted)
-                                }
+                                ExerciseRowLabel(exercise: exercise, showLoadTypes: showLoadTypes)
                             }
                         }
                     }
@@ -74,5 +68,33 @@ struct ExercisesView: View {
 
     private func addExercise() {
         editor = .create
+    }
+}
+
+extension Collection where Element == Exercise {
+    var showsLoadTypes: Bool {
+        guard let unit = first?.loadType, unit == .lb || unit == .kg else { return true }
+        return contains { $0.loadType != unit }
+    }
+}
+
+struct ExerciseRowLabel: View {
+    let exercise: Exercise
+    let showLoadTypes: Bool
+
+    var body: some View {
+        let detail = showLoadTypes
+            ? exercise.loadType.detail(muscleGroup: exercise.primaryMuscleGroup)
+            : exercise.primaryMuscleGroup
+        VStack(alignment: .leading, spacing: 4) {
+            Text(exercise.name)
+                .font(.headline)
+                .foregroundStyle(FitnessPalette.ink)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
+        }
     }
 }

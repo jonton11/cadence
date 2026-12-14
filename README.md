@@ -76,12 +76,16 @@ Use that email address and password on both clients. Start with an empty
 journal. On iPhone, enter the server's HTTPS address on the first sign-in.
 The web navigation and iPhone Settings each have a **Sign out** action.
 
-The browser receives an encrypted HTTP-only cookie. iOS uses the same password
-check at `POST /api/v1/device_session` with `session.email_address` and
-`session.password`. The response contains `user` and a new `token` for Keychain.
-Rails keeps the digest. `GET /api/v1/session` identifies the current account.
-`DELETE /api/v1/device_session` revokes only the supplied bearer credential.
-A browser cookie cannot revoke a phone. Existing iPhone credentials keep working.
+Both clients sign in at `POST /api/v1/session` with `session.email_address`
+and `session.password`. Each login creates its own Rails session. Rails returns
+the owner in JSON and an encrypted HTTP-only `fitness_session` cookie. The
+browser manages its own cookie. The iPhone keeps its cookie and original server
+together in Keychain. Neither client needs a second credential from the owner.
+
+`GET /api/v1/session` identifies the owner. `DELETE /api/v1/session` signs out
+only that client. Use JSON for writes and serve the browser and API from one
+origin. See [upgrading existing phones](docs/DEPLOYMENT.md#upgrading-existing-phones)
+before changing the server or signing out of an older build.
 
 With Docker:
 

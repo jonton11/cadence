@@ -9,8 +9,14 @@ history, and exercise management.
 
 Enter the server's HTTPS address and the same email address and password as
 the web app. For a local simulator, HTTP is allowed on localhost. The app
-saves the session in Keychain. Existing installations open with their saved
-session, including offline. Update Rails before signing out on an older server.
+uses the same Rails session endpoint as the browser and saves its own
+session cookie with the original server in Keychain. It can reopen offline.
+
+Upgrade Rails first. A signed-in phone with an older credential can keep
+training offline. When it next reaches Rails during account refresh, the
+phone exchanges that credential for its own session automatically. If the
+exchange was interrupted and Rails asks you to sign in again, use the same
+account on the original server. Keep the app installed to retain local data.
 
 Use **Settings → Account → Sign out** to remove access on this iPhone. Other
 devices stay signed in. If the server cannot confirm revocation, the local

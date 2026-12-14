@@ -91,7 +91,7 @@ Do not independently reimplement progression rules in React and Swift.
 - local SQLite-backed persistence
 - prefer Apple-native persistence first; introduce a third-party SQLite library only if a concrete sync requirement justifies it
 - HealthKit
-- Keychain for the device session obtained at sign-in
+- Keychain for the Rails session cookie and its server address
 - TestFlight distribution
 
 ### Web
@@ -1157,9 +1157,13 @@ public sign-up or separate administrator role.
 - Use the same email address and password on web and iPhone. The phone needs
   the server address on first use. Remember the address for the next sign-in.
   Never ask the owner to generate, paste or rotate a device token.
-- The web app uses an encrypted HTTP-only session cookie. The native app
-  saves only its server-issued session secret in Keychain and discards the
-  password. Both identify the same Rails user. Authenticate on private networks too.
+- Web and iPhone use the same Rails session endpoint. Each login gets its
+  own revocable session and encrypted HTTP-only cookie. The phone saves its
+  cookie with the original server address in Keychain and discards the
+  password. Authenticate on private networks too.
+- Existing signed-in phones exchange the old credential for a Rails session
+  on reconnect. Issue no new bearer tokens. Preserve Health Sync consent
+  when the same owner upgrades successfully.
 - Provide a visible Sign out action on each client. End only that session.
   On iPhone, remove local access even offline and report when the server
   could not confirm revocation. Turn off Health Sync on sign-out.
@@ -1168,7 +1172,7 @@ public sign-up or separate administrator role.
   A rejected session requires sign-in again.
 - Keep active sessions, pending changes and cached templates on the phone
   through sign-out. Restore access only to the same journal. Never send a
-  saved bearer credential to a newly entered server.
+  saved cookie or legacy credential to a newly entered server.
 
 ---
 

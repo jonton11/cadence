@@ -2,8 +2,9 @@
 
 Keep SwiftUI and HealthKit on the iPhone, the editable React web app, and
 Rails with PostgreSQL. The [hosting requirements](../DEPLOYMENT.md) apply
-to any host. Our next trial uses the existing Mac when awake. No production
-cutover has been made as part of this decision.
+to any host. We deploy Fitness on the existing Mac and use Tailscale
+for private access. This keeps hosting costs down while preserving the
+full web editor. The server is available when the Mac is awake.
 
 ## What matters for this installation
 
@@ -41,19 +42,25 @@ and a fourth active workout survived a full app restart. After reconnection
 and repeated refreshes, the database contained each session once. The active
 bench press plan stayed at 65 lb. A new session used the updated 70 lb target.
 
-## Remaining private Mac trial
+## Operating the Mac deployment
 
-The simulator run leaves physical iPhone access, Mac sleep and wake, private
-networking, iPad editing and recovery from an independent backup to verify.
+Use the [production Compose configuration](../../compose.production.yml)
+with the web proxy bound to loopback. Tailscale Serve provides private HTTPS
+to the browser and iPhone. Keep the app, API and database off the public
+internet. The [VM runbook](../../deployment/README.md) includes Linux and
+Oracle steps that do not apply to macOS.
 
-Start the owner’s journal empty. Keep all fixtures on a separate test database
-with its own credentials and a disposable client.
-Leave Health sync off and use fictional records. Keep the production
-[Compose example](../../compose.production.yml) bound to loopback. Test
-private HTTPS to the web proxy through Tailscale Serve or an equivalent
-private network. Check that the web app, API and database have no public
-route. The [VM runbook](../../deployment/README.md) has Linux and Oracle
-steps that do not apply to macOS.
+For an existing installation, preserve its HTTPS origin, Compose project,
+PostgreSQL volume and backup location across releases. A new Compose project
+can create an empty volume. The iPhone associates its session and pending
+uploads with the original server. Follow the [release and recovery
+steps](../DEPLOYMENT.md#release-safely) before changing either one.
+
+## Deployment checks
+
+Use a separate database, separate credentials and a disposable client for
+these checks. Leave Health sync off on the test client. Keep sample data
+out of the personal journal.
 
 1. Edit a template in the Mac browser and load it on the test iPhone.
 2. Make the server unreachable. Finish two workouts, restart the app,
@@ -69,9 +76,10 @@ steps that do not apply to macOS.
 
 If fresh targets or a second copy of every workout are needed between
 sessions while the Mac is closed, evaluate an always-available private host
-for the same application. A [Northflank trial](https://northflank.com/pricing)
-is deferred. First verify private device access, free-tier limits and backup
-recovery with fictional data. Oracle VM capacity has been unreliable.
+for the same application. Before moving to a provider such as
+[Northflank](https://northflank.com/pricing), verify private device access,
+current limits and backup recovery with fictional data. Oracle VM capacity
+has been unreliable.
 
 If new targets must work without any network, the next change is local
 progression validated against Rails. A browser-only client would lose the

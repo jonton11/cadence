@@ -1,9 +1,16 @@
 import { useEffect, useState } from 'react'
 
-import { healthMetricKinds, listHealthMetrics } from '../../api/healthMetrics'
+import {
+  healthMetricKinds,
+  listHealthMetrics,
+  isDailyMetric,
+  listDailyMetrics,
+  type DailyReading,
+} from '../../api/healthMetrics'
 import type { HealthMetric, HealthMetricKind } from '../../api/healthMetrics'
 
-type HealthMetricsByKind = Record<HealthMetricKind, HealthMetric[]>
+type Reading = HealthMetric | DailyReading
+type HealthMetricsByKind = Record<HealthMetricKind, Reading[]>
 
 type HealthOverviewState =
   | { status: 'loading' }
@@ -23,14 +30,14 @@ const metricDetails: Record<
     label: 'Body Fat',
     description: 'Latest measurement',
   },
-  steps: { label: 'Steps', description: 'Latest synced sample' },
+  steps: { label: 'Steps', description: 'Daily totals from synced samples' },
   active_energy: {
     label: 'Active Energy',
-    description: 'Latest synced sample',
+    description: 'Daily totals from synced samples',
   },
   sleep_duration: {
     label: 'Sleep',
-    description: 'Latest sleep segment',
+    description: 'Asleep between 6 pm and noon, by wake date',
   },
   resting_heart_rate: {
     label: 'Resting Heart Rate',
@@ -136,6 +143,8 @@ export function HealthOverview() {
   }
 
   const selectedMetrics = state.metricsByKind[selectedKind]
+  const daily = isDailyMetric(selectedKind)
+  const peak = Math.max(1, ...selectedMetrics.map((row) => row.value ?? 0))
 
   return (
     <main className="app-shell">
@@ -164,14 +173,16 @@ export function HealthOverview() {
               >
                 <span>{details.label}</span>
                 <strong>
-                  {latestMetric ? formatMetricValue(latestMetric) : 'No data'}
+                  {formatMetricValue(kind, latestMetric?.value ?? null)}
                 </strong>
                 <small>
-                  {latestMetric
-                    ? readingDateFormatter.format(
-                        new Date(latestMetric.ended_at),
-                      )
-                    : 'Waiting for Apple Health sync'}
+                  {isDailyMetric(kind)
+                    ? kind === 'sleep_duration'
+                      ? 'Last night'
+                      : 'Today · Synced total'
+                    : latestMetric
+                      ? readingDate(latestMetric)
+                      : 'No synced readings'}
                 </small>
               </button>
             )
@@ -182,29 +193,54 @@ export function HealthOverview() {
           <div className="health-readings-heading">
             <div>
               <p className="eyebrow">{metricDetails[selectedKind].label}</p>
-              <h2 id="readings-title">Recent Readings</h2>
+              <h2 id="readings-title">
+                {daily
+                  ? selectedKind === 'sleep_duration'
+                    ? 'Last 7 nights'
+                    : 'Last 7 days'
+                  : 'Recent Readings'}
+              </h2>
             </div>
             <span>{metricDetails[selectedKind].description}</span>
           </div>
 
-          {selectedMetrics.length === 0 ? (
+          {!selectedMetrics.some((row) => row.value !== null) ? (
             <p className="empty-state health-empty-state">
               No {metricDetails[selectedKind].label.toLowerCase()} readings have
               synced yet.
             </p>
           ) : (
             <div className="health-reading-list">
-              {selectedMetrics.map((metric) => (
-                <article className="health-reading-row" key={metric.id}>
-                  <div>
-                    <strong>{formatMetricValue(metric)}</strong>
-                    <span>
-                      {readingDateFormatter.format(new Date(metric.ended_at))}
-                    </span>
-                  </div>
-                  <small>Apple Health</small>
-                </article>
-              ))}
+              {selectedMetrics.map((metric) =>
+                'date' in metric ? (
+                  <article
+                    className="health-reading-row daily-reading"
+                    key={metric.date}
+                  >
+                    <span>{readingDate(metric)}</span>
+                    <div aria-hidden="true" className="daily-track">
+                      <div
+                        style={{
+                          width: ((metric.value ?? 0) / peak) * 100 + '%',
+                        }}
+                      />
+                    </div>
+                    <strong>
+                      {formatMetricValue(selectedKind, metric.value)}
+                    </strong>
+                  </article>
+                ) : (
+                  <article className="health-reading-row" key={metric.id}>
+                    <div>
+                      <strong>
+                        {formatMetricValue(selectedKind, metric.value)}
+                      </strong>
+                      <span>{readingDate(metric)}</span>
+                    </div>
+                    <small>Apple Health</small>
+                  </article>
+                ),
+              )}
             </div>
           )}
         </section>
@@ -225,7 +261,9 @@ async function loadMetricsByKind(): Promise<HealthMetricsByKind> {
 
   await Promise.all(
     healthMetricKinds.map(async (kind) => {
-      metricsByKind[kind] = (await listHealthMetrics(kind)).healthMetrics
+      metricsByKind[kind] = isDailyMetric(kind)
+        ? await listDailyMetrics(kind)
+        : (await listHealthMetrics(kind)).healthMetrics
     }),
   )
 
@@ -247,12 +285,13 @@ function HealthHeader({
         <p className="eyebrow">Apple Health</p>
         <h1 id="health-title">Health</h1>
         <p className="health-intro">
-          Measurements synced securely from your iPhone.
+          Synced from your iPhone. Steps and energy may include overlapping
+          readings from multiple devices.
         </p>
       </div>
       {refreshedAt && onRefresh ? (
         <div className="health-refresh">
-          <span>Updated {refreshTimeFormatter.format(refreshedAt)}</span>
+          <span>Refreshed {refreshTimeFormatter.format(refreshedAt)}</span>
           <button
             className="secondary-button"
             type="button"
@@ -267,23 +306,35 @@ function HealthHeader({
   )
 }
 
-function formatMetricValue(metric: HealthMetric) {
-  switch (metric.kind) {
+function readingDate(row: Reading) {
+  if ('ended_at' in row)
+    return readingDateFormatter.format(new Date(row.ended_at))
+  return new Date(row.date + 'T12:00:00').toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
+function formatMetricValue(kind: HealthMetricKind, value: number | null) {
+  if (value === null) return 'No data'
+  switch (kind) {
     case 'body_weight':
-      return `${metric.value.toFixed(1)} kg`
+      return `${value.toFixed(1)} kg`
     case 'body_fat_percentage':
-      return `${metric.value.toFixed(1)}%`
+      return `${value.toFixed(1)}%`
     case 'steps':
-      return `${numberFormatter.format(metric.value)} steps`
+      if (Math.round(value) === 1) return '1 step'
+      return `${numberFormatter.format(value)} steps`
     case 'active_energy':
-      return `${numberFormatter.format(metric.value)} kcal`
+      return `${numberFormatter.format(value)} kcal`
     case 'sleep_duration': {
-      const totalMinutes = Math.round(metric.value)
+      const totalMinutes = Math.round(value)
       const hours = Math.floor(totalMinutes / 60)
       const minutes = totalMinutes % 60
       return hours > 0 ? `${hours}h ${minutes}m` : `${minutes} min`
     }
     case 'resting_heart_rate':
-      return `${numberFormatter.format(metric.value)} bpm`
+      return `${numberFormatter.format(value)} bpm`
   }
 }

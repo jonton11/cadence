@@ -56,3 +56,31 @@ export async function listHealthMetrics(
     ...body.meta,
   }
 }
+
+type DailyKind = 'steps' | 'active_energy' | 'sleep_duration'
+
+export function isDailyMetric(kind: HealthMetricKind): kind is DailyKind {
+  return (
+    kind === 'steps' || kind === 'active_energy' || kind === 'sleep_duration'
+  )
+}
+
+export type DailyReading = { date: string; value: number | null }
+
+export async function listDailyMetrics(
+  kind: DailyKind,
+): Promise<DailyReading[]> {
+  const params = new URLSearchParams({
+    kind,
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  })
+  const response = await fetch(
+    '/api/v1/health_metrics/daily?' + params.toString(),
+    {
+      headers: { Accept: 'application/json' },
+    },
+  )
+  if (!response.ok) throw new Error('Daily health request failed')
+  const body: { days: DailyReading[] } = await response.json()
+  return body.days
+}

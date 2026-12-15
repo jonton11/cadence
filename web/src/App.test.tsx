@@ -330,6 +330,7 @@ describe('App', () => {
     for (let index = 0; index < 6; index += 1) {
       mockJsonResponse({
         health_metrics: [],
+        days: [],
         meta: { limit: 7, offset: 0, total: 0 },
       })
     }

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { healthMetricKinds } from '../../api/healthMetrics'
+import { healthMetricKinds, isDailyMetric } from '../../api/healthMetrics'
 import type { HealthMetric, HealthMetricKind } from '../../api/healthMetrics'
 import { HealthOverview } from './HealthOverview'
 
@@ -43,7 +43,9 @@ describe('HealthOverview', () => {
 
     expect(screen.getAllByText('8,245 steps')).toHaveLength(2)
     expect(fetch).toHaveBeenCalledWith(
-      '/api/v1/health_metrics?kind=steps&limit=7',
+      expect.stringContaining(
+        '/api/v1/health_metrics/daily?kind=steps&time_zone=',
+      ),
       expect.objectContaining({ headers: { Accept: 'application/json' } }),
     )
   })
@@ -73,6 +75,38 @@ describe('HealthOverview', () => {
     render(<HealthOverview />)
 
     expect(await screen.findByText('2h 0m')).toBeInTheDocument()
+  })
+
+  it('never substitutes yesterday for missing totals and distinguishes zero and one', async () => {
+    for (const kind of healthMetricKinds) {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        isDailyMetric(kind)
+          ? new Response(
+              JSON.stringify({
+                days: [
+                  { date: '2026-12-15', value: null },
+                  { date: '2026-12-14', value: 1 },
+                  { date: '2026-12-13', value: 0 },
+                ],
+              }),
+            )
+          : healthMetricResponse([]),
+      )
+    }
+    render(<HealthOverview />)
+    fireEvent.click(await screen.findByRole('button', { name: /Steps/ }))
+    expect(screen.getByRole('button', { name: /Steps/ })).toHaveTextContent(
+      'No data',
+    )
+    expect(screen.getByText('Last 7 days')).toBeInTheDocument()
+    expect(screen.getByText('1 step')).toBeInTheDocument()
+    expect(screen.getByText('0 steps')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Sleep/ }))
+    expect(screen.getByRole('button', { name: /Sleep/ })).toHaveTextContent(
+      'No data',
+    )
+    expect(screen.getByText('Last 7 nights')).toBeInTheDocument()
+    expect(screen.getByText('1 min')).toBeInTheDocument()
   })
 
   it('retries after the health metric request fails', async () => {
@@ -128,6 +162,10 @@ function mockHealthMetricPages(
 function healthMetricResponse(metrics: HealthMetric[]) {
   return new Response(
     JSON.stringify({
+      days: metrics.map((row) => ({
+        date: row.ended_at.slice(0, 10),
+        value: row.value,
+      })),
       health_metrics: metrics,
       meta: { limit: 7, offset: 0, total: metrics.length },
     }),

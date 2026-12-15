@@ -144,6 +144,24 @@ export async function listWorkoutTemplates(
   return response.workout_templates
 }
 
+export async function reorderWorkoutTemplates(
+  templates: WorkoutTemplate[],
+): Promise<WorkoutTemplate[]> {
+  const response = await fetchJson<WorkoutTemplateListResponse>(
+    '/api/v1/workout_templates/reorder',
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        workout_templates: templates.map(({ id, lock_version }) => ({
+          id,
+          lock_version,
+        })),
+      }),
+    },
+  )
+  return response.workout_templates
+}
+
 export async function createWorkoutTemplate(
   payload: WorkoutTemplatePayload,
 ): Promise<WorkoutTemplate> {

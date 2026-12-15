@@ -919,6 +919,48 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(try configurationStore.load()?.templates.map(\.name), ["Updated Lower"])
     }
 
+    @MainActor
+    func testWorkoutOrderPersistsOfflineAndFailedReorderPreservesSnapshot() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = WorkoutConfigurationStore(database: database)
+        let upper = offlineWorkoutTemplateFixture()
+        let core = WorkoutTemplate(id: UUID(), name: "Core", createdAt: upper.createdAt,
+                                   updatedAt: upper.updatedAt, lockVersion: 3, slots: [])
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [URLProtocolStub.self]
+        let session = URLSession(configuration: config)
+        let url = URL(string: "https://fitness.example")!
+        let model = WorkoutTemplatesViewModel(
+            templateAPIClient: WorkoutTemplateAPIClient(baseURL: url, session: session),
+            exerciseAPIClient: ExerciseAPIClient(baseURL: url, session: session),
+            activeWorkoutStore: activeWorkoutStore(box: ActiveWorkoutStoreBox(state: nil)),
+            configurationStore: store
+        )
+        defer { URLProtocolStub.requestHandler = nil }
+        URLProtocolStub.requestHandler = { @Sendable request in
+            XCTAssertEqual(request.httpMethod, "PATCH")
+            XCTAssertEqual(request.url?.path, "/api/v1/workout_templates/reorder")
+            let data = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.readData())
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: [[String: Any]]])
+            let entries = try XCTUnwrap(json["workout_templates"])
+            XCTAssertEqual(entries.compactMap { $0["id"] as? String }, [upper, core].map { $0.id.uuidString.lowercased() })
+            XCTAssertEqual(entries.last?["lock_version"] as? Int, 3)
+            XCTAssertNil(entries.first?["slots"])
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, try JSONEncoder().encode(["workout_templates": [upper, core]]))
+        }
+        try await model.saveOrder([upper, core])
+        XCTAssertEqual(try store.load()?.templates, [upper, core])
+        URLProtocolStub.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        do {
+            try await model.saveOrder([core, upper])
+            XCTFail("Expected an offline error")
+        } catch {}
+        await model.load()
+        XCTAssertEqual(model.templates, [upper, core])
+        XCTAssertEqual(model.libraryStatus, .offline)
+    }
+
     func testWorkoutSessionAPIClientUpdatesSessionSetWithRailsEnvelope() async throws {
         let setID = UUID()
         let requestBox = URLRequestBox()

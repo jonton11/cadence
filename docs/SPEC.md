@@ -388,6 +388,18 @@ updated_at
 lock_version
 ```
 
+The active workout list shares one display order across web and iPhone.
+Until the first reorder, the server lists workouts alphabetically. New
+and restored workouts follow the manually ordered workouts. Archiving a
+workout releases its position. Changing this order leaves the workout
+suggestion, exercise sequence, progression and history unchanged.
+
+On the web, use **Reorder workouts** on the unfiltered Active list and
+move rows up or down. On iPhone, tap **Reorder** and drag the handles.
+Cancel discards the draft. Saving requires a connection. The iPhone
+keeps the last confirmed list for offline training. Refresh to see an
+order saved on another device.
+
 A template has ordered slots.
 
 A slot includes at least:
@@ -1101,6 +1113,7 @@ PATCH  /api/v1/exercises/:id
 
 GET    /api/v1/workout_templates
 POST   /api/v1/workout_templates
+PATCH  /api/v1/workout_templates/reorder
 GET    /api/v1/workout_templates/:id
 PATCH  /api/v1/workout_templates/:id
 

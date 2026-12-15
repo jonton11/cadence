@@ -1,6 +1,45 @@
 require "test_helper"
 
 class WorkoutTemplatesApiTest < AuthenticatedApiTest
+  test "saves active workout order independently of slots and restores archived workouts at the end" do
+    core = create_template(name: "Core")
+    upper = create_template(name: "Upper")
+    archived = create_template(name: "Archived", archived_at: Time.current)
+    original_slots = upper.slots.pluck(:id, :position, :lock_version)
+    reorder(upper, core)
+    assert_response :success
+    assert_equal [ upper.id, core.id ], response.parsed_body["workout_templates"].pluck("id")
+    assert_equal original_slots, upper.slots.reload.pluck(:id, :position, :lock_version)
+    assert_nil archived.reload.display_position
+
+    reorder(core.reload, upper.reload)
+    assert_response :success
+    get "/api/v1/workout_templates", params: { limit: 1, offset: 1 }
+    assert_equal [ upper.id ], response.parsed_body["workout_templates"].pluck("id")
+    core.reload.update!(archived_at: Time.current)
+    core.update!(archived_at: nil)
+    get "/api/v1/workout_templates"
+    assert_equal [ upper.id, core.id ], response.parsed_body["workout_templates"].pluck("id")
+  end
+
+  test "rejects incomplete, duplicate or stale orders atomically" do
+    core = create_template(name: "Core")
+    upper = create_template(name: "Upper")
+    reorder(upper, upper)
+    assert_response :unprocessable_content
+    patch "/api/v1/workout_templates/reorder", params: { workout_templates: [ { id: core.id } ] }
+    assert_response :unprocessable_content
+    reorder(upper)
+    assert_response :conflict
+    WorkoutTemplate.find(core.id).update!(name: "New Core")
+    reorder(upper, core)
+    assert_response :conflict
+    assert_equal "stale", response.parsed_body["errors"].first["code"]
+    assert_nil upper.reload.display_position
+    assert_equal 0, upper.lock_version
+    assert_equal "New Core", core.reload.name
+  end
+
   test "lists active workout templates with pagination metadata" do
     create_template(name: "Upper Body")
     create_template(name: "Archived Legs", archived_at: Time.current)
@@ -285,6 +324,12 @@ class WorkoutTemplatesApiTest < AuthenticatedApiTest
   end
 
   private
+
+  def reorder(*templates)
+    patch "/api/v1/workout_templates/reorder", params: {
+      workout_templates: templates.map { |template| template.slice(:id, :lock_version) }
+    }
+  end
 
   def template_payload
     {

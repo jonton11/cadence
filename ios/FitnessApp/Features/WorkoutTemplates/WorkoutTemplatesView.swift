@@ -5,6 +5,7 @@ struct WorkoutTemplatesView: View {
     @StateObject private var viewModel = WorkoutTemplatesViewModel()
     @StateObject private var routines = RoutinesViewModel()
     @State private var editor: EditorDestination<WorkoutTemplate>?
+    @State private var reordering = false
     @State private var path: [UUID] = []
     @State private var activeWorkoutSession: WorkoutSession?
 
@@ -32,9 +33,18 @@ struct WorkoutTemplatesView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 } else {
-                    Section("Saved workouts") {
+                    Section {
                         ForEach(viewModel.templates) { template in
                             workoutRow(template)
+                        }
+                    } header: {
+                        HStack {
+                            Text("Saved workouts")
+                            Spacer()
+                            if viewModel.templates.count > 1 {
+                                Button("Reorder") { reordering = true }
+                                    .accessibilityLabel("Reorder workouts")
+                            }
                         }
                     }
                 }
@@ -84,6 +94,9 @@ struct WorkoutTemplatesView: View {
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 await viewModel.load()
+            }
+            .sheet(isPresented: $reordering) {
+                WorkoutOrderView(viewModel: viewModel, workouts: viewModel.templates)
             }
             .sheet(item: $editor) { destination in
                 WorkoutTemplateFormView(template: destination.record, viewModel: viewModel)
@@ -210,6 +223,59 @@ struct SetupCard: View {
         .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 20))
         .overlay {
             RoundedRectangle(cornerRadius: 20).stroke(FitnessPalette.line, lineWidth: 1)
+        }
+    }
+}
+
+private struct WorkoutOrderView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var viewModel: WorkoutTemplatesViewModel
+    @State var workouts: [WorkoutTemplate]
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error {
+                    Text(error).foregroundStyle(FitnessPalette.danger)
+                }
+                ForEach(workouts) { template in
+                    Text(template.name)
+                }
+                .onMove { source, destination in
+                    workouts.move(fromOffsets: source, toOffset: destination)
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .disabled(saving)
+            .navigationTitle("Reorder workouts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saving = true
+                        Task { await save() }
+                    }
+                    .disabled(saving || workouts.map(\.id) == viewModel.templates.map(\.id))
+                }
+            }
+            .interactiveDismissDisabled(saving)
+        }
+    }
+
+    private func save() async {
+        defer { saving = false }
+        do {
+            try await viewModel.saveOrder(workouts)
+            dismiss()
+        } catch WorkoutTemplateAPIError.rejected(statusCode: 409) {
+            error = "Workouts changed. Cancel and pull down to refresh before reordering."
+        } catch {
+            self.error = "Couldn’t confirm the order. Check your connection and try again."
         }
     }
 }

@@ -7,6 +7,7 @@ import {
   WorkoutTemplateApiError,
   createWorkoutTemplate,
   listWorkoutTemplates,
+  reorderWorkoutTemplates,
   updateWorkoutTemplate,
 } from '../../api/workoutTemplates'
 import type {
@@ -71,6 +72,9 @@ export function WorkoutTemplates() {
   const [errors, setErrors] = useState<string[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
+  const [order, setOrder] = useState<WorkoutTemplate[] | null>(null)
+  const [orderError, setOrderError] = useState('')
+  const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
     let isCurrent = true
@@ -95,7 +99,7 @@ export function WorkoutTemplates() {
     return () => {
       isCurrent = false
     }
-  }, [query, status])
+  }, [query, status, refresh])
 
   useEffect(() => {
     let isCurrent = true
@@ -123,6 +127,44 @@ export function WorkoutTemplates() {
     return selectedTemplate ? 'Edit Template' : 'New Template'
   }, [selectedTemplate])
 
+  function moveWorkout(index: number, direction: 1 | -1) {
+    if (!order) return
+    const next = [...order]
+    next.splice(index + direction, 0, ...next.splice(index, 1))
+    setOrder(next)
+  }
+
+  async function saveOrder() {
+    if (!order) return
+    setIsSaving(true)
+    setOrderError('')
+    try {
+      const saved = await reorderWorkoutTemplates(order)
+      setTemplates(saved)
+      // Preserve unsaved editor fields. Only advance the version we actually submitted.
+      if (
+        selectedTemplate &&
+        order.some(
+          (item) =>
+            item.id === selectedTemplate.id &&
+            item.lock_version === selectedTemplate.lock_version,
+        )
+      ) {
+        const updated = saved.find((item) => item.id === selectedTemplate.id)
+        if (updated) setSelectedTemplate(updated)
+      }
+      setOrder(null)
+    } catch (error) {
+      setOrderError(
+        error instanceof WorkoutTemplateApiError
+          ? error.message
+          : 'Could not confirm the order. Check your connection and try again.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   function startNewTemplate() {
     setSelectedTemplate(null)
     setDraft(emptyDraft)
@@ -131,11 +173,13 @@ export function WorkoutTemplates() {
   }
 
   function handleQueryChange(value: string) {
+    if (query === value) return
     setQuery(value)
     setIsLoading(true)
   }
 
   function handleStatusChange(nextStatus: WorkoutTemplateStatus) {
+    if (status === nextStatus) return
     setStatus(nextStatus)
     setSelectedTemplate(null)
     setDraft(emptyDraft)
@@ -418,6 +462,7 @@ export function WorkoutTemplates() {
             className="secondary-button"
             type="button"
             onClick={startNewTemplate}
+            disabled={order !== null}
           >
             New
           </button>
@@ -425,59 +470,144 @@ export function WorkoutTemplates() {
 
         <div className="library-grid">
           <section className="library-list" aria-label="Workout template list">
-            <label className="field-label" htmlFor="template-search">
-              Search
-            </label>
-            <input
-              id="template-search"
-              className="text-input"
-              type="search"
-              value={query}
-              onChange={(event) => handleQueryChange(event.target.value)}
-              placeholder="Search templates"
-            />
+            {order ? (
+              <section className="workout-order" aria-label="Reorder workouts">
+                <h2>Reorder workouts</h2>
+                <ol className="list-stack">
+                  {order.map((item, index) => (
+                    <li key={item.id}>
+                      <strong>{item.name}</strong>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        aria-label={`Move ${item.name} up`}
+                        disabled={isSaving || index === 0}
+                        onClick={() => moveWorkout(index, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        aria-label={`Move ${item.name} down`}
+                        disabled={isSaving || index === order.length - 1}
+                        onClick={() => moveWorkout(index, 1)}
+                      >
+                        ↓
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                {orderError && <p role="alert">{orderError}</p>}
+                <div className="inline-actions">
+                  <button
+                    className="primary-button"
+                    type="button"
+                    onClick={saveOrder}
+                    disabled={
+                      isSaving ||
+                      order.every((item, i) => item.id === templates[i]?.id)
+                    }
+                  >
+                    {isSaving ? 'Saving…' : 'Save order'}
+                  </button>
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => {
+                      setOrder(null)
+                      if (orderError) {
+                        setOrderError('')
+                        setIsLoading(true)
+                        setRefresh((value) => value + 1)
+                      }
+                    }}
+                  >
+                    {orderError ? 'Cancel and refresh' : 'Cancel'}
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <>
+                <label className="field-label" htmlFor="template-search">
+                  Search
+                </label>
+                <input
+                  id="template-search"
+                  className="text-input"
+                  type="search"
+                  value={query}
+                  onChange={(event) => handleQueryChange(event.target.value)}
+                  placeholder="Search templates"
+                />
 
-            <div className="filter-tabs" aria-label="Workout template status">
-              {(
-                ['active', 'archived', 'all'] satisfies WorkoutTemplateStatus[]
-              ).map((nextStatus) => (
-                <button
-                  className={status === nextStatus ? 'selected' : ''}
-                  key={nextStatus}
-                  type="button"
-                  onClick={() => handleStatusChange(nextStatus)}
+                <div
+                  className="filter-tabs"
+                  aria-label="Workout template status"
                 >
-                  {statusLabel(nextStatus)}
-                </button>
-              ))}
-            </div>
+                  {(
+                    [
+                      'active',
+                      'archived',
+                      'all',
+                    ] satisfies WorkoutTemplateStatus[]
+                  ).map((nextStatus) => (
+                    <button
+                      className={status === nextStatus ? 'selected' : ''}
+                      key={nextStatus}
+                      type="button"
+                      onClick={() => handleStatusChange(nextStatus)}
+                    >
+                      {statusLabel(nextStatus)}
+                    </button>
+                  ))}
+                </div>
 
-            <div className="list-stack" aria-busy={isLoading}>
-              {templates.map((template) => (
-                <button
-                  className={`exercise-row ${template.id === selectedId ? 'selected' : ''}`}
-                  key={template.id}
-                  type="button"
-                  onClick={() => startEditing(template)}
-                >
-                  <span>
-                    <strong>{template.name}</strong>
-                    <small>
-                      {template.slots.length}{' '}
-                      {template.slots.length === 1 ? 'exercise' : 'exercises'}
-                      {template.archived_at ? ' · Archived' : ''}
-                    </small>
-                  </span>
-                </button>
-              ))}
+                {status === 'active' &&
+                  !query.trim() &&
+                  !isLoading &&
+                  templates.length > 1 && (
+                    <button
+                      className="secondary-button order-action"
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => setOrder(templates)}
+                    >
+                      Reorder workouts
+                    </button>
+                  )}
+                <div className="list-stack" aria-busy={isLoading}>
+                  {templates.map((template) => (
+                    <button
+                      className={`exercise-row ${template.id === selectedId ? 'selected' : ''}`}
+                      key={template.id}
+                      type="button"
+                      onClick={() => startEditing(template)}
+                    >
+                      <span>
+                        <strong>{template.name}</strong>
+                        <small>
+                          {template.slots.length}{' '}
+                          {template.slots.length === 1
+                            ? 'exercise'
+                            : 'exercises'}
+                          {template.archived_at ? ' · Archived' : ''}
+                        </small>
+                      </span>
+                    </button>
+                  ))}
 
-              {!isLoading && templates.length === 0 ? (
-                <p className="empty-state">No workout templates found.</p>
-              ) : null}
-            </div>
+                  {!isLoading && templates.length === 0 ? (
+                    <p className="empty-state">No workout templates found.</p>
+                  ) : null}
+                </div>
+              </>
+            )}
           </section>
 
           <section
+            inert={order !== null}
             className="editor-panel"
             aria-labelledby="template-form-title"
           >
@@ -1092,9 +1222,7 @@ function upsertTemplate(
   )
 
   if (existingIndex === -1) {
-    return [...templates, template].sort((left, right) =>
-      left.name.localeCompare(right.name),
-    )
+    return [...templates, template]
   }
 
   return templates.map((current) =>

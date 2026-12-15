@@ -11,7 +11,9 @@ Rails.application.routes.draw do
       resources :routines, only: %i[index show create update]
       resources :routine_sessions, only: %i[index show create update]
       resources :routine_session_items, only: %i[update]
-      resources :workout_templates, only: %i[index show create update]
+      resources :workout_templates, only: %i[index show create update] do
+        patch :reorder, on: :collection
+      end
       resources :workout_template_exercise_options, only: %i[create]
       resource :workout_suggestion, only: :show
       resources :workout_sessions, only: %i[index create show update]

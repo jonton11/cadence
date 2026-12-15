@@ -1011,6 +1011,8 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   and links are optional. The API returns an empty string for an unset
   primary muscle group, including in workout and substitution responses.
   Partial edits keep an omitted group. A blank value clears it.
+- Filter the iPhone library by primary or secondary muscle group. Include
+  exercises without a group under **Unassigned** and reset with **All**.
 - Manage additional exercises in Exercises. Larger libraries support
   search by name in the workout editor.
 

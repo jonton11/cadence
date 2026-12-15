@@ -98,6 +98,31 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(editor.record, second)
     }
 
+    func testMuscleFilterIncludesSecondaryGroupsAndKeepsLibraryOrder() {
+        func exercise(_ primary: String, _ secondary: [String] = []) -> Exercise {
+            Exercise(
+                id: UUID(), name: "Exercise", primaryMuscleGroup: primary,
+                secondaryMuscleGroups: secondary, loadType: .lb, notes: nil, externalURL: nil,
+                archivedAt: nil, createdAt: "", updatedAt: "", lockVersion: 0
+            )
+        }
+        let first = exercise("Chest", [" Triceps ", "chest"])
+        let unassigned = exercise("  ", [""])
+        let second = exercise("", ["Back"])
+        let third = exercise("triceps")
+        let library = [first, unassigned, second, third]
+        XCTAssertEqual(library.muscleGroupFilters, [.all, .group("Back"), .group("Chest"), .group("Triceps"), .unassigned])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.group("Triceps").matches), [first, third])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.group("Back").matches), [second])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.unassigned.matches), [unassigned])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.all.matches), library)
+        XCTAssertEqual(MuscleGroupFilter.all.detail(for: first), "Chest")
+        XCTAssertEqual(MuscleGroupFilter.group("Chest").detail(for: first), "")
+        XCTAssertEqual(MuscleGroupFilter.group("Triceps").detail(for: first), "Triceps (secondary)")
+        XCTAssertEqual([unassigned].muscleGroupFilters, [.all])
+        XCTAssertEqual([first].muscleGroupFilters, [.all, .group("Chest"), .group("Triceps")])
+    }
+
     func testExerciseRowsHideOnlyAUniformWeightUnit() {
         func exercise(_ type: LoadType) -> Exercise {
             Exercise(

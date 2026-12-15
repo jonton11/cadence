@@ -35,9 +35,11 @@ optional. Set the reps and number of sets for each exercise. Use **Select
 another exercise** to include more movements. Save and tap **Start workout**
 on Home or **Start** in Workouts.
 
-Add more exercises in Exercises or in the web editor. Reopen the workout
-builder to load the latest list. Logging rest, sports and recovery is
-available under **Log rest or other movement** on Home.
+In Exercises, use **Muscle group** to filter by primary or secondary muscle.
+Choose **All** to clear the filter. You can also add exercises in the web
+editor. Reopen the workout builder to load the latest list. Logging rest,
+sports and recovery is available under **Log rest or other movement**
+on Home.
 
 ## Logging sets
 
@@ -54,9 +56,9 @@ even while it syncs. Corrections keep the original time and rest timer.
 Unfinished exercises stay at the top in workout order. Finish or skip the
 remaining sets to move an exercise below them. **Swap** is available until
 you log or skip the first set of that exercise, including a warm-up.
-Pick a saved alternative or search your library.
-The latter adds a saved alternative when synced. The usual default stays
-in place next time. Both lists work from the phone's cache while offline.
+Pick a saved alternative or search your library. A library choice becomes
+a saved alternative on sync. The usual default stays in place next time.
+Both lists work from the phone's cache while offline.
 
 ## Training while the server is unavailable
 

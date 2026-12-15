@@ -3,6 +3,7 @@ import SwiftUI
 struct WorkoutTemplatesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = WorkoutTemplatesViewModel()
+    @StateObject private var routines = RoutinesViewModel()
     @State private var editor: EditorDestination<WorkoutTemplate>?
     @State private var path: [UUID] = []
     @State private var activeWorkoutSession: WorkoutSession?
@@ -40,7 +41,7 @@ struct WorkoutTemplatesView: View {
 
                 Section {
                     NavigationLink {
-                        RoutinesView()
+                        RoutinesView(viewModel: routines)
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {

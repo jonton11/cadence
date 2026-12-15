@@ -1013,7 +1013,10 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 - Keep advanced settings optional. Explain missing fields before saving.
   Preserve existing per-set targets when editing other fields.
 - Start, resume or edit saved workouts. Keep routines available for
-  mobility and rehab checklists.
+  mobility and rehab checklists. Load available routines and in-progress
+  checklists independently. Keep the last results visible during refresh
+  and offer a retry if the server is unreachable. Tap anywhere on a
+  checklist row to mark it complete or incomplete.
 
 ### Exercises
 

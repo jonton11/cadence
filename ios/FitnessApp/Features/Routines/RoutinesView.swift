@@ -1,15 +1,23 @@
 import SwiftUI
 
 struct RoutinesView: View {
-    @StateObject private var viewModel: RoutinesViewModel
+    @ObservedObject var viewModel: RoutinesViewModel
     @State private var presentedSession: RoutineSession?
 
-    init(viewModel: RoutinesViewModel = RoutinesViewModel()) {
-        _viewModel = StateObject(wrappedValue: viewModel)
+    private var isEmpty: Bool {
+        viewModel.routines.isEmpty && viewModel.activeSessions.isEmpty
     }
 
     var body: some View {
         List {
+            if let error = viewModel.loadError {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                    Button("Try again") { Task { await viewModel.load() } }
+                } footer: {
+                    Text(isEmpty ? "Check that your server is online." : "Some routines may be out of date.")
+                }
+            }
             if let errorMessage = viewModel.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
@@ -28,7 +36,7 @@ struct RoutinesView: View {
                 }
             }
 
-            Section("Available") {
+            Section {
                 ForEach(viewModel.routines) { routine in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -65,20 +73,30 @@ struct RoutinesView: View {
                         .buttonStyle(.borderless)
                     }
                 }
+            } header: {
+                if !viewModel.routines.isEmpty { Text("Available") }
             }
         }
         .overlay {
-            if viewModel.isLoading && viewModel.routines.isEmpty {
-                ProgressView()
-            } else if !viewModel.isLoading &&
-                        viewModel.routines.isEmpty &&
-                        viewModel.activeSessions.isEmpty &&
-                        viewModel.errorMessage == nil {
-                ContentUnavailableView(
-                    "No Routines Yet",
-                    systemImage: "checklist",
-                    description: Text("Create a routine from the web app to get started.")
-                )
+            if isEmpty && viewModel.loadError == nil && viewModel.errorMessage == nil {
+                if viewModel.hasLoaded {
+                    ContentUnavailableView(
+                        "No Routines Yet",
+                        systemImage: "checklist",
+                        description: Text("Create a routine from the web app to get started.")
+                    )
+                    .allowsHitTesting(false)
+                } else {
+                    ProgressView("Loading routines…")
+                        .accessibilityLabel("Loading routines")
+                }
+            }
+        }
+        .toolbar {
+            if viewModel.isLoading && (!isEmpty || viewModel.hasLoaded) {
+                ToolbarItem(placement: .primaryAction) {
+                    ProgressView().accessibilityLabel("Updating routines")
+                }
             }
         }
         .navigationTitle("Routines")
@@ -252,6 +270,7 @@ private struct RoutineChecklistRow: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
         .contentShape(Rectangle())
     }

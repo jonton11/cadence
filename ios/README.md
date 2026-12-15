@@ -66,6 +66,14 @@ Pick a saved alternative or search your library. A library choice becomes
 a saved alternative on sync. The usual default stays in place next time.
 Both lists work from the phone's cache while offline.
 
+## Routines
+
+Open **Workouts → Routines** to start or resume a checklist. Tap a row
+to check or uncheck it. The last list stays visible while you revisit
+Routines in the same signed-in session. Starting, checking off items and
+finishing require a connection. If your server is on a sleeping Mac,
+wake it and tap **Try again**.
+
 ## Training while the server is unavailable
 
 Load your workouts once while connected. Start a saved workout on Home

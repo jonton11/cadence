@@ -973,6 +973,25 @@ Replaying recent samples uses their original HealthKit IDs.
 Settings shows the current metric, read or upload phase, confirmed changes
 and last full sync. Resume interrupted uploads from the last acknowledged
 page when Fitness returns to the foreground. The owner can pause and resume.
+Count new samples, existing samples, actual removals and skipped removal
+requests separately. A replay of a sample ID leaves its stored value alone.
+HealthKit can represent a correction as a removal and a new sample.
+
+The iPhone posts to `/api/v1/health_metrics/changes` with the metric kind
+and the same fixed import start used by the query. Body weight and body fat
+can omit the start. Apply deletion IDs only to the signed-in owner's matching
+kind and time window. Unmatched requests are harmless on retry. Redact
+sample arrays and deletion IDs from Rails request logs. Deploy Rails before
+updating iOS. A missing endpoint leaves the current page pending.
+The older POST route remains available for older clients that lack a window.
+
+On web, show today's steps and active energy plus last night's sleep.
+Selecting one of these cards shows seven local calendar days or nights.
+Use the browser time zone. Sum activity by sample start and combine
+overlapping sleep intervals using the same window as Today. The web
+totals can include multiple devices because uploaded samples lack Apple
+Health source priorities. A missing day is different from a recorded zero.
+Weight, body fat and resting heart rate continue to show individual readings.
 
 Architecture:
 
@@ -1164,6 +1183,8 @@ POST   /api/v1/activities
 
 GET    /api/v1/health_metrics
 POST   /api/v1/health_metrics
+POST   /api/v1/health_metrics/changes
+GET    /api/v1/health_metrics/daily?kind=steps&time_zone=America%2FVancouver
 ```
 
 Archive/restore should preferably be represented as ordinary state changes (e.g. `archived_at`) through PATCH rather than unnecessary RPC-style endpoints.

@@ -3572,6 +3572,7 @@ final class FitnessAppTests: XCTestCase {
 
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.url?.path, "/api/v1/routines")
+        XCTAssertEqual(request.timeoutInterval, 8)
         XCTAssertEqual(
             queryItems,
             [
@@ -3902,6 +3903,97 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(activityPayload["notes"] as? String, "Pickup game")
         XCTAssertEqual(activityPayload["focus_tags"] as? [String], ["Lower Body", "Cardio"])
         XCTAssertEqual(createdActivity, activity)
+    }
+
+    @MainActor
+    func testRoutinesShowActiveSessionWhileAvailableListIsStillLoading() async throws {
+        let routine = routineFixture()
+        let active = routineSessionFixture(routineID: routine.id)
+        let gate = AsyncStream<Void>.makeStream()
+        let model = RoutinesViewModel(
+            listRoutines: {
+                for await _ in gate.stream { break }
+                return [routine]
+            },
+            listActiveSessions: { RoutineSessionPage(sessions: [active], limit: 50, offset: 0, total: 1) },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: routineSessionStartStore()
+        )
+        let refresh = Task { await model.load() }
+        defer { gate.continuation.finish() }
+        for _ in 0..<100 where model.activeSessions.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.activeSessions, [active])
+        XCTAssertTrue(model.routines.isEmpty)
+        XCTAssertTrue(model.isLoading)
+        gate.continuation.finish()
+        await refresh.value
+        XCTAssertTrue(model.hasLoaded)
+        XCTAssertEqual(model.routines, [routine])
+    }
+
+    @MainActor
+    func testRoutineRefreshKeepsPreviousResultsOnFailureAndRecoversOnRetry() async {
+        let routine = routineFixture()
+        let session = routineSessionFixture(routineID: routine.id)
+        var fail = false
+        let model = RoutinesViewModel(
+            listRoutines: {
+                if fail { throw URLError(.timedOut) }
+                return [routine]
+            },
+            listActiveSessions: {
+                RoutineSessionPage(sessions: fail ? [session] : [], limit: 50, offset: 0, total: 1)
+            },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: routineSessionStartStore()
+        )
+        await model.load()
+        fail = true
+        await model.load()
+        XCTAssertNotNil(model.loadError)
+        XCTAssertEqual(model.routines, [routine])
+        XCTAssertEqual(model.activeSessions, [session])
+        fail = false
+        await model.load()
+        XCTAssertNil(model.loadError)
+        XCTAssertTrue(model.activeSessions.isEmpty)
+    }
+
+    @MainActor
+    func testLateRoutineResponseCannotRemoveNewlyStartedSession() async throws {
+        let routine = routineFixture()
+        let session = routineSessionFixture(routineID: routine.id)
+        let gate = AsyncStream<Void>.makeStream()
+        var readingSessions = false
+        let model = RoutinesViewModel(
+            listRoutines: { [routine] },
+            listActiveSessions: {
+                readingSessions = true
+                for await _ in gate.stream { break }
+                return RoutineSessionPage(sessions: [], limit: 50, offset: 0, total: 0)
+            },
+            startRoutineSession: { _ in session },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: routineSessionStartStore()
+        )
+        let refresh = Task { await model.load() }
+        defer { gate.continuation.finish() }
+        for _ in 0..<100 where !readingSessions || model.routines.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(readingSessions)
+        XCTAssertEqual(model.routines, [routine])
+        _ = await model.start(routine: routine)
+        gate.continuation.finish()
+        await refresh.value
+        XCTAssertEqual(model.activeSessions, [session])
     }
 
     @MainActor

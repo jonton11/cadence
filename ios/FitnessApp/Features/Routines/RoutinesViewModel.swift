@@ -5,11 +5,14 @@ final class RoutinesViewModel: ObservableObject {
     @Published private(set) var routines: [Routine] = []
     @Published private(set) var activeSessions: [RoutineSession] = []
     @Published private(set) var isLoading = false
+    @Published private(set) var loadError: String?
+    @Published private(set) var hasLoaded = false
     @Published private(set) var startingRoutineID: UUID?
     @Published private(set) var updatingItemIDs: Set<UUID> = []
     @Published private(set) var completingSessionID: UUID?
     @Published var errorMessage: String?
 
+    private var refreshID: UUID?
     private let listRoutines: () async throws -> [Routine]
     private let listActiveSessions: () async throws -> RoutineSessionPage
     private let startRoutineSession: (RoutineSessionStartPayload) async throws -> RoutineSession
@@ -66,23 +69,50 @@ final class RoutinesViewModel: ObservableObject {
     }
 
     func load() async {
-        guard !isLoading else {
-            return
-        }
-
+        // A quick back and re-entry can start a new refresh before the old one exits.
+        let id = UUID()
+        refreshID = id
         isLoading = true
+        loadError = nil
         errorMessage = nil
-        defer {
-            isLoading = false
-        }
 
+        async let available = refreshRoutines(id)
+        async let active = refreshSessions(id)
+        let results = await (available, active)
+        guard id == refreshID else { return }
+        defer { isLoading = false }
+        guard !Task.isCancelled else { return }
+
+        switch results {
+        case (true, true): hasLoaded = true
+        case (false, true): loadError = "Couldn’t refresh available routines."
+        case (true, false): loadError = "Couldn’t refresh routines in progress."
+        case (false, false): loadError = "Couldn’t refresh routines."
+        }
+    }
+
+    private func refreshRoutines(_ id: UUID) async -> Bool {
         do {
-            routines = try await listRoutines()
-            let activePage = try await listActiveSessions()
-            self.activeSessions = activePage.sessions
-            try clearReconciledPendingStart()
+            let available = try await listRoutines()
+            guard id == refreshID, !Task.isCancelled else { return false }
+            routines = available
+            return true
         } catch {
-            errorMessage = "Could not load routines."
+            return false
+        }
+    }
+
+    private func refreshSessions(_ id: UUID) async -> Bool {
+        let previous = activeSessions
+        do {
+            let page = try await listActiveSessions()
+            guard id == refreshID, !Task.isCancelled else { return false }
+            // A start, check or finish can succeed while this response is in flight.
+            if activeSessions == previous { activeSessions = page.sessions }
+            try clearReconciledPendingStart()
+            return true
+        } catch {
+            return false
         }
     }
 

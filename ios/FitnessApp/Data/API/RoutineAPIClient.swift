@@ -1,6 +1,7 @@
 import Foundation
 
 struct RoutineAPIClient {
+    private static let listTimeout: TimeInterval = 8
     private var configuration: APIConfiguration
     var session: URLSession
 
@@ -23,6 +24,7 @@ struct RoutineAPIClient {
         let envelope: RoutineListEnvelope = try await request(
             path: "/api/v1/routines",
             method: "GET",
+            timeout: Self.listTimeout,
             queryItems: [
                 URLQueryItem(name: "status", value: "active"),
                 URLQueryItem(name: "limit", value: "100")
@@ -40,6 +42,7 @@ struct RoutineAPIClient {
         let envelope: RoutineSessionListEnvelope = try await request(
             path: "/api/v1/routine_sessions",
             method: "GET",
+            timeout: status == .active ? Self.listTimeout : nil,
             queryItems: [
                 URLQueryItem(name: "status", value: status.rawValue),
                 URLQueryItem(name: "limit", value: String(limit)),
@@ -94,11 +97,13 @@ struct RoutineAPIClient {
     private func request<Response: Decodable, Body: Encodable>(
         path: String,
         method: String,
+        timeout: TimeInterval? = nil,
         queryItems: [URLQueryItem] = [],
         body: Body? = Optional<String>.none
     ) async throws -> Response {
         var request = try configuration.makeRequest(path: path, queryItems: queryItems)
         request.httpMethod = method
+        if let timeout { request.timeoutInterval = timeout }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         if let body {

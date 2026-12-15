@@ -8,6 +8,17 @@ enum HealthMetricKind: String, Codable, CaseIterable, Sendable {
     case sleepDuration = "sleep_duration"
     case restingHeartRate = "resting_heart_rate"
 
+    var title: String {
+        switch self {
+        case .bodyWeight: "Body weight"
+        case .bodyFatPercentage: "Body fat"
+        case .steps: "Steps"
+        case .activeEnergy: "Active energy"
+        case .sleepDuration: "Sleep"
+        case .restingHeartRate: "Resting heart rate"
+        }
+    }
+
     var unit: String {
         switch self {
         case .bodyWeight:

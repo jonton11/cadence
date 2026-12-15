@@ -155,22 +155,58 @@ struct ConnectionSettingsView: View {
             Toggle("Health Sync", isOn: healthSyncEnabled)
                 .disabled(!healthSyncViewModel.isAvailable || healthSyncViewModel.isSyncing)
 
-            LabeledContent("Status", value: healthSyncViewModel.statusText)
+            Text("Imports all weight and body fat measurements, plus the last 30 days of other data. Sync continues from there.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            if let progress = healthSyncViewModel.progress {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(progress.kind.title).font(.headline)
+                        Spacer()
+                        Text("\(progress.step) of \(HealthMetricKind.allCases.count)")
+                            .foregroundStyle(.secondary)
+                    }
+                    if healthSyncViewModel.isSyncing {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text(progress.uploading ? "Uploading to Fitness" : "Reading Apple Health")
+                        }
+                    } else {
+                        Text("Paused")
+                    }
+                    Text("\(progress.confirmed.formatted()) changes confirmed this sync")
+                    if let date = progress.latestSample {
+                        Text("Latest sample sent · \(date.formatted(date: .abbreviated, time: .omitted))")
+                    }
+                    if healthSyncViewModel.isSyncing {
+                        Text("Keep Fitness open. If you leave, sync resumes when you return.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
+            } else {
+                LabeledContent("Status", value: healthSyncViewModel.statusText)
+            }
 
             if let lastSyncedAt = healthSyncViewModel.lastSyncedAt {
                 LabeledContent(
-                    "Last Sync",
+                    "Last full sync",
                     value: lastSyncedAt.formatted(date: .abbreviated, time: .shortened)
                 )
             }
 
-            if healthSyncViewModel.isEnabled {
+            if healthSyncViewModel.isSyncing && healthSyncViewModel.progress != nil {
+                Button("Pause sync") { healthSyncViewModel.pause() }
+            } else if healthSyncViewModel.isEnabled {
                 Button {
                     Task {
                         await healthSyncViewModel.syncNow()
                     }
                 } label: {
-                    Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                    Label(healthSyncViewModel.progress == nil ? "Sync Now" : "Resume sync", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .disabled(healthSyncViewModel.isSyncing)
             }

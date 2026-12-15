@@ -2,6 +2,79 @@ import XCTest
 @testable import FitnessApp
 
 final class HealthSyncTests: XCTestCase {
+    func testBackfillWindowSurvivesRelaunchAndTimeOffline() throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        defaults.set(Data([1]), forKey: "fitness.health-sync.anchor.steps")
+        defaults.set(Data([2]), forKey: "fitness.health-sync.anchor.body_weight")
+        let store = HealthSyncStore(defaults: defaults)
+        XCTAssertNil(store.anchor(for: .steps))
+        XCTAssertEqual(store.anchor(for: .bodyWeight), Data([2]))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Vancouver"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 30, hour: 15)))
+        let start = calendar.date(from: DateComponents(year: 2026, month: 3, day: 1))
+        for kind in HealthMetricKind.allCases {
+            let full = kind == .bodyWeight || kind == .bodyFatPercentage
+            XCTAssertEqual(store.importStart(for: kind, now: now, calendar: calendar), full ? nil : start)
+        }
+        store.saveAnchor(Data([3]), for: .steps)
+        let resumed = HealthSyncStore(defaults: defaults)
+        let later = now.addingTimeInterval(60 * 86400)
+        XCTAssertEqual(resumed.importStart(for: .steps, now: later), start)
+        XCTAssertEqual(resumed.anchor(for: .steps), Data([3]))
+        resumed.reset()
+        XCTAssertNil(resumed.anchor(for: .steps))
+        XCTAssertNotEqual(resumed.importStart(for: .steps, now: later), start)
+    }
+
+    @MainActor
+    func testPauseIgnoresLateResultsAndResumesAtConfirmedPage() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        let gate = HealthQueryGate()
+        let metric = healthMetricUpload()
+        let client = HealthKitClient(
+            isAvailable: { true }, requestAuthorization: {},
+            changes: { kind, anchor, start in
+                if kind == .steps {
+                    XCTAssertNotNil(start)
+                    if anchor != nil { return await gate.nextBatch() }
+                    return HealthSampleBatch(metrics: [metric], deletedMetricIDs: [], nextAnchor: Data([1]), hasMore: true)
+                }
+                return HealthSampleBatch(metrics: [], deletedMetricIDs: [], nextAnchor: nil, hasMore: false)
+            }
+        )
+        let model = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store) { _, _ in
+            HealthMetricIngestionResult(metrics: [], createdCount: 0, replayedCount: 1, deletedCount: 0)
+        }
+        let sync = Task { await model.setSyncEnabled(true) }
+        await gate.waitUntilSuspended()
+        XCTAssertEqual(model.progress?.kind, .steps)
+        XCTAssertEqual(model.progress?.confirmed, 1)
+        model.pause()
+        let last = HealthSampleBatch(metrics: [], deletedMetricIDs: [], nextAnchor: Data([2]), hasMore: false)
+        await gate.resume(with: last)
+        await sync.value
+        XCTAssertEqual(store.anchor(for: .steps), Data([1]))
+        XCTAssertNil(store.lastSyncedAt)
+        await model.syncIfEnabled()
+        XCTAssertFalse(model.isSyncing)
+        let resume = Task { await model.syncNow() }
+        await gate.waitUntilSuspended()
+        model.pause(manual: false)
+        await gate.resume(with: last)
+        await resume.value
+        let foreground = Task { await model.syncIfEnabled() }
+        await gate.waitUntilSuspended()
+        await gate.resume(with: last)
+        await foreground.value
+        XCTAssertEqual(store.anchor(for: .steps), Data([2]))
+        XCTAssertNotNil(store.lastSyncedAt)
+        XCTAssertNil(model.progress)
+    }
+
     func testHealthMetricAPIClientUploadsRailsBatchEnvelope() async throws {
         let requestBox = HealthRequestBox()
         let configuration = URLSessionConfiguration.ephemeral
@@ -73,7 +146,7 @@ final class HealthSyncTests: XCTestCase {
             requestAuthorization: {
                 await recorder.recordAuthorization()
             },
-            changes: { kind, _ in
+            changes: { kind, _, _ in
                 await recorder.recordQuery(kind)
                 return HealthSampleBatch(
                     metrics: kind == .bodyWeight ? [metric] : [],
@@ -129,7 +202,7 @@ final class HealthSyncTests: XCTestCase {
         let client = HealthKitClient(
             isAvailable: { true },
             requestAuthorization: {},
-            changes: { kind, _ in
+            changes: { kind, _, _ in
                 HealthSampleBatch(
                     metrics: kind == .bodyWeight ? [metric] : [],
                     deletedMetricIDs: [],
@@ -168,7 +241,7 @@ final class HealthSyncTests: XCTestCase {
             healthKitClient: HealthKitClient(
                 isAvailable: { true },
                 requestAuthorization: {},
-                changes: { _, _ in
+                changes: { _, _, _ in
                     HealthSampleBatch(
                         metrics: [],
                         deletedMetricIDs: [],
@@ -217,7 +290,7 @@ final class HealthSyncTests: XCTestCase {
         let client = HealthKitClient(
             isAvailable: { true },
             requestAuthorization: {},
-            changes: { _, _ in
+            changes: { _, _, _ in
                 await gate.nextBatch()
             }
         )

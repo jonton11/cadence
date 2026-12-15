@@ -93,9 +93,8 @@ struct ContentView: View {
             await healthSync.syncIfEnabled()
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else {
-                return
-            }
+            if phase == .background { healthSync.pause(manual: false) }
+            guard phase == .active else { return }
             Task {
                 await healthSync.syncIfEnabled()
             }

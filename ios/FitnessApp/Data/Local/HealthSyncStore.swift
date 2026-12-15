@@ -7,6 +7,14 @@ final class HealthSyncStore: @unchecked Sendable {
         static let enabled = "fitness.health-sync.enabled"
         static let lastSyncedAt = "fitness.health-sync.last-synced-at"
 
+        static let recentStart = "fitness.health-sync.recent-start"
+        static func checkpoint(for kind: HealthMetricKind) -> String {
+            switch kind {
+            case .bodyWeight, .bodyFatPercentage: anchor(for: kind)
+            default: anchor(for: kind) + ".recent"
+            }
+        }
+
         static func anchor(for kind: HealthMetricKind) -> String {
             "fitness.health-sync.anchor.\(kind.rawValue)"
         }
@@ -30,12 +38,26 @@ final class HealthSyncStore: @unchecked Sendable {
         defaults.set(isEnabled, forKey: Key.enabled)
     }
 
+    // Keep a stable predicate across pages, app restarts and extended offline periods.
+    // The first bounded query gets a fresh anchor. Rails deduplicates by sample UUID.
+    func importStart(for kind: HealthMetricKind, now: Date, calendar: Calendar = .current) -> Date? {
+        switch kind {
+        case .bodyWeight, .bodyFatPercentage: return nil
+        case .steps, .activeEnergy, .sleepDuration, .restingHeartRate:
+            if let saved = defaults.object(forKey: Key.recentStart) as? Date { return saved }
+            let today = calendar.startOfDay(for: now)
+            let start = calendar.date(byAdding: .day, value: -29, to: today) ?? today
+            defaults.set(start, forKey: Key.recentStart)
+            return start
+        }
+    }
+
     func anchor(for kind: HealthMetricKind) -> Data? {
-        defaults.data(forKey: Key.anchor(for: kind))
+        defaults.data(forKey: Key.checkpoint(for: kind))
     }
 
     func saveAnchor(_ anchor: Data, for kind: HealthMetricKind) {
-        defaults.set(anchor, forKey: Key.anchor(for: kind))
+        defaults.set(anchor, forKey: Key.checkpoint(for: kind))
     }
 
     func saveLastSyncedAt(_ date: Date) {
@@ -45,8 +67,10 @@ final class HealthSyncStore: @unchecked Sendable {
     func reset() {
         defaults.removeObject(forKey: Key.enabled)
         defaults.removeObject(forKey: Key.lastSyncedAt)
+        defaults.removeObject(forKey: Key.recentStart)
         HealthMetricKind.allCases.forEach { kind in
             defaults.removeObject(forKey: Key.anchor(for: kind))
+            defaults.removeObject(forKey: Key.checkpoint(for: kind))
         }
     }
 }

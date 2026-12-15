@@ -102,13 +102,7 @@ struct ActiveWorkoutView: View {
             if status != .active { dismiss() }
         }
         .sheet(item: $entry, onDismiss: { sessionDuringEntry = nil }) { selection in
-            RepEntryView(entry: selection) { reps, load in
-                guard viewModel.record(
-                    set: selection.set, exerciseID: selection.exercise.id, reps: reps, load: load
-                ) else { return viewModel.errorMessage ?? "Could not save set." }
-                Task { await viewModel.retryPendingSync() }
-                return nil
-            }
+            RepEntryView(entry: selection, viewModel: viewModel)
         }
         .sheet(isPresented: $isShowingExerciseSwap) {
             WorkoutExerciseSubstitutionView(viewModel: viewModel)
@@ -121,11 +115,11 @@ struct ActiveWorkoutView: View {
             }
         }
         .confirmationDialog(
-            "Skip remaining sets for \(viewModel.selectedExercise?.selectedExercise.name ?? "this exercise")?",
+            viewModel.selectedExercise?.selectedExercise.name ?? "Skip sets?",
             isPresented: $isConfirmingSkip,
             titleVisibility: .visible
         ) {
-            Button("Skip Exercise", role: .destructive) {
+            Button(skipTitle(for: viewModel.selectedExercise), role: .destructive) {
                 Task { _ = await viewModel.skipSelectedExercise() }
             }
         } message: {
@@ -168,14 +162,18 @@ struct ActiveWorkoutView: View {
         .padding(.horizontal, 4)
     }
 
+    private func skipTitle(for exercise: WorkoutSessionExercise?) -> String {
+        guard let sets = exercise?.workoutSessionSets,
+              sets.contains(where: { $0.completionState.isPerformed }) else { return "Skip exercise" }
+        return sets.filter { $0.completionState == .pending }.count == 1 ? "Skip remaining set" : "Skip remaining sets"
+    }
+
     @ViewBuilder
     private func exerciseActions(_ exercise: WorkoutSessionExercise) -> some View {
-        let pending = exercise.workoutSessionSets.contains { $0.completionState == .pending }
         Button {
             viewModel.selectExercise(exercise)
             isConfirmingSkip = true
-        } label: { Label("Skip Exercise", systemImage: "forward.end") }
-        .disabled(!pending)
+        } label: { Label(skipTitle(for: exercise), systemImage: "forward.end") }
         if viewModel.canModify(exercise) {
             Button {
                 viewModel.selectExercise(exercise)
@@ -298,9 +296,14 @@ private struct WorkoutSheet<Header: View, Actions: View>: View {
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .animation(.default, value: exercises.map(\.id))
             }
-            .onChange(of: remaining.count) { old, new in
-                if onEntry != nil, new < old, new > 0 {
-                    withAnimation { scroll.scrollTo("progress", anchor: .top) }
+            .onChange(of: remaining.map(\.id)) { old, new in
+                guard onEntry != nil, !new.isEmpty else { return }
+                withAnimation {
+                    if let reopened = new.first(where: { !old.contains($0) }), reopened != new.first {
+                        scroll.scrollTo(reopened, anchor: .top)
+                    } else {
+                        scroll.scrollTo("progress", anchor: .top)
+                    }
                 }
             }
         }
@@ -490,7 +493,7 @@ private struct SetEntry: Identifiable {
 
 private struct RepEntryView: View {
     let entry: SetEntry
-    let save: (Int, Double?) -> String?
+    let viewModel: ActiveWorkoutViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var weight = ""
     @State private var reps = ""
@@ -582,11 +585,23 @@ private struct RepEntryView: View {
                         }
                     }
                 }
+                if entry.set.completionState.isPerformed {
+                    Button(role: .destructive) {
+                        submit(viewModel.clearSet(entry.set, exerciseID: entry.exercise.id))
+                    } label: {
+                        Label("Clear set", systemImage: "eraser")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(FitnessPalette.danger)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityHint("Remove the recorded reps and weight and return this set to the workout.")
+                }
             }
             .padding(20)
         }
         .background(FitnessPalette.canvas)
-        .presentationDetents([.height(310), .medium])
+        .presentationDetents([.height(entry.set.completionState.isPerformed ? 355 : 310), .medium])
         .presentationDragIndicator(.visible)
         .onAppear {
             if entry.editLoad { field = .load }
@@ -600,7 +615,6 @@ private struct RepEntryView: View {
     }
 
     private func commit(_ reps: Int) {
-        guard !saved else { return }
         // The existing load is the default. Typing replaces it without deleting digits first.
         var load = type.hasLoad ? entry.weight : nil
         if type.hasLoad && !weight.isEmpty {
@@ -612,12 +626,18 @@ private struct RepEntryView: View {
             }
             load = value
         }
-        if let error = save(reps, load) {
-            message = error
+        submit(viewModel.record(set: entry.set, exerciseID: entry.exercise.id, reps: reps, load: load))
+    }
+
+    private func submit(_ save: @autoclosure () -> Bool) {
+        guard !saved else { return }
+        guard save() else {
+            message = viewModel.errorMessage ?? "Could not save set."
             return
         }
         saved = true
         dismiss()
+        Task { await viewModel.retryPendingSync() }
     }
 }
 

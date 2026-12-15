@@ -280,6 +280,8 @@ struct PendingWorkoutSessionSetUpdate: Codable, Equatable, Identifiable {
     var payload: WorkoutSessionSetUpdatePayload
     // A correction can outlive the response to the earlier upload.
     var supersededPayload: WorkoutSessionSetUpdatePayload? = nil
+    // Rails must see the original set as pending before accepting a replacement.
+    var clearBeforeSwap: Bool? = nil
 
     var id: UUID {
         setID
@@ -289,6 +291,7 @@ struct PendingWorkoutSessionSetUpdate: Codable, Equatable, Identifiable {
         case setID = "set_id"
         case payload
         case supersededPayload = "superseded_payload"
+        case clearBeforeSwap = "clear_before_swap"
     }
 }
 

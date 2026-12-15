@@ -14,6 +14,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
     private static var syncingSessionIDs = Set<UUID>()
     private var connectionFailed = false
     private var uploadingSet: PendingWorkoutSessionSetUpdate?
+    private var restingSetID: UUID?
     private let store: ActiveWorkoutStore
     private let createWorkoutSession: (WorkoutSessionCreatePayload) async throws -> WorkoutSession
     private let getWorkoutSession: (UUID) async throws -> WorkoutSession
@@ -160,11 +161,32 @@ final class ActiveWorkoutViewModel: ObservableObject {
     }
 
     func dismissRest() {
+        restingSetID = nil
         restEndsAt = nil
     }
 
-    // Commit the tapped row and its queued change together before dismissing input.
     func record(set: WorkoutSessionSet, exerciseID: UUID, reps actualReps: Int, load actualLoad: Double?) -> Bool {
+        guard actualReps > 0, actualReps <= Int32.max else {
+            errorMessage = "Enter reps before saving."
+            return false
+        }
+        if let actualLoad, !actualLoad.isFinite || !(0...99_999_999.99).contains(actualLoad) {
+            errorMessage = "Enter a valid load."
+            return false
+        }
+        return saveResult(set: set, exerciseID: exerciseID, reps: actualReps, load: actualLoad)
+    }
+
+    func clearSet(_ set: WorkoutSessionSet, exerciseID: UUID) -> Bool {
+        guard set.completionState.isPerformed else {
+            errorMessage = "Only logged sets can be cleared."
+            return false
+        }
+        return saveResult(set: set, exerciseID: exerciseID, reps: nil, load: nil)
+    }
+
+    // A blank result restores the prescription. Skipping is a separate decision.
+    private func saveResult(set: WorkoutSessionSet, exerciseID: UUID, reps: Int?, load: Double?) -> Bool {
         guard session.status == .active,
               let exerciseIndex = session.exercises.firstIndex(where: { $0.id == exerciseID }),
               let setIndex = session.exercises[exerciseIndex].workoutSessionSets.firstIndex(where: { $0.id == set.id }),
@@ -181,41 +203,19 @@ final class ActiveWorkoutViewModel: ObservableObject {
             errorMessage = "This set changed. Reopen it to continue."
             return false
         }
-        guard actualReps > 0, actualReps <= Int32.max else {
-            errorMessage = "Enter reps before saving."
-            return false
-        }
-        if let actualLoad, !actualLoad.isFinite || !(0...99_999_999.99).contains(actualLoad) {
-            errorMessage = "Enter a valid load."
-            return false
-        }
         errorMessage = nil
         var updatedSession = session
-        let completedAt = now()
+        let loggedAt = now()
         var updatedSet = current
-        let completedAtTimestamp = current.completedAt ?? completedAt.apiTimestamp
-        let completionState = completionState(actualReps: actualReps, targetRepMin: updatedSet.targetRepMin)
-        let pendingUpdate = PendingWorkoutSessionSetUpdate(
-            setID: updatedSet.id,
-            payload: WorkoutSessionSetUpdatePayload(
-                actualReps: actualReps,
-                actualLoadValue: actualLoad,
-                completionState: completionState,
-                completedAt: completedAtTimestamp,
-                lockVersion: updatedSet.lockVersion
-            ),
-            supersededPayload: uploadingSet?.setID == set.id
-                ? uploadingSet?.payload
-                : pendingSetUpdates.first { $0.setID == set.id }?.supersededPayload
-        )
-        let updatedPendingSetUpdates = pendingSetUpdates.upserting(pendingUpdate)
-        let updatedSyncIssues = syncIssues.removing(setID: pendingUpdate.setID)
-
-        updatedSet.actualReps = actualReps
-        updatedSet.actualLoadValue = actualLoad
-        updatedSet.completionState = completionState
-        updatedSet.completedAt = completedAtTimestamp
+        updatedSet.actualReps = reps
+        updatedSet.actualLoadValue = load
+        updatedSet.completionState = reps.map { completionState(actualReps: $0, targetRepMin: current.targetRepMin) } ?? .pending
+        updatedSet.completedAt = reps == nil ? nil : current.completedAt ?? loggedAt.apiTimestamp
         updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex] = updatedSet
+        if reps == nil { updatedSession.exercises[exerciseIndex].status = .pending }
+
+        let updatedPendingSetUpdates = pendingSetUpdates.upserting(queuedResult(for: updatedSet))
+        let updatedSyncIssues = syncIssues.removing(setID: set.id)
 
         do {
             try store.save(
@@ -240,9 +240,27 @@ final class ActiveWorkoutViewModel: ObservableObject {
         selectedExerciseID = exerciseID
         if set.completionState == .pending {
             let rest = updatedSession.exercises[exerciseIndex].restSeconds
-            restEndsAt = rest > 0 ? completedAt.addingTimeInterval(TimeInterval(rest)) : nil
+            restingSetID = rest > 0 ? set.id : nil
+            restEndsAt = rest > 0 ? loggedAt.addingTimeInterval(TimeInterval(rest)) : nil
+        } else if reps == nil, restingSetID == set.id {
+            dismissRest()
         }
         return true
+    }
+
+    private func queuedResult(for set: WorkoutSessionSet) -> PendingWorkoutSessionSetUpdate {
+        let previous = pendingSetUpdates.first { $0.setID == set.id }
+        return PendingWorkoutSessionSetUpdate(
+            setID: set.id,
+            payload: WorkoutSessionSetUpdatePayload(
+                actualReps: set.actualReps, actualLoadValue: set.actualLoadValue,
+                completionState: set.completionState, completedAt: set.completedAt, lockVersion: set.lockVersion
+            ),
+            supersededPayload: uploadingSet?.setID == set.id
+                ? uploadingSet?.payload
+                : previous?.supersededPayload ?? previous?.payload,
+            clearBeforeSwap: previous?.clearBeforeSwap
+        )
     }
 
     func finishWorkout() async -> Bool {
@@ -253,6 +271,12 @@ final class ActiveWorkoutViewModel: ObservableObject {
         let finishedAt = now()
         let completedAtTimestamp = finishedAt.apiTimestamp
         let updatedSession = session.finishingIncompleteWorkout(completedAt: completedAtTimestamp)
+        // A queued clear becomes a skip when finishing early, even if its reply arrives late.
+        let finalSetUpdates = pendingSetUpdates.map { update in
+            guard update.payload.completionState == .pending,
+                  let skipped = updatedSession.set(id: update.setID) else { return update }
+            return queuedResult(for: skipped)
+        }
         let pendingUpdate = PendingWorkoutSessionUpdate(
             sessionID: updatedSession.id,
             payload: WorkoutSessionStatusPayload(
@@ -269,7 +293,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
                     workoutTemplate: workoutTemplate,
                     pendingSessionCreation: pendingSessionCreation,
                     pendingSwapIDs: pendingSwapIDs,
-                    pendingSetUpdates: pendingSetUpdates,
+                    pendingSetUpdates: finalSetUpdates,
                     pendingSessionUpdate: pendingUpdate,
                     syncIssues: syncIssues
                 )
@@ -280,6 +304,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
 
         session = updatedSession
+        pendingSetUpdates = finalSetUpdates
         pendingSessionUpdate = pendingUpdate
         await retryPendingSync()
         return true
@@ -304,24 +329,14 @@ final class ActiveWorkoutViewModel: ObservableObject {
         var updatedSyncIssues = syncIssues
 
         for setIndex in pendingSetIndices {
-            let set = updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex]
-            updatedPendingSetUpdates = updatedPendingSetUpdates.upserting(
-                PendingWorkoutSessionSetUpdate(
-                    setID: set.id,
-                    payload: WorkoutSessionSetUpdatePayload(
-                        actualReps: nil,
-                        actualLoadValue: nil,
-                        completionState: .notPerformed,
-                        completedAt: nil,
-                        lockVersion: set.lockVersion
-                    )
-                )
-            )
+            var set = updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex]
+            set.actualReps = nil
+            set.actualLoadValue = nil
+            set.completedAt = nil
+            set.completionState = .notPerformed
+            updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex] = set
+            updatedPendingSetUpdates = updatedPendingSetUpdates.upserting(queuedResult(for: set))
             updatedSyncIssues = updatedSyncIssues.removing(setID: set.id)
-            updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex].actualReps = nil
-            updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex].actualLoadValue = nil
-            updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex].completionState = .notPerformed
-            updatedSession.exercises[exerciseIndex].workoutSessionSets[setIndex].completedAt = nil
         }
 
         updatedSession.exercises[exerciseIndex].status = updatedSession.exercises[exerciseIndex]
@@ -348,7 +363,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         session = updatedSession
         pendingSetUpdates = updatedPendingSetUpdates
         syncIssues = updatedSyncIssues
-        restEndsAt = nil
+        dismissRest()
         await retryPendingSync()
         return true
     }
@@ -390,7 +405,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
         session = updatedSession
         pendingSessionUpdate = pendingUpdate
-        restEndsAt = nil
+        dismissRest()
         await retryPendingSync()
         return true
     }
@@ -422,11 +437,16 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
         let updated = session.merging(replacement)
         let swaps = pendingSwapIDs.union([current.id])
+        var updates = pendingSetUpdates
+        let setIDs = Set(current.workoutSessionSets.map(\.id))
+        for index in updates.indices where setIDs.contains(updates[index].setID) {
+            updates[index].clearBeforeSwap = true
+        }
         do {
             try store.save(ActiveWorkoutState(
                 session: updated, workoutTemplate: workoutTemplate,
                 pendingSessionCreation: pendingSessionCreation, pendingSwapIDs: swaps,
-                pendingSetUpdates: pendingSetUpdates, pendingSessionUpdate: pendingSessionUpdate, syncIssues: syncIssues
+                pendingSetUpdates: updates, pendingSessionUpdate: pendingSessionUpdate, syncIssues: syncIssues
             ))
         } catch {
             errorMessage = "Could not save the swap. Try again."
@@ -435,6 +455,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         errorMessage = nil
         session = updated
         pendingSwapIDs = swaps
+        pendingSetUpdates = updates
         return true
     }
 
@@ -591,6 +612,20 @@ final class ActiveWorkoutViewModel: ObservableObject {
             upsertExerciseOption(option, slotID: slotID)
         }
 
+        // Offline, a cleared slot can already have new reps for its replacement.
+        // Send only the original clear first. The swap supplies the new set versions.
+        let setIDs = Set(desired.workoutSessionSets.map(\.id))
+        for var update in pendingSetUpdates where update.clearBeforeSwap == true && setIDs.contains(update.setID) {
+            update.payload = WorkoutSessionSetUpdatePayload(
+                actualReps: nil, actualLoadValue: nil, completionState: .pending,
+                completedAt: nil, lockVersion: update.payload.lockVersion
+            )
+            let cleared = try await syncPendingSetUpdate(update)
+            guard cleared.id == update.setID, cleared.canAcceptPendingSync else {
+                throw ActiveWorkoutSyncError.conflict(statusCode: 409)
+            }
+        }
+
         let server: WorkoutSessionExercise
         do {
             server = try await updateWorkoutSessionExercise(desired.id, WorkoutSessionExerciseUpdatePayload(
@@ -635,7 +670,13 @@ final class ActiveWorkoutViewModel: ObservableObject {
             local.workoutSessionSets[index].lockVersion = remote.lockVersion
             if stillSelected { local.workoutSessionSets[index].plannedLoadValue = remote.plannedLoadValue }
             if let queued = updates.firstIndex(where: { $0.setID == id }) {
-                updates[queued].payload.lockVersion = remote.lockVersion
+                if updates[queued].payload.completionState == .pending {
+                    updates.remove(at: queued)
+                } else {
+                    updates[queued].payload.lockVersion = remote.lockVersion
+                    updates[queued].clearBeforeSwap = nil
+                    updates[queued].supersededPayload = nil
+                }
             }
         }
         let merged = session.merging(local)
@@ -672,7 +713,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 var nextRemainingUpdates = pendingSetUpdates.removing(setID: syncedSet.id)
                 let nextSyncIssues = syncIssues.removing(setID: syncedSet.id)
                 var result = syncedSet
-                if latest.payload != pendingUpdate.payload {
+                if latest.payload != pendingUpdate.payload || latest.clearBeforeSwap == true {
                     // Keep the correction visible and durable. Only advance its server version.
                     guard var local = session.set(id: syncedSet.id) else { return }
                     local.lockVersion = syncedSet.lockVersion

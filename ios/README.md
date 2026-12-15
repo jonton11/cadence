@@ -53,9 +53,15 @@ count. To change the weight, tap the load first. Recording reps saves on
 the phone and starts rest. Tap a logged set to correct it before finishing,
 even while it syncs. Corrections keep the original time and rest timer.
 
-Unfinished exercises stay at the top in workout order. Finish or skip the
-remaining sets to move an exercise below them. **Swap** is available until
-you log or skip the first set of that exercise, including a warm-up.
+Tap a logged rep count and choose **Clear set** to undo the entry. The row
+returns to its planned weight and the exercise moves back to the unfinished
+list. If you’re done after two sets, use **… → Skip remaining set** on the
+exercise. You can also finish the workout early from the workout menu.
+
+**Swap** is available whenever all sets of an exercise are blank, including
+warm-ups. If you tapped a rep count by mistake, clear it to get **Swap**
+back. Logged or skipped sets keep the exercise locked.
+
 Pick a saved alternative or search your library. A library choice becomes
 a saved alternative on sync. The usual default stays in place next time.
 Both lists work from the phone's cache while offline.

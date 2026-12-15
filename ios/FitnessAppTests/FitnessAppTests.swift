@@ -2157,6 +2157,224 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(box.state?.pendingSessionUpdate?.payload.canceledAt, "1970-01-01T00:00:00.000Z")
     }
 
+    func testTrainingOrderOnlyMovesFullyResolvedExercisesAndNeverRewritesPositions() {
+        var session = workoutSessionFixture()
+        var second = workoutSessionFixture().exercises[0]
+        second.position = 2
+        var third = workoutSessionFixture().exercises[0]
+        third.position = 3
+        session.exercises += [second, third]
+        XCTAssertEqual(session.trainingOrder.map(\.position), [1, 2, 3])
+        session.exercises[0].workoutSessionSets[0].completionState = .completed
+        XCTAssertEqual(session.trainingOrder.map(\.position), [1, 2, 3])
+        session.exercises[0].workoutSessionSets[1].completionState = .attemptedButTargetNotMet
+        XCTAssertEqual(session.trainingOrder.map(\.position), [2, 3, 1])
+        session.exercises[1].workoutSessionSets[0].completionState = .notPerformed
+        session.exercises[1].workoutSessionSets[1].completionState = .notPerformed
+        XCTAssertEqual(session.trainingOrder.map(\.position), [3, 1, 2])
+        XCTAssertEqual(session.exercises.map(\.position), [1, 2, 3])
+    }
+
+    @MainActor
+    func testSavedAlternativesAndLibraryAreDistinctBeforeLogging() throws {
+        var template = offlineWorkoutTemplateFixture()
+        let alternative = workoutTemplateExerciseOptionFixture(exerciseID: UUID(), name: "Leg Press")
+        template.slots[0].exerciseOptions.append(alternative)
+        let draft = try WorkoutSessionDraft(template: template)
+        let workout = ActiveWorkoutViewModel(
+            session: draft.session, workoutTemplate: template, store: activeWorkoutStore(box: ActiveWorkoutStoreBox(state: nil))
+        )
+        func item(_ id: UUID, archived: Bool = false) -> Exercise {
+            Exercise(
+                id: id, name: "Exercise", primaryMuscleGroup: "Legs", secondaryMuscleGroups: [],
+                loadType: .lb, notes: nil, externalURL: nil, archivedAt: archived ? "2026-01-01" : nil,
+                createdAt: "", updatedAt: "", lockVersion: 0
+            )
+        }
+        let library = item(UUID())
+        let choices = workout.libraryChoices(from: [
+            item(template.slots[0].defaultExerciseID), item(alternative.exerciseID), item(UUID(), archived: true), library
+        ])
+        XCTAssertEqual(workout.substitutionOptions, [alternative])
+        XCTAssertEqual(choices, [library])
+        let exercise = try XCTUnwrap(workout.selectedExercise)
+        XCTAssertTrue(workout.record(set: exercise.workoutSessionSets[0], exerciseID: exercise.id, reps: 7, load: 70))
+        XCTAssertFalse(workout.queueSwap(to: alternative.exercise, option: alternative))
+        XCTAssertEqual(workout.selectedExercise?.selectedExerciseID, exercise.selectedExerciseID)
+    }
+
+    @MainActor
+    func testOfflineLibrarySwapSurvivesReopenAndSyncsBeforeReps() async throws {
+        let template = offlineWorkoutTemplateFixture()
+        let draft = try WorkoutSessionDraft(template: template)
+        let slot = template.slots[0]
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        try store.save(ActiveWorkoutState(
+            session: draft.session, workoutTemplate: template,
+            pendingSessionCreation: PendingWorkoutSessionCreation(payload: draft.payload)
+        ))
+        let option = workoutTemplateExerciseOptionFixture(exerciseID: UUID(), name: "Leg Press")
+        let workout = ActiveWorkoutViewModel(
+            session: draft.session, store: store,
+            createWorkoutSession: { _ in throw URLError(.notConnectedToInternet) }
+        )
+        XCTAssertTrue(workout.queueSwap(to: option.exercise))
+        let row = try XCTUnwrap(workout.selectedExercise)
+        XCTAssertNil(row.workoutSessionSets[0].plannedLoadValue)
+        XCTAssertTrue(workout.record(set: row.workoutSessionSets[0], exerciseID: row.id, reps: 6, load: 105))
+        let finished = await workout.finishWorkout()
+        XCTAssertTrue(finished)
+        let queued = try XCTUnwrap(store.pendingWorkouts().first)
+        XCTAssertEqual(queued.pendingSwapIDs, [row.id])
+        XCTAssertEqual(queued.workoutTemplate, template)
+        XCTAssertEqual(queued.session.exercises[0].selectedExerciseID, option.exerciseID)
+
+        var calls: [String] = []
+        let resumed = ActiveWorkoutViewModel(
+            session: draft.session, store: ActiveWorkoutStore(database: database, legacyFileURL: nil),
+            createWorkoutSession: { payload in
+                calls.append("create")
+                XCTAssertEqual(payload, draft.payload)
+                return draft.session
+            },
+            updateWorkoutSession: { _, _ in
+                calls.append("finish")
+                return queued.session
+            },
+            updateWorkoutSessionExercise: { id, payload in
+                calls.append("swap")
+                XCTAssertEqual(payload.workoutTemplateExerciseOptionID, option.id)
+                XCTAssertEqual(id, row.id)
+                var remote = row
+                remote.workoutTemplateExerciseOptionID = option.id
+                remote.lockVersion = 1
+                remote.workoutSessionSets[0].lockVersion = 1
+                return remote
+            },
+            updateWorkoutSessionSet: { _, payload in
+                calls.append("set")
+                XCTAssertEqual(payload.lockVersion, 1)
+                XCTAssertEqual(payload.actualReps, 6)
+                XCTAssertEqual(payload.actualLoadValue, 105)
+                return queued.session.exercises[0].workoutSessionSets[0]
+            },
+            createExerciseOption: { payload in
+                calls.append("option")
+                XCTAssertEqual(payload.workoutTemplateSlotID, slot.id)
+                XCTAssertEqual(payload.exerciseID, option.exerciseID)
+                XCTAssertNil(payload.exercise)
+                XCTAssertNil(payload.progressionIncrement)
+                XCTAssertNil(payload.startingLoadValue)
+                return option
+            }
+        )
+        await resumed.retryPendingSync()
+        XCTAssertEqual(calls, ["create", "option", "swap", "set", "finish"])
+        XCTAssertTrue(try store.pendingWorkouts().isEmpty)
+        XCTAssertEqual(store.recentWorkouts().sessions.first?.exercises[0].selectedExerciseID, option.exerciseID)
+    }
+
+    @MainActor
+    func testSwapConflictKeepsResultsLocalAndNeverPostsThemAgainstTheOldExercise() async throws {
+        var template = offlineWorkoutTemplateFixture()
+        var option = workoutTemplateExerciseOptionFixture(exerciseID: UUID(), name: "Leg Press")
+        option.plannedSessionSets = [
+            WorkoutTemplateSessionSetPlan(
+                workoutTemplateSetPrescriptionID: template.slots[0].setPrescriptions[0].id, plannedLoadValue: 90
+            )
+        ]
+        template.slots[0].exerciseOptions.append(option)
+        let draft = try WorkoutSessionDraft(template: template)
+        let store = ActiveWorkoutStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), legacyFileURL: nil)
+        let workout = ActiveWorkoutViewModel(
+            session: draft.session, workoutTemplate: template, store: store,
+            getWorkoutSession: { _ in draft.session },
+            updateWorkoutSessionExercise: { _, _ in throw WorkoutSessionAPIError.requestFailed(statusCode: 409) },
+            updateWorkoutSessionSet: { _, _ in
+                XCTFail("A failed swap must block its set updates.")
+                throw URLError(.badServerResponse)
+            }
+        )
+        XCTAssertTrue(workout.queueSwap(to: option.exercise, option: option))
+        let row = try XCTUnwrap(workout.selectedExercise)
+        XCTAssertEqual(row.workoutSessionSets[0].plannedLoadValue, 90)
+        XCTAssertTrue(workout.record(set: row.workoutSessionSets[0], exerciseID: row.id, reps: 6, load: 90))
+        let finished = await workout.finishWorkout()
+        XCTAssertTrue(finished)
+        let pending = try XCTUnwrap(store.pendingWorkouts().first)
+        XCTAssertTrue(pending.needsAttention)
+        XCTAssertEqual(pending.pendingSwapIDs, [row.id])
+        XCTAssertEqual(pending.pendingSetUpdates.first?.payload.actualReps, 6)
+        XCTAssertEqual(pending.session.exercises[0].selectedExerciseID, option.exerciseID)
+    }
+
+    @MainActor
+    func testLostSwapReplyRecognizesSameAlternativeAndPreservesRepsLoggedDuringSync() async throws {
+        var template = offlineWorkoutTemplateFixture()
+        let option = workoutTemplateExerciseOptionFixture(exerciseID: UUID(), name: "Single Leg Press")
+        template.slots[0].exerciseOptions.append(option)
+        let draft = try WorkoutSessionDraft(template: template)
+        let store = ActiveWorkoutStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), legacyFileURL: nil)
+        var remote = draft.session
+        remote.exercises[0].selectedExerciseID = option.exerciseID
+        remote.exercises[0].selectedExercise = WorkoutSessionExerciseSummary(
+            id: option.exerciseID, name: option.exercise.name, loadType: option.exercise.loadType
+        )
+        remote.exercises[0].workoutTemplateExerciseOptionID = option.id
+        remote.exercises[0].workoutSessionSets[0].lockVersion = 2
+        var logDuringSwap: (() -> Void)?
+        let workout = ActiveWorkoutViewModel(
+            session: draft.session, workoutTemplate: template, store: store,
+            getWorkoutSession: { _ in remote },
+            updateWorkoutSessionExercise: { _, _ in
+                logDuringSwap?()
+                throw WorkoutSessionAPIError.requestFailed(statusCode: 409)
+            },
+            updateWorkoutSessionSet: { _, payload in
+                XCTAssertEqual(payload.lockVersion, 2)
+                XCTAssertEqual(payload.actualReps, 9)
+                throw URLError(.notConnectedToInternet)
+            }
+        )
+        XCTAssertTrue(workout.queueSwap(to: option.exercise, option: option))
+        let row = try XCTUnwrap(workout.selectedExercise)
+        logDuringSwap = { [unowned workout] in
+            XCTAssertTrue(workout.record(set: row.workoutSessionSets[0], exerciseID: row.id, reps: 9, load: 85))
+        }
+        await workout.retryPendingSync()
+        let saved = try XCTUnwrap(store.loadActive())
+        XCTAssertTrue(saved.pendingSwapIDs.isEmpty)
+        XCTAssertEqual(saved.pendingSetUpdates.first?.payload.lockVersion, 2)
+        XCTAssertEqual(saved.session.exercises[0].workoutSessionSets[0].actualReps, 9)
+        XCTAssertEqual(saved.session.exercises[0].workoutSessionSets[0].actualLoadValue, 85)
+    }
+
+    @MainActor
+    func testMissingLibraryExerciseKeepsFinishedSwapForAttention() async throws {
+        let template = offlineWorkoutTemplateFixture()
+        let draft = try WorkoutSessionDraft(template: template)
+        let store = ActiveWorkoutStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), legacyFileURL: nil)
+        let workout = ActiveWorkoutViewModel(
+            session: draft.session, workoutTemplate: template, store: store,
+            updateWorkoutSession: { _, _ in
+                XCTFail("Finish must wait until the swap is resolved.")
+                throw URLError(.badServerResponse)
+            },
+            createExerciseOption: { _ in throw WorkoutTemplateAPIError.rejected(statusCode: 404) }
+        )
+        let chosen = templateExerciseSummary(id: UUID(), name: "Leg Press")
+        XCTAssertTrue(workout.queueSwap(to: chosen))
+        let exercise = try XCTUnwrap(workout.selectedExercise)
+        XCTAssertTrue(workout.record(set: exercise.workoutSessionSets[0], exerciseID: exercise.id, reps: 7, load: 90))
+        let finished = await workout.finishWorkout()
+        XCTAssertTrue(finished)
+        let pending = try XCTUnwrap(store.pendingWorkouts().first)
+        XCTAssertTrue(pending.needsAttention)
+        XCTAssertEqual(pending.session.exercises[0].selectedExerciseID, chosen.id)
+        XCTAssertEqual(pending.pendingSetUpdates.first?.payload.actualReps, 7)
+    }
+
     @MainActor
     func testActiveWorkoutSubstitutesPendingExerciseAndPersistsServerPlan() async {
         let templateID = UUID()

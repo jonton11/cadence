@@ -26,15 +26,32 @@ struct ActiveWorkoutView: View {
         WorkoutSheet(session: viewModel.session, store: store, onEntry: { entry = $0 }) {
             status
         } actions: { exercise in
-            Menu {
-                exerciseActions(exercise)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.headline)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            if exercise.hasRemainingSets {
+                HStack(spacing: 0) {
+                    if viewModel.canModify(exercise) {
+                        Button {
+                            viewModel.selectExercise(exercise)
+                            isShowingExerciseSwap = true
+                        } label: {
+                            Label("Swap", systemImage: "arrow.left.arrow.right")
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize()
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityLabel("Swap \(exercise.selectedExercise.name)")
+                    }
+                    Menu {
+                        exerciseActions(exercise)
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Options for \(exercise.selectedExercise.name)")
+                }
+            } else {
+                Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Done" : "Skipped")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.accent)
             }
-            .accessibilityLabel("Options for \(exercise.selectedExercise.name)")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if viewModel.isSessionComplete {
@@ -157,11 +174,6 @@ struct ActiveWorkoutView: View {
         .disabled(!pending)
         Button {
             viewModel.selectExercise(exercise)
-            isShowingExerciseSwap = true
-        } label: { Label("Swap Exercise", systemImage: "arrow.left.arrow.right") }
-        .disabled(!viewModel.canModify(exercise) || viewModel.options(for: exercise).isEmpty)
-        Button {
-            viewModel.selectExercise(exercise)
             isShowingNewExercise = true
         } label: { Label("Add Exercise", systemImage: "plus.circle") }
         .disabled(!viewModel.canModify(exercise))
@@ -169,7 +181,7 @@ struct ActiveWorkoutView: View {
 
     private var workoutMenu: some View {
         Menu {
-            if let selected = viewModel.selectedExercise {
+            if let selected = viewModel.session.trainingOrder.first, selected.hasRemainingSets {
                 Section(selected.selectedExercise.name) { exerciseActions(selected) }
             }
             Button {
@@ -260,19 +272,30 @@ private struct WorkoutSheet<Header: View, Actions: View>: View {
     @State private var history = RecentWorkouts()
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 16) {
-                header()
-                ForEach(session.exercises.sorted { $0.position < $1.position }) { exercise in
-                    ExerciseTable(
-                        exercise: exercise,
-                        previous: history.performances(for: exercise, before: session),
-                        onEntry: onEntry,
-                        actions: actions(exercise)
-                    )
+        let exercises = onEntry == nil ? session.exercises.sorted { $0.position < $1.position } : session.trainingOrder
+        let remaining = exercises.filter(\.hasRemainingSets)
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(spacing: 16) {
+                    header().id("progress")
+                    ForEach(exercises) { exercise in
+                        ExerciseTable(
+                            exercise: exercise,
+                            isCurrent: exercise.id == remaining.first?.id,
+                            previous: history.performances(for: exercise, before: session),
+                            onEntry: onEntry,
+                            actions: actions(exercise)
+                        )
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .animation(.default, value: exercises.map(\.id))
+            }
+            .onChange(of: remaining.count) { old, new in
+                if onEntry != nil, new < old, new > 0 {
+                    withAnimation { scroll.scrollTo("progress", anchor: .top) }
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
         }
         .background(FitnessPalette.canvas)
         .task {
@@ -285,6 +308,7 @@ private struct WorkoutSheet<Header: View, Actions: View>: View {
 
 private struct ExerciseTable<Actions: View>: View {
     let exercise: WorkoutSessionExercise
+    let isCurrent: Bool
     let previous: [RecentWorkouts.Performance]
     let onEntry: ((SetEntry) -> Void)?
     let actions: Actions
@@ -393,7 +417,7 @@ private struct ExerciseTable<Actions: View>: View {
         let load = set.completionState.isPerformed ? set.actualLoadValue : set.plannedLoadValue ?? last?.actualLoadValue
         let skipped = set.completionState == .notPerformed
         let complete = set.completionState.isPerformed
-        let next = sets.first { $0.completionState == .pending }?.id == set.id
+        let next = isCurrent && sets.first { $0.completionState == .pending }?.id == set.id
         let range = set.targetRepMin == set.targetRepMax ? "\(set.targetRepMin)" : "\(set.targetRepMin)–\(set.targetRepMax)"
         let target = "\(exercise.selectedExercise.name), \(label)"
         let weight = load.map(formatLoad) ?? "—"

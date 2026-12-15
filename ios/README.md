@@ -50,6 +50,12 @@ Tap a reps cell and choose the number you did. Use **Other** for a different
 count. To change the weight, tap the load first. Recording reps saves on
 the phone and starts rest. Tap a logged set to correct it before finishing.
 
+Unfinished exercises stay at the top in workout order. Finish or skip the
+remaining sets to move an exercise below them. Before logging any sets on
+an exercise, tap **Swap**. Pick a saved alternative or search your library.
+The latter adds a saved alternative when synced. The usual default stays
+in place next time. Both lists work from the phone's cache while offline.
+
 ## Training while the server is unavailable
 
 Load your workouts once while connected. Start a saved workout on Home

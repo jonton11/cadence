@@ -188,6 +188,7 @@ struct ActiveWorkoutState: Codable, Equatable {
     var session: WorkoutSession
     var workoutTemplate: WorkoutTemplate?
     var pendingSessionCreation: PendingWorkoutSessionCreation?
+    var pendingSwapIDs: Set<UUID>
     var pendingSetUpdates: [PendingWorkoutSessionSetUpdate]
     var pendingSessionUpdate: PendingWorkoutSessionUpdate?
     var syncIssues: [WorkoutSessionSetSyncIssue]
@@ -198,7 +199,7 @@ struct ActiveWorkoutState: Codable, Equatable {
     }
 
     var hasUnsentChanges: Bool {
-        pendingSessionCreation != nil || !pendingSetUpdates.isEmpty ||
+        pendingSessionCreation != nil || !pendingSwapIDs.isEmpty || !pendingSetUpdates.isEmpty ||
             pendingSessionUpdate != nil || !syncIssues.isEmpty
     }
 
@@ -206,6 +207,7 @@ struct ActiveWorkoutState: Codable, Equatable {
         session: WorkoutSession,
         workoutTemplate: WorkoutTemplate? = nil,
         pendingSessionCreation: PendingWorkoutSessionCreation? = nil,
+        pendingSwapIDs: Set<UUID> = [],
         pendingSetUpdates: [PendingWorkoutSessionSetUpdate] = [],
         pendingSessionUpdate: PendingWorkoutSessionUpdate? = nil,
         syncIssues: [WorkoutSessionSetSyncIssue] = []
@@ -213,6 +215,7 @@ struct ActiveWorkoutState: Codable, Equatable {
         self.session = session
         self.workoutTemplate = workoutTemplate
         self.pendingSessionCreation = pendingSessionCreation
+        self.pendingSwapIDs = pendingSwapIDs
         self.pendingSetUpdates = pendingSetUpdates
         self.pendingSessionUpdate = pendingSessionUpdate
         self.syncIssues = syncIssues
@@ -222,6 +225,7 @@ struct ActiveWorkoutState: Codable, Equatable {
         case session
         case workoutTemplate = "workout_template"
         case pendingSessionCreation = "pending_session_creation"
+        case pendingSwapIDs = "pending_swap_ids"
         case pendingSetUpdates = "pending_set_updates"
         case pendingSessionUpdate = "pending_session_update"
         case syncIssues = "sync_issues"
@@ -241,6 +245,7 @@ struct ActiveWorkoutState: Codable, Equatable {
             PendingWorkoutSessionCreation.self,
             forKey: .pendingSessionCreation
         )
+        pendingSwapIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .pendingSwapIDs) ?? []
         pendingSetUpdates = try container.decodeIfPresent(
             [PendingWorkoutSessionSetUpdate].self,
             forKey: .pendingSetUpdates

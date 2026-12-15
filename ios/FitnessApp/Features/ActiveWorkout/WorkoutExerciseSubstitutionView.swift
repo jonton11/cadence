@@ -5,120 +5,123 @@ struct WorkoutExerciseSubstitutionView: View {
     @ObservedObject var viewModel: ActiveWorkoutViewModel
     @State private var searchText = ""
     @State private var isShowingNewExercise = false
-    @State private var savingOptionID: UUID?
+    @State private var exercises: [Exercise] = []
+    @State private var isLoading = true
+    @State private var libraryUnavailable = false
 
     var body: some View {
         NavigationStack {
             List {
-                if let selectedExercise = viewModel.selectedExercise {
-                    Section("Current Exercise") {
-                        LabeledContent(
-                            selectedExercise.selectedExercise.name,
-                            value: selectedExercise.selectedExercise.loadType.label
-                        )
-                    }
+                if let error = viewModel.errorMessage {
+                    Text(error).foregroundStyle(FitnessPalette.danger)
                 }
-
-                Section("Existing Substitutes") {
-                    if filteredOptions.isEmpty {
-                        if searchText.isEmpty {
-                            ContentUnavailableView(
-                                "No Substitutes",
-                                systemImage: "arrow.left.arrow.right"
-                            )
-                        } else {
-                            ContentUnavailableView.search(text: searchText)
-                        }
-                    } else {
-                        ForEach(filteredOptions) { option in
+                if !alternatives.isEmpty {
+                    Section("Saved alternatives") {
+                        ForEach(alternatives) { option in
                             Button {
-                                select(option)
+                                choose(option.exercise, option: option)
                             } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(option.exercise.name)
-                                            .foregroundStyle(.primary)
-                                        Text(option.exercise.loadType.detail(muscleGroup: option.exercise.primaryMuscleGroup))
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-
-                                    Spacer()
-
-                                    if savingOptionID == option.id {
-                                        ProgressView()
-                                    } else {
-                                        Image(systemName: "chevron.right")
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                }
+                                choice(option.exercise.name, detail: option.exercise.primaryMuscleGroup)
                             }
-                            .disabled(savingOptionID != nil)
                         }
                     }
                 }
-
-                Section {
-                    Button {
-                        isShowingNewExercise = true
-                    } label: {
-                        Label("Add New Substitute", systemImage: "plus")
+                if !library.isEmpty {
+                    Section {
+                        ForEach(library) { exercise in
+                            Button {
+                                choose(TemplateExerciseSummary(
+                                    id: exercise.id, name: exercise.name, primaryMuscleGroup: exercise.primaryMuscleGroup,
+                                    loadType: exercise.loadType, archivedAt: exercise.archivedAt
+                                ))
+                            } label: {
+                                choice(exercise.name, detail: exercise.primaryMuscleGroup)
+                            }
+                        }
+                    } header: {
+                        Text("Your exercises")
+                    } footer: {
+                        Text("Your choice becomes a saved alternative. The default stays the same.")
+                    }
+                } else if isLoading && alternatives.isEmpty {
+                    ProgressView()
+                } else if libraryUnavailable && exercises.isEmpty {
+                    Text("Connect to load your exercise library.").foregroundStyle(.secondary)
+                } else if alternatives.isEmpty {
+                    if query.isEmpty {
+                        Text("No other exercises yet.").foregroundStyle(.secondary)
+                    } else {
+                        ContentUnavailableView.search(text: query)
                     }
                 }
-
-                if let errorMessage = viewModel.errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
+                Section {
+                    Button { isShowingNewExercise = true } label: {
+                        Label("Create exercise", systemImage: "plus")
                     }
                 }
             }
-            .navigationTitle("Swap Exercise")
+            .navigationTitle("Swap exercise")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "Search substitutes")
+            .fitnessChrome()
+            .searchable(text: $searchText, prompt: "Find an exercise")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
+                    Button("Cancel") { dismiss() }
                 }
+            }
+            .task {
+                exercises = (try? WorkoutConfigurationStore.live.load()?.exercises) ?? []
+                do {
+                    exercises = try await ExerciseAPIClient.live.listExercises()
+                } catch {
+                    libraryUnavailable = true
+                }
+                isLoading = false
             }
             .sheet(isPresented: $isShowingNewExercise) {
-                NewWorkoutSubstituteView(
-                    startingLoadValue: nil,
-                    progressionIncrement: nil
-                ) { exerciseID, form, startingLoadValue, progressionIncrement in
-                    await viewModel.addAndSelectSubstitute(
-                        exerciseID: exerciseID,
-                        form: form,
-                        startingLoadValue: startingLoadValue,
-                        progressionIncrement: progressionIncrement
+                NewWorkoutSubstituteView(startingLoadValue: nil, progressionIncrement: nil) { id, form, load, increment in
+                    let saved = await viewModel.addAndSelectSubstitute(
+                        exerciseID: id, form: form, startingLoadValue: load, progressionIncrement: increment
                     )
+                    if saved { dismiss() }
+                    return saved
                 }
             }
         }
     }
 
-    private var filteredOptions: [WorkoutTemplateExerciseOption] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            return viewModel.substitutionOptions
-        }
+    private var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-        return viewModel.substitutionOptions.filter { option in
-            option.exercise.name.localizedCaseInsensitiveContains(query) ||
-                option.exercise.primaryMuscleGroup.localizedCaseInsensitiveContains(query)
-        }
+    private var alternatives: [WorkoutTemplateExerciseOption] {
+        viewModel.substitutionOptions.filter { matches($0.exercise.name, group: $0.exercise.primaryMuscleGroup) }
     }
 
-    private func select(_ option: WorkoutTemplateExerciseOption) {
-        savingOptionID = option.id
-        Task {
-            if await viewModel.substituteSelectedExercise(with: option) {
-                dismiss()
+    private var library: [Exercise] {
+        viewModel.libraryChoices(from: exercises).filter { matches($0.name, group: $0.primaryMuscleGroup) }
+    }
+
+    private func matches(_ name: String, group: String) -> Bool {
+        query.isEmpty || name.localizedCaseInsensitiveContains(query) || group.localizedCaseInsensitiveContains(query)
+    }
+
+    private func choice(_ name: String, detail: String) -> some View {
+        HStack {
+            Text(name).foregroundStyle(FitnessPalette.ink)
+            Spacer()
+            if !detail.isEmpty {
+                Text(detail).font(.subheadline).foregroundStyle(FitnessPalette.muted)
             }
-            savingOptionID = nil
         }
+        .frame(minHeight: 36)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(name)
+    }
+
+    private func choose(_ exercise: TemplateExerciseSummary, option: WorkoutTemplateExerciseOption? = nil) {
+        guard viewModel.queueSwap(to: exercise, option: option) else { return }
+        dismiss()
+        Task { await viewModel.retryPendingSync() }
     }
 }
 

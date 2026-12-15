@@ -153,10 +153,9 @@ private struct WorkoutHistoryDetailView: View {
                     }
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(exercise.label)
+                        Text(exercise.selectedExercise.name)
                         if exercise.label != exercise.selectedExercise.name {
-                            Text(exercise.selectedExercise.name)
-                                .textCase(nil)
+                            Text("Planned as \(exercise.label)").font(.caption)
                         }
                     }
                 }

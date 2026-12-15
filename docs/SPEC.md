@@ -520,9 +520,13 @@ Tap a saved workout to preview its exercises, sets, rest times and last
 results. **Edit** changes the reusable template. **Start workout** creates
 a session. The list also offers **Start** directly.
 
-During training, show every exercise on one scrollable screen. Any set can
-be logged in any order, even while resting. Keep a count of logged and
-skipped sets and make it possible to close and resume the workout.
+During training, show every exercise on one scrollable screen. Start in
+template order. Keep unfinished exercises first, with the next set highlighted.
+When the last pending set on an exercise is logged or skipped, move that
+exercise below the remaining work. Keep template order within each group.
+Derive the order again on resume. Leave the saved plan and history order
+unchanged. Any row can be logged in any order, even while resting. Keep a
+count of logged and skipped sets and allow closing and resuming the workout.
 
 ---
 
@@ -569,26 +573,22 @@ Logging and finishing must succeed without a network connection.
 
 ## 15. Exercise Substitution During a Workout
 
-From an active exercise, the user can choose **Swap Exercise**.
+Show **Swap** directly on each exercise until its first set is logged or
+skipped. The picker lists saved alternatives first and other active library
+exercises below. Search both groups by name or muscle group. Exclude the
+current exercise, archived movements and duplicates.
 
-The UI should show:
+Choose a replacement to use its own plan and history for this session.
+Keep the original exercise as the default for the next workout. A library
+choice becomes an allowed alternative on sync. Progression belongs to the
+exercise actually performed. Creating a brand new exercise needs a connection.
 
-```text
-Existing substitutes
-- Incline Smith Press
-- Incline Machine Press
-
-+ Add New Substitute
-```
-
-Selecting an existing substitute:
-
-- replaces the exercise for the current session slot;
-- loads that substitute's own planned/history state;
-- does not overwrite the default exercise's progression;
-- records the substitute as the exercise actually performed.
-
-After the session, the next workout may still default to the template's normal/default exercise.
+Saved alternatives and cached library choices work offline. Persist the
+choice with the session before closing the picker. When the phone reconnects,
+create or recover the session, link any new alternative, and confirm the swap
+before uploading its sets. Preserve local reps, timestamps and completion
+throughout. If Rails reports a different selection, keep the results on the
+phone and flag the conflict.
 
 ---
 

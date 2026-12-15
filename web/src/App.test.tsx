@@ -523,6 +523,65 @@ describe('App', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('saves the workout list order without replacing an unsaved editor draft', async () => {
+    const core = { ...upperTemplate, id: 'template-2', name: 'Core & Arms' }
+    mockJsonResponse({ workout_templates: [core, upperTemplate] })
+    mockJsonResponse({ exercises: [] })
+    mockJsonResponse({
+      workout_templates: [{ ...upperTemplate, lock_version: 1 }, core],
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByText('Upper Body'))
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Draft' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder workouts' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move Upper Body up' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }))
+    await screen.findByRole('button', { name: 'Reorder workouts' })
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/v1/workout_templates/reorder',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          workout_templates: [
+            { id: upperTemplate.id, lock_version: 0 },
+            { id: core.id, lock_version: 0 },
+          ],
+        }),
+      }),
+    )
+    expect(screen.getByLabelText('Name')).toHaveValue('Draft')
+    expect(
+      screen.getAllByText('0 exercises')[0].parentElement,
+    ).toHaveTextContent('Upper Body')
+  })
+
+  it('keeps a rejected order separate from the saved list and reloads on cancel', async () => {
+    const core = { ...upperTemplate, id: 'template-2', name: 'Core & Arms' }
+    mockJsonResponse({ workout_templates: [core, upperTemplate] })
+    mockJsonResponse({ exercises: [] })
+    mockJsonResponse(
+      { errors: [{ code: 'stale', message: 'Workouts changed' }] },
+      409,
+    )
+    mockJsonResponse({ workout_templates: [core, upperTemplate] })
+    render(<App />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Reorder workouts' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Move Upper Body up' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Workouts changed',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel and refresh' }))
+    await screen.findByRole('button', { name: 'Reorder workouts' })
+    expect(
+      screen.getAllByText('0 exercises')[0].parentElement,
+    ).toHaveTextContent('Core & Arms')
+  })
+
   it('renders workout templates from the API', async () => {
     mockJsonResponse({ workout_templates: [upperTemplate], meta: {} })
     mockJsonResponse({ exercises: [inclinePress], meta: {} })

@@ -175,7 +175,7 @@ struct ConnectionSettingsView: View {
                     } else {
                         Text("Paused")
                     }
-                    Text("\(progress.confirmed.formatted()) changes confirmed this sync")
+                    Text("\(progress.confirmed.formatted()) changes checked this sync")
                     if let date = progress.latestSample {
                         Text("Latest sample sent · \(date.formatted(date: .abbreviated, time: .omitted))")
                     }

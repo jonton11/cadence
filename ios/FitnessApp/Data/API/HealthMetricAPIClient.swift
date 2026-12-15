@@ -21,15 +21,19 @@ struct HealthMetricAPIClient: Sendable {
 
     func ingest(
         _ metrics: [HealthMetricUpload],
-        deleting deletedMetricIDs: [UUID] = []
+        deleting deletedMetricIDs: [UUID],
+        kind: HealthMetricKind,
+        importStart: Date?
     ) async throws -> HealthMetricIngestionResult {
-        var request = try configuration.makeRequest(path: "/api/v1/health_metrics")
+        var request = try configuration.makeRequest(path: "/api/v1/health_metrics/changes")
         request.httpMethod = "POST"
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(
             HealthMetricRequestEnvelope(
+                kind: kind,
+                importStart: importStart?.apiTimestamp,
                 healthMetrics: metrics,
                 deletedHealthMetricIDs: deletedMetricIDs
             )
@@ -59,11 +63,15 @@ enum HealthMetricAPIError: Error, Equatable {
 }
 
 private struct HealthMetricRequestEnvelope: Encodable {
+    var kind: HealthMetricKind
+    var importStart: String?
     var healthMetrics: [HealthMetricUpload]
     var deletedHealthMetricIDs: [UUID]
 
     enum CodingKeys: String, CodingKey {
         case healthMetrics = "health_metrics"
+        case kind
+        case importStart = "import_start"
         case deletedHealthMetricIDs = "deleted_health_metric_ids"
     }
 }

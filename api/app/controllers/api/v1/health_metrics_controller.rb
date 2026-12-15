@@ -20,14 +20,58 @@ module Api
         )
       end
 
+      def daily
+        kind = params[:kind]
+        unless HealthMetrics::Daily::KINDS.include?(kind)
+          return render_api_error(status: :unprocessable_content, field: "kind", code: ERROR_CODE_INVALID, message: "Unknown daily metric")
+        end
+
+        zone = ActiveSupport::TimeZone[params[:time_zone]] if params[:time_zone].is_a?(String)
+        unless zone
+          return render_api_error(status: :unprocessable_content, field: "time_zone", code: ERROR_CODE_INVALID, message: "Unknown time zone")
+        end
+
+        render json: { days: HealthMetrics::Daily.new(user: Current.user, kind:, zone:).rows }
+      end
+
       def create
+        ingest
+      end
+
+      # A distinct route prevents an older server from silently ignoring the boundary.
+      def changes
+        kind = params[:kind]
+        unless HealthMetric::METRIC_UNITS.key?(kind)
+          return render_api_error(status: :unprocessable_content, field: "kind", code: ERROR_CODE_INVALID, message: "Unknown metric kind")
+        end
+
+        start = import_start(params[:import_start])
+        if !start && (params.key?(:import_start) || %w[body_weight body_fat_percentage].exclude?(kind))
+          return render_api_error(status: :unprocessable_content, field: "import_start", code: ERROR_CODE_INVALID, message: "Expected an ISO-8601 import start")
+        end
+
+        ingest(kind:, import_start: start)
+      end
+
+      private
+
+      def import_start(value)
+        Time.iso8601(value) if value.is_a?(String) && value.match?(/(?:Z|[+-]\d\d:\d\d)\z/)
+      rescue ArgumentError
+        nil
+      end
+
+      def ingest(kind: nil, import_start: nil)
         changes = health_metric_changes
         return if performed?
 
+        records = changes.fetch(:records)
+        if kind && records.any? { |record| outside_scope?(record, kind, import_start) }
+          return render_api_error(status: :unprocessable_content, field: "health_metrics", code: ERROR_CODE_INVALID, message: "Sample outside import scope")
+        end
+
         result = HealthMetrics::Ingest.call(
-          user: Current.user,
-          records: changes.fetch(:records),
-          deleted_ids: changes.fetch(:deleted_ids)
+          user: Current.user, records:, deleted_ids: changes.fetch(:deleted_ids), kind:, import_start:
         )
         render_collection(
           :health_metrics,
@@ -42,7 +86,9 @@ module Api
         )
       end
 
-      private
+      def outside_scope?(record, kind, start)
+        record[:kind] != kind || (start && record[:started_at] && record[:started_at] < start)
+      end
 
       def health_metric_changes
         payloads = params.fetch(:health_metrics, [])

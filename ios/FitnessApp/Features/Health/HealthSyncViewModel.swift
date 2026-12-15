@@ -8,10 +8,25 @@ final class HealthSyncViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var confirmationMessage: String?
 
+    struct Counts {
+        var created = 0
+        var replayed = 0
+        var removed = 0
+        var unmatched = 0
+
+        var summary: String {
+            var lines = ["\(created.formatted()) new · \(removed.formatted()) removed"]
+            if replayed > 0 { lines.append("\(replayed.formatted()) already synced") }
+            if unmatched > 0 { lines.append("\(unmatched.formatted()) removal requests skipped (no matching synced sample)") }
+            return lines.joined(separator: "\n")
+        }
+    }
+
     struct Progress {
         var kind: HealthMetricKind
         var uploading = false
-        var confirmed = 0
+        var counts = Counts()
+        var confirmed: Int { counts.created + counts.replayed + counts.removed + counts.unmatched }
         var latestSample: Date?
 
         var step: Int { (HealthMetricKind.allCases.firstIndex(of: kind) ?? 0) + 1 }
@@ -24,7 +39,7 @@ final class HealthSyncViewModel: ObservableObject {
     private let healthSyncStore: HealthSyncStore
     private let ingestMetrics: @Sendable (
         [HealthMetricUpload],
-        [UUID]
+        [UUID], HealthMetricKind, Date?
     ) async throws -> HealthMetricIngestionResult
     private let now: @Sendable () -> Date
     private var syncGeneration = 0
@@ -34,9 +49,9 @@ final class HealthSyncViewModel: ObservableObject {
         healthSyncStore: HealthSyncStore = .live,
         ingestMetrics: @escaping @Sendable (
             [HealthMetricUpload],
-            [UUID]
+            [UUID], HealthMetricKind, Date?
         ) async throws -> HealthMetricIngestionResult = {
-            try await HealthMetricAPIClient.live.ingest($0, deleting: $1)
+            try await HealthMetricAPIClient.live.ingest($0, deleting: $1, kind: $2, importStart: $3)
         },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -140,9 +155,10 @@ final class HealthSyncViewModel: ObservableObject {
                 isEnabled = true
             }
 
-            let counts = try await syncChanges(generation: generation)
+            try await syncChanges(generation: generation)
             try ensureCurrentSync(generation)
             let firstRead = lastSyncedAt == nil
+            let summary = progress?.counts.summary
             let confirmed = progress?.confirmed ?? 0
             progress = nil
             let syncedAt = now()
@@ -152,16 +168,15 @@ final class HealthSyncViewModel: ObservableObject {
                 confirmationMessage = "No new samples were available. Check read access in Apple Health if you expected data."
                 return
             }
-            confirmationMessage = syncConfirmation(
-                createdCount: counts.created,
-                deletedCount: counts.deleted
-            )
+            confirmationMessage = confirmed == 0 ? "Health data is up to date." : summary
         } catch {
             guard generation == syncGeneration else {
                 return
             }
             if case HealthMetricAPIError.requestFailed(statusCode: 401) = error {
                 errorMessage = "Check your sign-in to resume Health sync."
+            } else if case HealthMetricAPIError.requestFailed(statusCode: 404) = error {
+                errorMessage = "Update the Fitness server to resume Health sync."
             } else if error is URLError || error is HealthMetricAPIError {
                 errorMessage = "Upload interrupted. Check your server connection and try again."
             } else if progress?.uploading == false {
@@ -172,12 +187,10 @@ final class HealthSyncViewModel: ObservableObject {
         }
     }
 
-    private func syncChanges(generation: Int) async throws -> (created: Int, deleted: Int) {
-        var createdCount = 0
-        var deletedCount = 0
+    private func syncChanges(generation: Int) async throws {
 
         for kind in HealthMetricKind.allCases {
-            progress = Progress(kind: kind, confirmed: progress?.confirmed ?? 0)
+            progress = Progress(kind: kind, counts: progress?.counts ?? Counts())
             let start = healthSyncStore.importStart(for: kind, now: now())
             var anchor = healthSyncStore.anchor(for: kind)
             var hasMore = false
@@ -189,11 +202,12 @@ final class HealthSyncViewModel: ObservableObject {
                 try ensureCurrentSync(generation)
                 if !batch.metrics.isEmpty || !batch.deletedMetricIDs.isEmpty {
                     progress?.uploading = true
-                    let result = try await ingestMetrics(batch.metrics, batch.deletedMetricIDs)
+                    let result = try await ingestMetrics(batch.metrics, batch.deletedMetricIDs, kind, start)
                     try ensureCurrentSync(generation)
-                    createdCount += result.createdCount
-                    deletedCount += result.deletedCount
-                    progress?.confirmed += result.createdCount + result.replayedCount + result.deletedCount
+                    progress?.counts.created += result.createdCount
+                    progress?.counts.replayed += result.replayedCount
+                    progress?.counts.removed += result.deletedCount
+                    progress?.counts.unmatched += batch.deletedMetricIDs.count - result.deletedCount
                     if let end = batch.metrics.map(\.endedAt).max(),
                        let date = try? Date(end, strategy: .iso8601.time(includingFractionalSeconds: true)) {
                         let latest = max(progress?.latestSample ?? date, date)
@@ -212,26 +226,11 @@ final class HealthSyncViewModel: ObservableObject {
                 hasMore = batch.hasMore
             } while hasMore
         }
-
-        return (createdCount, deletedCount)
     }
 
     private func ensureCurrentSync(_ generation: Int) throws {
         guard generation == syncGeneration else {
             throw CancellationError()
-        }
-    }
-
-    private func syncConfirmation(createdCount: Int, deletedCount: Int) -> String {
-        switch (createdCount, deletedCount) {
-        case (0, 0):
-            "Health data is up to date."
-        case (_, 0):
-            "Synced \(createdCount) new health records."
-        case (0, _):
-            "Removed \(deletedCount) deleted health records."
-        default:
-            "Synced \(createdCount) new and removed \(deletedCount) deleted health records."
         }
     }
 }

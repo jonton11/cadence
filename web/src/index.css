@@ -559,6 +559,40 @@ h2 {
   font-size: 0.82rem;
 }
 
+.daily-reading {
+  display: grid;
+  grid-template-columns: 7rem 1fr 7rem;
+  min-height: 46px;
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-reading span {
+  margin: 0;
+}
+
+.daily-reading strong {
+  text-align: right;
+}
+
+.daily-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.daily-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+@media (max-width: 520px) {
+  .daily-reading {
+    gap: 8px;
+    grid-template-columns: auto 1fr auto;
+  }
+}
+
 .health-empty-state {
   margin-top: 0;
   border: 1px dashed var(--line-strong);

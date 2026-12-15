@@ -68,7 +68,7 @@ final class HealthSyncTests: XCTestCase {
                 return HealthSampleBatch(metrics: [], deletedMetricIDs: [], nextAnchor: nil, hasMore: false)
             }
         )
-        let model = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store) { _, _ in
+        let model = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store) { _, _, _, _ in
             HealthMetricIngestionResult(metrics: [], createdCount: 0, replayedCount: 1, deletedCount: 0)
         }
         let sync = Task { await model.setSyncEnabled(true) }
@@ -130,7 +130,8 @@ final class HealthSyncTests: XCTestCase {
             HealthURLProtocolStub.requestHandler = nil
         }
 
-        let result = try await client.ingest([upload], deleting: [deletedMetricID])
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let result = try await client.ingest([upload], deleting: [deletedMetricID], kind: .bodyWeight, importStart: start)
         let request = try XCTUnwrap(requestBox.request)
         let bodyData = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.healthReadData())
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
@@ -138,7 +139,9 @@ final class HealthSyncTests: XCTestCase {
         let deletedMetricIDs = try XCTUnwrap(body["deleted_health_metric_ids"] as? [String])
 
         XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.url?.path, "/api/v1/health_metrics")
+        XCTAssertEqual(request.url?.path, "/api/v1/health_metrics/changes")
+        XCTAssertEqual(body["kind"] as? String, "body_weight")
+        XCTAssertEqual(body["import_start"] as? String, start.apiTimestamp)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=token")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(metrics.first?["id"] as? String, metricID.uuidString)
@@ -181,7 +184,7 @@ final class HealthSyncTests: XCTestCase {
         let viewModel = HealthSyncViewModel(
             healthKitClient: client,
             healthSyncStore: store,
-            ingestMetrics: { metrics, deletedMetricIDs in
+            ingestMetrics: { metrics, deletedMetricIDs, _, _ in
                 await recorder.recordUpload(metrics, deleting: deletedMetricIDs)
                 return HealthMetricIngestionResult(
                     metrics: [],
@@ -204,13 +207,60 @@ final class HealthSyncTests: XCTestCase {
         XCTAssertEqual(viewModel.lastSyncedAt, syncedAt)
         XCTAssertEqual(
             viewModel.confirmationMessage,
-            "Synced 1 new and removed 1 deleted health records."
+            "1 new · 1 removed"
         )
         XCTAssertEqual(store.anchor(for: .bodyWeight), anchor)
         XCTAssertTrue(didRequestAuthorization)
         XCTAssertEqual(uploadedMetrics, [metric])
         XCTAssertEqual(uploadedDeletedMetricIDs, [deletedMetricID])
         XCTAssertEqual(Set(queriedKinds), Set(HealthMetricKind.allCases))
+    }
+
+    @MainActor
+    func testDeletionOnlyPageCarriesWindowAndCountsActualRemovals() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        let start = store.importStart(for: .activeEnergy, now: Date())
+        let client = HealthKitClient(
+            isAvailable: { true }, requestAuthorization: {},
+            changes: { kind, _, _ in
+                HealthSampleBatch(metrics: [], deletedMetricIDs: kind == .activeEnergy ? [UUID(), UUID(), UUID()] : [],
+                                  nextAnchor: Data([1]), hasMore: false)
+            }
+        )
+        let model = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store) { metrics, ids, kind, lowerBound in
+            XCTAssertEqual(kind, .activeEnergy)
+            XCTAssertEqual(lowerBound, start)
+            XCTAssertTrue(metrics.isEmpty)
+            XCTAssertEqual(ids.count, 3)
+            return HealthMetricIngestionResult(metrics: [], createdCount: 0, replayedCount: 0, deletedCount: 1)
+        }
+        await model.setSyncEnabled(true)
+        XCTAssertEqual(model.confirmationMessage, "0 new · 1 removed\n2 removal requests skipped (no matching synced sample)")
+        XCTAssertEqual(store.anchor(for: .activeEnergy), Data([1]))
+    }
+
+    @MainActor
+    func testOldServerDoesNotFallBackToUnboundedDeletions() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        store.saveAnchor(Data([1]), for: .steps)
+        let client = HealthKitClient(
+            isAvailable: { true }, requestAuthorization: {},
+            changes: { kind, _, _ in
+                HealthSampleBatch(metrics: [], deletedMetricIDs: kind == .steps ? [UUID()] : [],
+                                  nextAnchor: Data([2]), hasMore: false)
+            }
+        )
+        let model = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store) { _, _, _, _ in
+            throw HealthMetricAPIError.requestFailed(statusCode: 404)
+        }
+        await model.setSyncEnabled(true)
+        XCTAssertEqual(model.errorMessage, "Update the Fitness server to resume Health sync.")
+        XCTAssertEqual(store.anchor(for: .steps), Data([1]))
+        XCTAssertNil(store.lastSyncedAt)
     }
 
     @MainActor
@@ -236,7 +286,7 @@ final class HealthSyncTests: XCTestCase {
         let viewModel = HealthSyncViewModel(
             healthKitClient: client,
             healthSyncStore: store,
-            ingestMetrics: { _, _ in throw HealthSyncTestError.uploadFailed }
+            ingestMetrics: { _, _, _, _ in throw HealthSyncTestError.uploadFailed }
         )
 
         await viewModel.setSyncEnabled(true)
@@ -319,7 +369,7 @@ final class HealthSyncTests: XCTestCase {
         let viewModel = HealthSyncViewModel(
             healthKitClient: client,
             healthSyncStore: store,
-            ingestMetrics: { metrics, deletedMetricIDs in
+            ingestMetrics: { metrics, deletedMetricIDs, _, _ in
                 await recorder.recordUpload(metrics, deleting: deletedMetricIDs)
                 return HealthMetricIngestionResult(
                     metrics: [],

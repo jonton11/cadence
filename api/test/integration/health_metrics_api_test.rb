@@ -1,6 +1,14 @@
 require "test_helper"
 
 class HealthMetricsApiTest < AuthenticatedApiTest
+  test "filters sample payloads and deletion IDs from Rails request logs" do
+    payload = health_metrics_payload.merge(deleted_health_metric_ids: [ SecureRandom.uuid ])
+    post "/api/v1/health_metrics", params: payload
+    assert_response :created
+    assert_equal "[FILTERED]", request.filtered_parameters.fetch("health_metrics")
+    assert_equal "[FILTERED]", request.filtered_parameters.fetch("deleted_health_metric_ids")
+  end
+
   test "ingests an atomic batch of normalized health metrics" do
     assert_difference -> { HealthMetric.count }, 2 do
       post "/api/v1/health_metrics", params: health_metrics_payload
@@ -87,6 +95,66 @@ class HealthMetricsApiTest < AuthenticatedApiTest
     assert HealthMetric.exists?(other_metric.id)
   end
 
+  test "limits scoped deletions to matching records starting inside the import window" do
+    start = Time.utc(2026, 11, 16, 7)
+    prior = create_health_metric(kind: "steps", ended_at: start + 30.minutes)
+    current = create_health_metric(kind: "steps", ended_at: start + 1.hour)
+    unrelated = create_health_metric(kind: "active_energy", unit: "kcal", ended_at: start + 1.hour)
+    payload = {
+      kind: "steps", import_start: start.iso8601,
+      deleted_health_metric_ids: [ prior.id, current.id, unrelated.id, SecureRandom.uuid ]
+    }
+
+    [ 1, 0 ].each do |expected|
+      post "/api/v1/health_metrics/changes", params: payload
+      assert_response :ok
+      assert_equal expected, response.parsed_body.dig("meta", "deleted")
+    end
+    assert HealthMetric.exists?(prior.id)
+    assert HealthMetric.exists?(unrelated.id)
+    assert_not HealthMetric.exists?(current.id)
+  end
+
+  test "rejects missing or invalid bounds and mismatched samples before deleting" do
+    record = create_health_metric(kind: "steps", ended_at: Time.utc(2026, 12, 15))
+    base = { kind: "steps", deleted_health_metric_ids: [ record.id ] }
+    post "/api/v1/health_metrics/changes", params: base
+    assert_response :unprocessable_content
+    assert HealthMetric.exists?(record.id)
+
+    [ nil, "invalid", "2026-11-16T07:00:00", "2026-11-16T07:00:00Z" ].each do |start|
+      post "/api/v1/health_metrics/changes", params: base.merge(import_start: start, health_metrics: [ health_metric_payload ])
+      assert_response :unprocessable_content
+      assert HealthMetric.exists?(record.id)
+    end
+    post "/api/v1/health_metrics/changes", params: base.merge(kind: "body_weight", health_metrics: [ health_metric_payload ])
+    assert_response :unprocessable_content
+    assert HealthMetric.exists?(record.id)
+  end
+
+  test "saves new samples alongside removals and ignores duplicate samples on retry" do
+    current = create_health_metric(kind: "steps", ended_at: Time.utc(2026, 12, 15))
+    changes = {
+      kind: "steps", import_start: "2026-10-10T08:00:00.000Z",
+      health_metrics: [ health_metric_payload ], deleted_health_metric_ids: [ current.id ]
+    }
+    post "/api/v1/health_metrics/changes", params: changes
+    assert_response :created
+    assert_equal({ "created" => 1, "replayed" => 0, "deleted" => 1 }, response.parsed_body.fetch("meta"))
+    assert_equal "[FILTERED]", request.filtered_parameters.fetch("health_metrics")
+    assert_equal "[FILTERED]", request.filtered_parameters.fetch("deleted_health_metric_ids")
+
+    post "/api/v1/health_metrics/changes", params: changes
+    assert_response :ok
+    assert_equal({ "created" => 0, "replayed" => 1, "deleted" => 0 }, response.parsed_body.fetch("meta"))
+  end
+
+  test "accepts weight changes without a start date" do
+    post "/api/v1/health_metrics/changes", params: { kind: "body_weight", health_metrics: [ health_metrics_payload[:health_metrics].first ] }
+    assert_response :created
+    assert_equal 1, response.parsed_body.dig("meta", "created")
+  end
+
   test "ignores a client supplied source" do
     payload = health_metrics_payload
     payload[:health_metrics].first[:source] = "oura"
@@ -139,6 +207,57 @@ class HealthMetricsApiTest < AuthenticatedApiTest
     body = response.parsed_body
     assert_equal [ newest.id ], body.fetch("health_metrics").pluck("id")
     assert_equal({ "limit" => 1, "offset" => 0, "total" => 2 }, body.fetch("meta"))
+  end
+
+  test "daily steps cover all pages in local time and distinguish zero from missing" do
+    travel_to Time.utc(2026, 3, 9, 2) do
+      midnight = Time.utc(2026, 3, 8, 8)
+      9.times { create_health_metric(kind: "steps", ended_at: midnight + 1.hour) }
+      create_health_metric(kind: "steps", ended_at: midnight)
+      create_health_metric(kind: "steps", ended_at: midnight + 23.hours)
+      create_health_metric(kind: "steps", ended_at: midnight - 48.hours).update!(value: 0)
+      create_health_metric(kind: "active_energy", unit: "kcal", ended_at: midnight + 1.hour)
+      get "/api/v1/health_metrics/daily", params: { kind: "steps", time_zone: "America/Vancouver" }
+      assert_response :ok
+      rows = response.parsed_body.fetch("days")
+      assert_equal 7, rows.size
+      assert_equal({ "date" => "2026-03-08", "value" => 9 }, rows.first)
+      assert_equal [ 9, 1, nil, 0, nil, nil, nil ], rows.pluck("value")
+    end
+  end
+
+  test "daily energy is scoped to the user and preserves fractional samples" do
+    other = User.create!(email_address: "other@example.com", password: "password-long-enough")
+    travel_to Time.utc(2026, 12, 15, 14) do
+      2.times do
+        create_health_metric(kind: "active_energy", unit: "kcal", ended_at: Time.current).update!(value: 0.6)
+      end
+      create_health_metric(user: other, kind: "active_energy", unit: "kcal", ended_at: Time.current)
+      get "/api/v1/health_metrics/daily", params: { kind: "active_energy", time_zone: "UTC" }
+      assert_response :ok
+      assert_equal 1.2, response.parsed_body.dig("days", 0, "value")
+    end
+  end
+
+  test "nightly sleep merges overlap and clips at local evening and noon across a clock change" do
+    travel_to Time.utc(2026, 3, 8, 22) do
+      first = Time.utc(2026, 3, 8, 2)
+      [ [ -1, 1 ], [ 4, 10 ], [ 5, 6 ], [ 8, 12 ], [ 16, 18 ], [ 19, 20 ] ].each do |left, right|
+        create_health_metric(kind: "sleep_duration", unit: "minutes", ended_at: first + right.hours)
+          .update!(started_at: first + left.hours)
+      end
+      get "/api/v1/health_metrics/daily", params: { kind: "sleep_duration", time_zone: "America/Vancouver" }
+      assert_response :ok
+      assert_equal 600, response.parsed_body.dig("days", 0, "value")
+      assert_nil response.parsed_body.dig("days", 1, "value")
+    end
+  end
+
+  test "daily totals reject invalid zones and unsupported kinds" do
+    get "/api/v1/health_metrics/daily", params: { kind: "steps", time_zone: "Unknown" }
+    assert_response :unprocessable_content
+    get "/api/v1/health_metrics/daily", params: { kind: "body_weight", time_zone: "UTC" }
+    assert_response :unprocessable_content
   end
 
   private

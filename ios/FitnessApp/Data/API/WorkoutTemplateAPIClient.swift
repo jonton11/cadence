@@ -28,6 +28,20 @@ struct WorkoutTemplateAPIClient {
         return envelope.workoutTemplates
     }
 
+    func reorder(_ templates: [WorkoutTemplate]) async throws -> [WorkoutTemplate] {
+        struct Entry: Encodable {
+            let id: String
+            let lock_version: Int
+        }
+        let entries = templates.map { Entry(id: $0.id.uuidString.lowercased(), lock_version: $0.lockVersion) }
+        let envelope: WorkoutTemplateListEnvelope = try await request(
+            path: "/api/v1/workout_templates/reorder",
+            method: "PATCH",
+            body: ["workout_templates": entries]
+        )
+        return envelope.workoutTemplates
+    }
+
     func getWorkoutSuggestion() async throws -> WorkoutSuggestion? {
         var request = try configuration.makeRequest(path: "/api/v1/workout_suggestion")
         request.httpMethod = "GET"

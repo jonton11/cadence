@@ -12,6 +12,8 @@ final class WorkoutTemplatesViewModel: ObservableObject {
     @Published private(set) var startingTemplateID: UUID?
     @Published var errorMessage: String?
 
+    private var refreshID: UUID?
+    private var isSavingOrder = false
     private let templateAPIClient: WorkoutTemplateAPIClient
     private let exerciseAPIClient: ExerciseAPIClient
     private let activeWorkoutStore: ActiveWorkoutStore
@@ -36,6 +38,9 @@ final class WorkoutTemplatesViewModel: ObservableObject {
     }
 
     func load() async {
+        guard !isSavingOrder else { return }
+        let id = UUID()
+        refreshID = id
         libraryStatus = .loading
         errorMessage = nil
         refreshActiveSession()
@@ -59,6 +64,7 @@ final class WorkoutTemplatesViewModel: ObservableObject {
             async let fetchedTemplates = templateAPIClient.listWorkoutTemplates()
             async let fetchedExercises = exerciseAPIClient.listExercises()
             let (templates, exercises) = try await (fetchedTemplates, fetchedExercises)
+            guard refreshID == id else { return }
             let configuration = WorkoutConfigurationSnapshot(templates: templates, exercises: exercises)
             self.templates = configuration.templates
             self.exercises = configuration.exercises
@@ -69,7 +75,22 @@ final class WorkoutTemplatesViewModel: ObservableObject {
                 errorMessage = "Could not save workout templates for offline use."
             }
         } catch {
+            guard refreshID == id else { return }
             libraryStatus = .offline
+        }
+    }
+
+    func saveOrder(_ order: [WorkoutTemplate]) async throws {
+        isSavingOrder = true
+        defer { isSavingOrder = false }
+        templates = try await templateAPIClient.reorder(order)
+        refreshID = nil
+        libraryStatus = .ready
+        errorMessage = nil
+        do {
+            try configurationStore.save(WorkoutConfigurationSnapshot(templates: templates, exercises: exercises))
+        } catch {
+            errorMessage = "Order saved. Refresh Workouts to save it for offline use."
         }
     }
 
@@ -184,8 +205,6 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         } else {
             templates.append(template)
         }
-
-        templates.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }
 

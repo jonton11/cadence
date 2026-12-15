@@ -64,7 +64,24 @@ struct WorkoutSessionExercise: Codable, Equatable, Identifiable {
     }
 }
 
+extension WorkoutSession {
+    var trainingOrder: [WorkoutSessionExercise] {
+        exercises.sorted { lhs, rhs in
+            if lhs.hasRemainingSets != rhs.hasRemainingSets { return lhs.hasRemainingSets }
+            return lhs.position < rhs.position
+        }
+    }
+}
+
 extension WorkoutSessionExercise {
+    var hasRemainingSets: Bool {
+        workoutSessionSets.contains { $0.completionState == .pending }
+    }
+
+    func setNumber(for set: WorkoutSessionSet) -> Int {
+        1 + workoutSessionSets.filter { $0.setType == set.setType && $0.position < set.position }.count
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 

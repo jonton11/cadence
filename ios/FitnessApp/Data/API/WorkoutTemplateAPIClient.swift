@@ -101,9 +101,11 @@ struct WorkoutTemplateAPIClient {
 
         let (data, response) = try await session.data(for: request)
 
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200..<300).contains(httpResponse.statusCode) else {
+        guard let httpResponse = response as? HTTPURLResponse else {
             throw WorkoutTemplateAPIError.requestFailed
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw WorkoutTemplateAPIError.rejected(statusCode: httpResponse.statusCode)
         }
 
         return try JSONDecoder().decode(Response.self, from: data)
@@ -112,6 +114,7 @@ struct WorkoutTemplateAPIClient {
 
 enum WorkoutTemplateAPIError: Error {
     case requestFailed
+    case rejected(statusCode: Int)
 }
 
 private struct WorkoutTemplateListEnvelope: Decodable {

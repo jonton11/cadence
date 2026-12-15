@@ -516,112 +516,79 @@ The next workout should feel pre-populated, but the implementation may generate 
 
 ## 12. Active Workout UX
 
-The user must be able to perform exercises in any order.
+Tap a saved workout to preview its exercises, sets, rest times and last
+results. **Edit** changes the reusable template. **Start workout** creates
+a session. The list also offers **Start** directly.
 
-The app must not force:
-
-```text
-Exercise 1
-then Exercise 2
-then Exercise 3
-```
-
-The active workout behaves like a completion list.
-
-Example:
-
-```text
-Upper
-
-○ Flat Barbell Bench Press
-○ Incline Dumbbell Press
-○ Overhead Machine Press
-○ Weighted Pull-Ups
-○ Cable Lateral Raises
-```
-
-Tapping any exercise opens its current set.
-
-This is important because equipment may be occupied.
+During training, show every exercise on one scrollable screen. Start in
+template order. Keep unfinished exercises first, with the next set highlighted.
+When the last pending set on an exercise is logged or skipped, move that
+exercise below the remaining work. Keep template order within each group.
+Derive the order again on resume. Leave the saved plan and history order
+unchanged. Any row can be logged in any order, even while resting. Keep a
+count of logged and skipped sets and allow closing and resuming the workout.
 
 ---
 
 ## 13. Primary Set Logging Interaction
 
-Optimize for one-handed, minimal-input gym usage.
+Show planned and performed values side by side. For example, during
+Incline Dumbbell Press with two minutes of rest, the first working set
+below used the new 55 lb target.
 
-Primary screen should answer:
+| Set | Target | Last time | Reps | lb |
+| --- | --- | --- | --- | --- |
+| W1 | 4–6 | 6 × 25 | 6 | 25 |
+| 1 | 5–8 | 8 × 50 | 7 | 55 |
+| 2 | 5–8 | 8 × 50 | — | 55 |
 
-- what exercise am I doing?
-- what set am I on?
-- what is the target?
-- how many reps did I do?
-
-Example:
-
-```text
-Incline Dumbbell Press
-
-Set 2 of 3
-Target: 65 lb × 5–8
-
-Reps
-[-]  7  [+]
-
-[ Save Set ]
-```
-
-The planned load is prefilled.
-
-Normally the user changes only reps.
-
-Weight/load is editable, but secondary.
-
-The "last performance" may be available as secondary/expandable context, but it is not required in the primary layout.
+- Tap a reps cell, then the number performed to save the set immediately.
+  **Other** accepts a different count, including a missed target.
+- Prefill the planned load. Use the previous actual load if there is no
+  plan. Allow a weight change for an individual set. Bodyweight and
+  unweighted exercises need only reps.
+- Tap a logged set to correct it while the session is active. Preserve
+  its completion time and the other rows.
+- **Last time** shows actual reps and load from the most recent completed
+  workout with that exercise and load type. Match by prescription or
+  by position within warm-ups and working sets separately. Leave unmatched
+  and skipped rows blank. Never present a planned weight as a past lift.
+- Expand the date to compare up to three recent performances. The phone
+  caches up to 50 recent completed workouts and includes local completions
+  still waiting to sync. This context is available offline. Rails continues
+  to calculate progression when connected.
 
 ---
 
 ## 14. Rest Timer
 
-Saving a completed set starts the configured rest timer automatically.
+Saving a new set locally starts the configured rest timer. Show the countdown
+and **End rest** below the workout. Keep the set rows available. Corrections
+do not restart the timer. When all rows are logged or skipped, show
+**Finish workout**. The workout menu also allows finishing early.
 
-Example:
-
-```text
-✓ 65 lb × 7 saved
-
-Rest
-2:59
-```
-
-The timer is presentation/device behavior.
-
-Saving the set must succeed locally even if the server is unreachable.
+Logging and finishing must succeed without a network connection.
 
 ---
 
 ## 15. Exercise Substitution During a Workout
 
-From an active exercise, the user can choose **Swap Exercise**.
+Show **Swap** directly on each exercise until its first set is logged or
+skipped. The picker lists saved alternatives first and other active library
+exercises below. Search both groups by name or muscle group. Exclude the
+current exercise, archived movements and duplicates.
 
-The UI should show:
+Choose a replacement to use its own plan and history for this session.
+Keep the original exercise as the default for the next workout. A library
+choice becomes an allowed alternative on sync. Progression belongs to the
+exercise actually performed. Creating a brand new exercise needs a connection.
 
-```text
-Existing substitutes
-- Incline Smith Press
-- Incline Machine Press
-
-+ Add New Substitute
-```
-
-Selecting an existing substitute:
-
-- replaces the exercise for the current session slot;
-- loads that substitute's own planned/history state;
-- does not overwrite the default exercise's progression;
-- records the substitute as the exercise actually performed.
-
-After the session, the next workout may still default to the template's normal/default exercise.
+Saved alternatives and cached library choices work offline. Persist the
+choice with the session before closing the picker. When the phone reconnects,
+create or recover the session, link any new alternative, and confirm the swap
+before uploading its sets. Preserve local reps, timestamps and completion
+throughout. If Rails reports a different selection, keep the results on the
+phone and flag the conflict.
 
 ---
 
@@ -1047,8 +1014,9 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 
 ### History
 
-- Review workout sessions, including local completions awaiting sync,
-  and open routine history.
+- Review workouts and open routine history. When the server is unreachable,
+  identify the view as offline and show recent saved workouts alongside
+  pending completions. Keep sync issues visible.
 
 ### Settings
 
@@ -1225,12 +1193,11 @@ Web primarily manages:
 
 ### Local save behavior
 
-`Save Set` must:
+Saving a set follows these steps.
 
-1. persist locally immediately;
-2. update UI immediately;
-3. enqueue sync;
-4. never wait on network before acknowledging the set.
+1. Persist the result and its queued change together on the phone.
+2. Show the result immediately after the local save succeeds.
+3. Retry sync separately so the network never delays confirmation.
 
 ### Sync outbox
 

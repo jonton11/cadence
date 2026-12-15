@@ -10,6 +10,10 @@ struct WorkoutHistoryView: View {
                 if let errorMessage = viewModel.errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
+                } else if viewModel.isOffline {
+                    Label("Offline · Showing workouts saved on this iPhone", systemImage: "icloud.slash")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
 
                 if let state = viewModel.cancellationSyncState {
@@ -70,7 +74,7 @@ struct WorkoutHistoryView: View {
                 } else if !viewModel.isLoading &&
                             viewModel.entries.isEmpty &&
                             viewModel.cancellationSyncState == nil &&
-                            viewModel.errorMessage == nil {
+                            viewModel.errorMessage == nil && !viewModel.isOffline {
                     ContentUnavailableView(
                         "No Workouts Yet",
                         systemImage: "clock.arrow.circlepath",
@@ -79,6 +83,7 @@ struct WorkoutHistoryView: View {
                 }
             }
             .navigationTitle("History")
+            .navigationBarTitleDisplayMode(.inline)
             .fitnessChrome()
             .refreshable {
                 await viewModel.load()
@@ -142,14 +147,15 @@ private struct WorkoutHistoryDetailView: View {
             ForEach(entry.session.exercises.sorted { $0.position < $1.position }) { exercise in
                 Section {
                     ForEach(exercise.workoutSessionSets.sorted { $0.position < $1.position }) { set in
-                        WorkoutHistorySetRow(set: set, loadType: exercise.selectedExercise.loadType)
+                        WorkoutHistorySetRow(
+                            set: set, number: exercise.setNumber(for: set), loadType: exercise.selectedExercise.loadType
+                        )
                     }
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(exercise.label)
+                        Text(exercise.selectedExercise.name)
                         if exercise.label != exercise.selectedExercise.name {
-                            Text(exercise.selectedExercise.name)
-                                .textCase(nil)
+                            Text("Planned as \(exercise.label)").font(.caption)
                         }
                     }
                 }
@@ -162,6 +168,7 @@ private struct WorkoutHistoryDetailView: View {
 
 private struct WorkoutHistorySetRow: View {
     let set: WorkoutSessionSet
+    let number: Int
     let loadType: LoadType
 
     var body: some View {
@@ -171,7 +178,7 @@ private struct WorkoutHistorySetRow: View {
                 .frame(width: 20)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Set \(set.position)")
+                Text(set.setType == .warmup ? "Warm-up \(number)" : "Set \(number)")
                     .font(.body.weight(.medium))
                 Text("Target \(set.targetRepMin)-\(set.targetRepMax) reps")
                     .font(.caption)

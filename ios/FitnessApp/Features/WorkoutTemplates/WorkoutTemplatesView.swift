@@ -4,10 +4,11 @@ struct WorkoutTemplatesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = WorkoutTemplatesViewModel()
     @State private var editor: EditorDestination<WorkoutTemplate>?
+    @State private var path: [UUID] = []
     @State private var activeWorkoutSession: WorkoutSession?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if let errorMessage = viewModel.errorMessage {
                     Text(errorMessage).foregroundStyle(FitnessPalette.danger)
@@ -54,6 +55,19 @@ struct WorkoutTemplatesView: View {
                     }
                 }
             }
+            .navigationDestination(for: UUID.self) { id in
+                if let template = viewModel.templates.first(where: { $0.id == id }) {
+                    WorkoutPreview(template: template, canStart: viewModel.activeSession == nil) {
+                        Task {
+                            if let session = await viewModel.startWorkout(template: template) {
+                                activeWorkoutSession = session
+                            }
+                        }
+                    } edit: {
+                        editor = .edit(template)
+                    }
+                }
+            }
             .navigationTitle("Workouts")
             .navigationBarTitleDisplayMode(.inline)
             .fitnessChrome()
@@ -73,7 +87,10 @@ struct WorkoutTemplatesView: View {
             .sheet(item: $editor) { destination in
                 WorkoutTemplateFormView(template: destination.record, viewModel: viewModel)
             }
-            .sheet(item: $activeWorkoutSession, onDismiss: viewModel.refreshActiveSession) { session in
+            .sheet(item: $activeWorkoutSession, onDismiss: {
+                viewModel.refreshActiveSession()
+                path.removeAll()
+            }) { session in
                 NavigationStack {
                     ActiveWorkoutView(session: session, workoutTemplate: viewModel.activeWorkoutTemplate)
                 }
@@ -88,7 +105,11 @@ struct WorkoutTemplatesView: View {
     private func workoutRow(_ template: WorkoutTemplate) -> some View {
         HStack(spacing: 12) {
             Button {
-                editor = .edit(template)
+                if template.canStart {
+                    path.append(template.id)
+                } else {
+                    editor = .edit(template)
+                }
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(template.name).font(.headline).foregroundStyle(FitnessPalette.ink)
@@ -99,7 +120,7 @@ struct WorkoutTemplatesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Edit workout")
+            .accessibilityHint(template.canStart ? "Preview workout" : "Edit workout")
             if template.canStart && viewModel.activeSession == nil {
                 Button("Start") {
                     Task { activeWorkoutSession = await viewModel.startWorkout(template: template) }

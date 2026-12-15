@@ -1,7 +1,29 @@
+import HealthKit
 import XCTest
 @testable import FitnessApp
 
 final class HealthSyncTests: XCTestCase {
+    func testLastNightCountsOnlyUniqueAsleepTimeWithinLocalWindow() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Vancouver"))
+        let morning = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 9)))
+        let window = try XCTUnwrap(TodayHealth.sleepWindow(now: morning, calendar: calendar))
+        XCTAssertEqual(window.duration, 14 * 3600) // Spring forward
+        XCTAssertEqual(window.end, morning)
+        let later = try XCTUnwrap(TodayHealth.sleepWindow(now: morning.addingTimeInterval(18000), calendar: calendar))
+        XCTAssertEqual(calendar.component(.hour, from: later.end), 12)
+        func sample(_ stage: HKCategoryValueSleepAnalysis, _ start: Double, _ end: Double) -> HKCategorySample {
+            HKCategorySample(type: HKCategoryType(.sleepAnalysis), value: stage.rawValue,
+                             start: window.start.addingTimeInterval(start * 3600),
+                             end: window.start.addingTimeInterval(end * 3600))
+        }
+        let ignored = [sample(.inBed, 0, 14), sample(.awake, 8, 9)]
+        XCTAssertNil(TodayHealth.minutesAsleep(ignored, in: window))
+        let slept = [sample(.asleepCore, 5, 8), sample(.asleepDeep, 6, 7), sample(.asleepUnspecified, -1, 6),
+                     sample(.asleepREM, 13, 15)]
+        XCTAssertEqual(TodayHealth.minutesAsleep(ignored + slept, in: window), 9 * 60)
+    }
+
     func testBackfillWindowSurvivesRelaunchAndTimeOffline() throws {
         let defaults = try makeDefaults()
         defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }

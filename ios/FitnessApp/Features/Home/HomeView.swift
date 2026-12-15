@@ -8,30 +8,39 @@ struct HomeView: View {
     @State private var presentedKind: ActivityKind?
     @State private var creatingWorkout = false
     @State private var activeWorkoutSession: WorkoutSession?
+    @State private var rotation: WorkoutRotation?
+    @State private var editingRotation = false
+    @State private var recent: [WorkoutSession] = []
+    @State private var health = TodayHealth()
+    @State private var date = Date.now
+    private let healthEnabled: Bool
     private let onShowWorkouts: () -> Void
 
     init(
         activityViewModel: ActivitiesViewModel = ActivitiesViewModel(),
         workoutViewModel: WorkoutTemplatesViewModel = WorkoutTemplatesViewModel(),
         suggestionViewModel: WorkoutSuggestionViewModel = WorkoutSuggestionViewModel(),
+        healthEnabled: Bool = false,
         onShowWorkouts: @escaping () -> Void = {}
     ) {
         _activityViewModel = StateObject(wrappedValue: activityViewModel)
         _workoutViewModel = StateObject(wrappedValue: workoutViewModel)
         _suggestionViewModel = StateObject(wrappedValue: suggestionViewModel)
+        self.healthEnabled = healthEnabled
         self.onShowWorkouts = onShowWorkouts
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 16) {
                     dateHeader
                     training
                     if let message = workoutViewModel.errorMessage {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(FitnessPalette.danger)
                     }
+                    if healthEnabled { TodayHealthTiles(health: health) }
                     journalActions
                     recentActivitySection
                 }
@@ -44,10 +53,26 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .refreshable {
+                date = .now
                 await refresh()
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                date = .now
+            }
+            .task(id: healthEnabled && scenePhase == .active ? date : nil) {
+                guard healthEnabled, scenePhase == .active else { return }
+                let snapshot = await TodayHealth.read()
+                if !Task.isCancelled { health = snapshot }
+            }
+            .onChange(of: healthEnabled) { _, enabled in
+                if !enabled { health = TodayHealth() }
+            }
             .task(id: scenePhase) {
-                if scenePhase == .active { await ActiveWorkoutStore.live.refreshRecentWorkouts() }
+                guard scenePhase == .active else { return }
+                date = .now
+                reloadLocal()
+                await ActiveWorkoutStore.live.refreshRecentWorkouts()
+                reloadLocal()
             }
             .task {
                 await activityViewModel.load()
@@ -56,6 +81,9 @@ struct HomeView: View {
                 guard scenePhase == .active else { return }
                 await workoutViewModel.load()
                 await suggestionViewModel.load()
+            }
+            .sheet(isPresented: $editingRotation, onDismiss: reloadLocal) {
+                RotationEditor(rotation: rotation, templates: ready, previous: recent.first?.workoutTemplateID)
             }
             .sheet(isPresented: $creatingWorkout) {
                 WorkoutTemplateFormView(template: nil, viewModel: workoutViewModel)
@@ -75,6 +103,7 @@ struct HomeView: View {
                     )
                 }
                 .onDisappear {
+                    reloadLocal()
                     workoutViewModel.refreshActiveSession()
                     Task {
                         await suggestionViewModel.load()
@@ -85,14 +114,24 @@ struct HomeView: View {
     }
 
     private var dateHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Today")
-                .font(.largeTitle.bold())
-                .foregroundStyle(FitnessPalette.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.subheadline)
-                .foregroundStyle(FitnessPalette.muted)
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Today")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(FitnessPalette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
+            Spacer()
+            if !ready.isEmpty || rotation != nil {
+                Button { editingRotation = true } label: {
+                    Label("Rotation", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+            }
         }
     }
 
@@ -111,9 +150,15 @@ struct HomeView: View {
             } retry: {
                 Task { await refresh() }
             }
+        } else if rotation != nil && nextWorkout == nil {
+            trainingCard(
+                heading: "Rotation", title: "Workout unavailable",
+                detail: "Choose another workout or update your rotation.",
+                actionTitle: "Update rotation", icon: "arrow.triangle.2.circlepath"
+            ) { editingRotation = true }
         } else if let template = nextWorkout {
             trainingCard(
-                heading: workoutViewModel.libraryStatus == .offline ? "Saved on this phone" : "Up next",
+                heading: workoutHeading,
                 title: template.name, detail: template.summary, actionTitle: "Start workout"
             ) {
                 Task { activeWorkoutSession = await workoutViewModel.startWorkout(template: template) }
@@ -129,13 +174,32 @@ struct HomeView: View {
         }
     }
 
-    private var nextWorkout: WorkoutTemplate? {
-        let ready = workoutViewModel.templates.filter(\.canStart)
-        if ready.count == 1 { return ready.first }
+    private func reloadLocal() {
+        rotation = try? WorkoutRotation.load()
+        recent = Array(ActiveWorkoutStore.live.recentWorkouts().sessions.prefix(3))
+    }
+
+    private var ready: [WorkoutTemplate] {
+        workoutViewModel.templates.filter { $0.archivedAt == nil && $0.canStart }
+    }
+
+    private var suggested: WorkoutTemplate? {
         guard workoutViewModel.libraryStatus == .ready, let suggestion = suggestionViewModel.suggestion else {
             return nil
         }
         return ready.first { $0.id == suggestion.workoutTemplateID }
+    }
+
+    private var nextWorkout: WorkoutTemplate? {
+        if let rotation { return ready.first { $0.id == rotation.next?.templateID } }
+        return suggested ?? ready.first
+    }
+
+    private var workoutHeading: String {
+        if let rotation, let index = rotation.steps.firstIndex(where: { $0.id == rotation.nextID }) {
+            return "Up next · \(index + 1) of \(rotation.steps.count)"
+        }
+        return suggested == nil ? "Saved workout" : "Suggested"
     }
 
     private func trainingCard(
@@ -143,9 +207,18 @@ struct HomeView: View {
         icon: String = "play.fill", action: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(heading)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FitnessPalette.accent)
+            HStack {
+                Text(heading)
+                Spacer()
+                if workoutViewModel.activeSession == nil && !ready.isEmpty {
+                    Button("Choose another", action: onShowWorkouts)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, -12)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(FitnessPalette.accent)
             Text(title)
                 .font(.title.bold())
                 .foregroundStyle(FitnessPalette.ink)
@@ -220,21 +293,58 @@ struct HomeView: View {
         .tint(FitnessPalette.muted)
     }
 
+    private enum Entry: Identifiable {
+        case activity(Activity)
+        case workout(WorkoutSession)
+
+        var id: UUID {
+            switch self {
+            case .activity(let activity): activity.id
+            case .workout(let session): session.id
+            }
+        }
+
+        var startedAt: String {
+            switch self {
+            case .activity(let activity): activity.startedAt
+            case .workout(let session): session.startedAt
+            }
+        }
+    }
+
     @ViewBuilder
     private var recentActivitySection: some View {
         if let message = activityViewModel.errorMessage, workoutViewModel.libraryStatus == .ready {
             Text(message).font(.footnote).foregroundStyle(FitnessPalette.muted)
         }
-        if !activityViewModel.activities.isEmpty {
+        let entries = (activityViewModel.activities.map(Entry.activity) + recent.map(Entry.workout))
+            .sorted { $0.startedAt > $1.startedAt }
+        if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Recent entries")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(FitnessPalette.ink)
 
                 VStack(spacing: 0) {
-                    ForEach(activityViewModel.activities) { activity in
-                        ActivityRow(activity: activity)
-                        if activity.id != activityViewModel.activities.last?.id {
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .activity(let activity): ActivityRow(activity: activity)
+                        case .workout(let session):
+                            HStack(spacing: 8) {
+                                Image(systemName: "dumbbell.fill")
+                                    .foregroundStyle(FitnessPalette.accent)
+                                    .frame(width: 20)
+                                Text(session.workoutTemplateName).fontWeight(.semibold)
+                                Spacer()
+                                Text(session.startedAt.activityDate?.formatted(.dateTime.month(.abbreviated).day()) ?? "")
+                                    .font(.caption)
+                                    .foregroundStyle(FitnessPalette.muted)
+                            }
+                            .font(.subheadline)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                        }
+                        if entry.id != entries.last?.id {
                             Rectangle()
                                 .fill(FitnessPalette.line)
                                 .frame(height: 1)
@@ -272,6 +382,9 @@ struct HomeView: View {
     }
 
     private func refresh() async {
+        reloadLocal()
+        await ActiveWorkoutStore.live.refreshRecentWorkouts()
+        reloadLocal()
         await activityViewModel.load()
         await workoutViewModel.load()
         await suggestionViewModel.load()

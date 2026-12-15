@@ -68,6 +68,19 @@ struct ActiveWorkoutStore: Sendable {
         }
     }
 
+    // Only the local finish action advances the rotation. Uploads and retries use save.
+    func finish(_ state: ActiveWorkoutState) throws {
+        guard let database = historyDatabase,
+              var rotation = try? WorkoutRotation.load(from: database),
+              rotation.advance(after: state.session) else {
+            return try save(state)
+        }
+        try database.save([
+            Self.key(state.session.id): JSONEncoder().encode(state),
+            WorkoutRotation.key: JSONEncoder().encode(rotation)
+        ])
+    }
+
     func loadActive() throws -> ActiveWorkoutState? {
         try loadAll().first { $0.session.status == .active }
     }

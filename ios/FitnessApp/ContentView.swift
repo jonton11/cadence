@@ -49,7 +49,7 @@ struct ContentView: View {
 
     private var mainTabs: some View {
         TabView(selection: $selectedTab) {
-            HomeView(onShowWorkouts: { selectedTab = .workouts })
+            HomeView(healthEnabled: healthSync.isEnabled, onShowWorkouts: { selectedTab = .workouts })
                 .tag(FitnessTab.home)
                 .tabItem {
                     Label("Home", systemImage: "house")

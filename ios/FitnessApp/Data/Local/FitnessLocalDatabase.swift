@@ -72,21 +72,26 @@ final class FitnessLocalDatabase: @unchecked Sendable {
     }
 
     func save(_ data: Data, forKey key: String) throws {
+        try save([key: data])
+    }
+
+    func save(_ documents: [String: Data]) throws {
         try withLock {
             let context = ModelContext(container)
-            var descriptor = FetchDescriptor<LocalDocument>(
-                predicate: #Predicate { document in
-                    document.key == key
+            for (key, data) in documents {
+                var descriptor = FetchDescriptor<LocalDocument>(
+                    predicate: #Predicate { document in
+                        document.key == key
+                    }
+                )
+                descriptor.fetchLimit = 1
+
+                if let document = try context.fetch(descriptor).first {
+                    document.data = data
+                } else {
+                    context.insert(LocalDocument(key: key, data: data))
                 }
-            )
-            descriptor.fetchLimit = 1
-
-            if let document = try context.fetch(descriptor).first {
-                document.data = data
-            } else {
-                context.insert(LocalDocument(key: key, data: data))
             }
-
             try context.save()
         }
     }

@@ -6,24 +6,26 @@ module Api
       rescue_from ActiveRecord::StaleObjectError, with: :render_conflict
 
       def index
-        templates = WorkoutTemplate
-                    .includes(slots: [
-                      :default_exercise,
-                      :set_prescriptions,
-                      { exercise_options: :exercise }
-                    ])
-                    .order(:name)
-        templates = apply_status_filter(templates)
-        templates = apply_search(templates)
-        total = templates.count
-        templates = templates.limit(limit).offset(offset)
+        render_templates(status: params.fetch(:status, "active"), query: params[:q], limit:, offset:)
+      end
 
-        render_collection(
-          :workout_templates,
-          templates,
-          serializer: Api::V1::WorkoutTemplateSerializer,
-          serializer_options: workout_template_serializer_options(templates),
-          meta: { limit:, offset:, total: }
+      def reorder
+        entries = params.expect(workout_templates: [ [ :id, :lock_version ] ])
+        WorkoutTemplates::Reorder.call(entries)
+        render_templates(status: "active", query: nil, limit: entries.size, offset: 0)
+      rescue ActionController::ParameterMissing, WorkoutTemplates::Reorder::InvalidOrder
+        render_api_error(
+          field: "workout_templates",
+          code: ERROR_CODE_INVALID,
+          message: "Include each active workout exactly once with its current version.",
+          status: :unprocessable_content
+        )
+      rescue WorkoutTemplates::Reorder::StaleOrder
+        render_api_error(
+          field: "workout_templates",
+          code: ERROR_CODE_STALE,
+          message: "Workouts changed on another device. Refresh before reordering.",
+          status: :conflict
         )
       end
 
@@ -66,6 +68,28 @@ module Api
       end
 
       private
+
+      def render_templates(status:, query:, limit:, offset:)
+        templates = WorkoutTemplate
+                    .includes(slots: [
+                      :default_exercise,
+                      :set_prescriptions,
+                      { exercise_options: :exercise }
+                    ])
+                    .order(:display_position, :name, :id)
+        templates = apply_status_filter(templates, status)
+        templates = apply_search(templates, query)
+        total = templates.count
+        templates = templates.limit(limit).offset(offset)
+
+        render_collection(
+          :workout_templates,
+          templates,
+          serializer: Api::V1::WorkoutTemplateSerializer,
+          serializer_options: workout_template_serializer_options(templates),
+          meta: { limit:, offset:, total: }
+        )
+      end
 
       def workout_template
         @workout_template ||= WorkoutTemplate
@@ -138,8 +162,8 @@ module Api
         )
       end
 
-      def apply_status_filter(templates)
-        case params.fetch(:status, "active")
+      def apply_status_filter(templates, status)
+        case status
         when "all"
           templates
         when "archived"
@@ -149,8 +173,8 @@ module Api
         end
       end
 
-      def apply_search(templates)
-        query = params[:q].to_s.strip
+      def apply_search(templates, query)
+        query = query.to_s.strip
         return templates if query.blank?
 
         pattern = "%#{WorkoutTemplate.sanitize_sql_like(query)}%"

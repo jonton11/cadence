@@ -884,7 +884,7 @@ Basketball does not need sets/reps.
 
 ## 23. Suggested Workout
 
-Do not implement a rigid rotation such as:
+Avoid enforcing a fixed schedule. An example sequence might be
 
 ```text
 Upper → Core and Arms → Legs → repeat
@@ -916,7 +916,21 @@ The suggestion is informational.
 
 The user can always start any template.
 
-UI wording should be **Suggested**, not **Next Up**, because the app does not own the schedule.
+Use **Suggested** for a server recommendation. With no recommendation, offer the first ready template in saved order as **Saved workout**.
+
+### Optional iPhone rotation
+
+Today lets the owner opt into a repeating list of saved workouts. Start the
+draft in library order and suggest the step after the last completed workout
+if it appears once. The owner chooses which occurrence comes next and can
+repeat, reorder or remove entries without editing templates. A rotation is
+separate from a mobility routine, library order and load progression.
+
+Show **Up next** and the position in the loop. Only finishing that workout
+on this phone advances the position. Save both changes together, even
+offline. Upload retries, rest, cancellations and other workouts leave the
+position alone. If the next template is unavailable, offer to edit the
+rotation. Turning it off restores suggestions.
 
 Do not use Oura readiness/recovery scoring to drive v1 suggestions.
 
@@ -942,6 +956,23 @@ heart rate
 ```
 
 The iPhone reads HealthKit and uploads normalized records to Rails.
+
+With Health Sync enabled, Today reads steps since local midnight and sleep
+directly from HealthKit. Count overlapping asleep intervals once between
+6 pm yesterday and noon today, capped at the current time. Exclude awake
+and in-bed-only intervals. Show missing readings as unavailable. Rendering
+Today and starting a workout never require a completed server import.
+
+Import all available body weight and body fat history. For steps, sleep,
+active energy and resting heart rate, begin at local midnight 29 days before
+the first bounded import. Keep this boundary across restarts and extend
+coverage forward, including after a long time offline. This policy also
+applies to unfinished older imports. Preserve existing server history.
+Replaying recent samples uses their original HealthKit IDs.
+
+Settings shows the current metric, read or upload phase, confirmed changes
+and last full sync. Resume interrupted uploads from the last acknowledged
+page when Fitness returns to the foreground. The owner can pause and resume.
 
 Architecture:
 
@@ -1004,14 +1035,15 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 - When the server confirms there are no workouts, explain how a saved
   workout works and offer **Create workout**. Keep the journal empty until
   the owner adds something.
-- With a suggested workout or one ready plan, show its name, exercise and
-  set counts, and **Start workout**. Otherwise let the owner choose or
-  finish setting up a saved workout.
+- Show the next rotation step, suggestion or ready saved workout with its
+  name, exercise and set counts, **Start workout** and **Choose another**.
+  If setup is incomplete, link to the workout library.
+- Put today's steps and last night's sleep below the workout when enabled.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
 - Keep the workout as the primary action. Group Rest day, Basketball,
   Recovery and Other movement under **Log rest or other movement**.
-  Show recent entries once they exist.
+  Include the three latest completed workouts, even pending uploads, alongside recent manual entries.
 
 ### Workouts
 

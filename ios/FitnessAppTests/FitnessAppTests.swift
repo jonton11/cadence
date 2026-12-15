@@ -98,6 +98,31 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(editor.record, second)
     }
 
+    func testMuscleFilterIncludesSecondaryGroupsAndKeepsLibraryOrder() {
+        func exercise(_ primary: String, _ secondary: [String] = []) -> Exercise {
+            Exercise(
+                id: UUID(), name: "Exercise", primaryMuscleGroup: primary,
+                secondaryMuscleGroups: secondary, loadType: .lb, notes: nil, externalURL: nil,
+                archivedAt: nil, createdAt: "", updatedAt: "", lockVersion: 0
+            )
+        }
+        let first = exercise("Chest", [" Triceps ", "chest"])
+        let unassigned = exercise("  ", [""])
+        let second = exercise("", ["Back"])
+        let third = exercise("triceps")
+        let library = [first, unassigned, second, third]
+        XCTAssertEqual(library.muscleGroupFilters, [.all, .group("Back"), .group("Chest"), .group("Triceps"), .unassigned])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.group("Triceps").matches), [first, third])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.group("Back").matches), [second])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.unassigned.matches), [unassigned])
+        XCTAssertEqual(library.filter(MuscleGroupFilter.all.matches), library)
+        XCTAssertEqual(MuscleGroupFilter.all.detail(for: first), "Chest")
+        XCTAssertEqual(MuscleGroupFilter.group("Chest").detail(for: first), "")
+        XCTAssertEqual(MuscleGroupFilter.group("Triceps").detail(for: first), "Triceps (secondary)")
+        XCTAssertEqual([unassigned].muscleGroupFilters, [.all])
+        XCTAssertEqual([first].muscleGroupFilters, [.all, .group("Chest"), .group("Triceps")])
+    }
+
     func testExerciseRowsHideOnlyAUniformWeightUnit() {
         func exercise(_ type: LoadType) -> Exercise {
             Exercise(
@@ -1546,6 +1571,159 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testThirdSetCorrectionDuringUploadKeepsLatestValueAndRestOnCompletion() async throws {
+        var session = workoutSessionFixture()
+        let third = workoutSessionSetFixture(position: 3)
+        session.exercises[0].workoutSessionSets.append(third)
+        let exercise = session.exercises[0]
+        let box = ActiveWorkoutStoreBox(state: nil)
+        let store = activeWorkoutStore(box: box)
+        var correct: (() -> Void)?
+        var requests: [WorkoutSessionSetUpdatePayload] = []
+        let workout = ActiveWorkoutViewModel(
+            session: session, store: store,
+            updateWorkoutSessionSet: { id, payload in
+                var result = try XCTUnwrap(exercise.workoutSessionSets.first { $0.id == id })
+                if id == third.id {
+                    requests.append(payload)
+                    if requests.count == 1 { correct?() }
+                }
+                result.actualReps = payload.actualReps
+                result.actualLoadValue = payload.actualLoadValue
+                result.completedAt = payload.completedAt
+                result.completionState = payload.completionState
+                result.lockVersion = payload.lockVersion + 1
+                return result
+            }
+        )
+        for set in exercise.workoutSessionSets {
+            XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: 6, load: 65))
+        }
+        XCTAssertTrue(workout.isSessionComplete)
+        let opened = workout.session.exercises[0].workoutSessionSets[2]
+        let rest = workout.restEndsAt
+        correct = { [unowned workout] in
+            XCTAssertTrue(workout.record(set: opened, exerciseID: exercise.id, reps: 8, load: 70))
+            XCTAssertEqual(box.state?.pendingSetUpdates.last?.payload.actualReps, 8)
+        }
+        await workout.retryPendingSync()
+        XCTAssertEqual(requests.compactMap(\.actualReps), [6, 8])
+        XCTAssertEqual(requests.map(\.lockVersion), [0, 1])
+        XCTAssertEqual(requests.last?.completedAt, opened.completedAt)
+        XCTAssertEqual(workout.restEndsAt, rest)
+        XCTAssertTrue(workout.isSessionComplete)
+        XCTAssertEqual(workout.pendingSyncCount, 0)
+        let saved = try XCTUnwrap(store.loadActive()).session.exercises[0].workoutSessionSets[2]
+        XCTAssertEqual(saved.actualReps, 8)
+        XCTAssertEqual(saved.actualLoadValue, 70)
+        XCTAssertEqual(saved.lockVersion, 2)
+        XCTAssertFalse(workout.record(set: opened, exerciseID: exercise.id, reps: 5, load: 65))
+    }
+
+    @MainActor
+    func testRepSheetStaysValidWhenOnlyServerMetadataChanges() async throws {
+        let session = workoutSessionFixture()
+        let exercise = session.exercises[0]
+        let set = exercise.workoutSessionSets[0]
+        let box = ActiveWorkoutStoreBox(state: nil)
+        let workout = ActiveWorkoutViewModel(
+            session: session, store: activeWorkoutStore(box: box),
+            updateWorkoutSessionSet: { _, payload in
+                var result = set
+                result.actualReps = payload.actualReps
+                result.actualLoadValue = payload.actualLoadValue
+                result.completedAt = payload.completedAt
+                result.completionState = payload.completionState
+                result.updatedAt = "2026-10-03T12:10:00.000Z"
+                result.lockVersion = 1
+                return result
+            }
+        )
+        XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: 7, load: 65))
+        let opened = workout.session.exercises[0].workoutSessionSets[0]
+        await workout.retryPendingSync()
+        XCTAssertTrue(workout.record(set: opened, exerciseID: exercise.id, reps: 8, load: 65))
+        XCTAssertEqual(box.state?.pendingSetUpdates.first?.payload.lockVersion, 1)
+        XCTAssertEqual(box.state?.pendingSetUpdates.first?.payload.actualReps, 8)
+        XCTAssertEqual(box.state?.session.exercises[0].workoutSessionSets[0].updatedAt, "2026-10-03T12:10:00.000Z")
+    }
+
+    @MainActor
+    func testCorrectionSurvivesLostReplyAndRelaunchWithoutReplacingSomeoneElsesEdit() async throws {
+        for serverHasOurValue in [true, false] {
+            let session = workoutSessionFixture()
+            let exercise = session.exercises[0]
+            let set = exercise.workoutSessionSets[0]
+            let store = ActiveWorkoutStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), legacyFileURL: nil)
+            var correct: (() -> Void)?
+            let workout = ActiveWorkoutViewModel(
+                session: session, store: store,
+                updateWorkoutSessionSet: { _, _ in
+                    correct?()
+                    throw URLError(.networkConnectionLost)
+                }
+            )
+            XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: 7, load: 65))
+            var remote = workout.session
+            remote.exercises[0].workoutSessionSets[0].lockVersion = 1
+            if !serverHasOurValue { remote.exercises[0].workoutSessionSets[0].actualReps = 5 }
+            let opened = workout.session.exercises[0].workoutSessionSets[0]
+            correct = { [unowned workout] in
+                XCTAssertTrue(workout.record(set: opened, exerciseID: exercise.id, reps: 8, load: 65))
+            }
+            await workout.retryPendingSync()
+
+            var versions: [Int] = []
+            let reopened = ActiveWorkoutViewModel(
+                session: session, store: store, getWorkoutSession: { _ in remote },
+                updateWorkoutSessionSet: { _, payload in
+                    versions.append(payload.lockVersion)
+                    XCTAssertEqual(payload.actualReps, 8)
+                    guard payload.lockVersion == 1 else { throw WorkoutSessionAPIError.requestFailed(statusCode: 409) }
+                    var saved = opened
+                    saved.actualReps = payload.actualReps
+                    saved.lockVersion = 2
+                    return saved
+                }
+            )
+            await reopened.retryPendingSync()
+            XCTAssertEqual(versions, serverHasOurValue ? [0, 1] : [0])
+            XCTAssertEqual(reopened.syncIssueCount, serverHasOurValue ? 0 : 1)
+            XCTAssertEqual(try store.loadActive()?.session.exercises[0].workoutSessionSets[0].actualReps, 8)
+        }
+    }
+
+    @MainActor
+    func testRejectedUploadDoesNotConsumeAQueuedCorrection() async throws {
+        let session = workoutSessionFixture()
+        let exercise = session.exercises[0]
+        let set = exercise.workoutSessionSets[0]
+        let box = ActiveWorkoutStoreBox(state: nil)
+        var correct: (() -> Void)?
+        var attempts: [Int?] = []
+        let workout = ActiveWorkoutViewModel(
+            session: session, store: activeWorkoutStore(box: box),
+            updateWorkoutSessionSet: { _, payload in
+                attempts.append(payload.actualReps)
+                if attempts.count == 1 {
+                    correct?()
+                    throw WorkoutSessionAPIError.requestFailed(statusCode: 422)
+                }
+                throw URLError(.notConnectedToInternet)
+            }
+        )
+        XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: 7, load: 65))
+        let opened = workout.session.exercises[0].workoutSessionSets[0]
+        correct = { [unowned workout] in
+            XCTAssertTrue(workout.record(set: opened, exerciseID: exercise.id, reps: 6, load: 65))
+        }
+        await workout.retryPendingSync()
+        XCTAssertEqual(attempts, [7, 6])
+        XCTAssertEqual(box.state?.pendingSetUpdates.first?.payload.actualReps, 6)
+        XCTAssertEqual(workout.syncIssueCount, 0)
+    }
+
+    @MainActor
     func testRecordedRowsSurviveOfflineRelaunchCorrectionAndFinish() async throws {
         let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
         let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
@@ -2101,6 +2279,170 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertNil(viewModel.currentSet?.actualReps)
         viewModel.dismissRest()
         XCTAssertNil(viewModel.restEndsAt)
+    }
+
+    @MainActor
+    func testClearingThirdSetReopensExerciseOfflineAndPreservesPlanAndEarlierSets() async throws {
+        var session = workoutSessionFixture()
+        session.exercises[0].workoutSessionSets.append(workoutSessionSetFixture(position: 3))
+        session.exercises[0].workoutTemplateSlotID = UUID()
+        var other = workoutSessionFixture().exercises[0]
+        other.position = 2
+        session.exercises.append(other)
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let exercise = session.exercises[0]
+        let workout = ActiveWorkoutViewModel(session: session, store: store)
+        for set in exercise.workoutSessionSets {
+            XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: set.position == 3 ? 4 : 7, load: 80))
+        }
+        XCTAssertEqual(workout.session.trainingOrder.first?.id, other.id)
+        let logged = workout.session.exercises[0].workoutSessionSets
+        XCTAssertEqual(logged[2].completionState, .attemptedButTargetNotMet)
+        XCTAssertNotNil(workout.restEndsAt)
+        XCTAssertTrue(workout.clearSet(logged[2], exerciseID: exercise.id))
+        XCTAssertNil(workout.restEndsAt)
+        XCTAssertEqual(workout.session.trainingOrder.first?.id, exercise.id)
+        XCTAssertEqual(workout.currentSet, exercise.workoutSessionSets[2])
+        XCTAssertFalse(workout.canModifySelectedExercise)
+        XCTAssertFalse(workout.clearSet(logged[2], exerciseID: exercise.id))
+
+        let reopened = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let state = try XCTUnwrap(reopened.loadActive())
+        XCTAssertEqual(state.session.exercises[0].workoutSessionSets.prefix(2), logged.prefix(2))
+        XCTAssertEqual(state.session.exercises[1], other)
+        XCTAssertEqual(state.pendingSetUpdates.count, 3)
+        let clear = try XCTUnwrap(state.pendingSetUpdates.last?.payload)
+        XCTAssertEqual(clear.completionState, .pending)
+        XCTAssertNil(clear.actualReps)
+        XCTAssertNil(clear.actualLoadValue)
+        XCTAssertNil(clear.completedAt)
+        let resumed = ActiveWorkoutViewModel(
+            session: session, store: reopened, updateWorkoutSessionSet: { _, _ in throw URLError(.notConnectedToInternet) }
+        )
+        let skipped = await resumed.skipSelectedExercise()
+        XCTAssertTrue(skipped)
+        XCTAssertEqual(resumed.session.exercises[0].workoutSessionSets.map(\.actualReps), [7, 7, nil])
+        XCTAssertEqual(resumed.session.trainingOrder.first?.id, other.id)
+        XCTAssertEqual(try reopened.loadActive()?.pendingSetUpdates.last?.payload.completionState, .notPerformed)
+    }
+
+    @MainActor
+    func testClearDuringLastUploadSendsPendingAndAllowsReentry() async throws {
+        let draft = try WorkoutSessionDraft(template: offlineWorkoutTemplateFixture())
+        let exercise = draft.session.exercises[0]
+        let set = exercise.workoutSessionSets[0]
+        let box = ActiveWorkoutStoreBox(state: nil)
+        var clear: (() -> Void)?
+        var sent: [WorkoutSessionSetCompletionState] = []
+        let workout = ActiveWorkoutViewModel(
+            session: draft.session, store: activeWorkoutStore(box: box),
+            updateWorkoutSessionSet: { _, payload in
+                XCTAssertEqual(payload.lockVersion, sent.count)
+                sent.append(payload.completionState)
+                if sent.count == 1 { clear?() }
+                var remote = set
+                remote.actualReps = payload.actualReps
+                remote.actualLoadValue = payload.actualLoadValue
+                remote.completionState = payload.completionState
+                remote.completedAt = payload.completedAt
+                remote.lockVersion = sent.count
+                return remote
+            }
+        )
+        XCTAssertFalse(workout.clearSet(set, exerciseID: exercise.id))
+        XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: 7, load: 80))
+        XCTAssertTrue(workout.isSessionComplete)
+        let recorded = workout.session.exercises[0].workoutSessionSets[0]
+        clear = { [unowned workout] in
+            XCTAssertTrue(workout.clearSet(recorded, exerciseID: exercise.id))
+        }
+        await workout.retryPendingSync()
+        XCTAssertEqual(sent, [.completed, .pending])
+        XCTAssertFalse(workout.isSessionComplete)
+        XCTAssertTrue(workout.canModifySelectedExercise)
+        XCTAssertEqual(workout.pendingSyncCount, 0)
+        let reopened = try XCTUnwrap(workout.currentSet)
+        XCTAssertNil(reopened.actualReps)
+        XCTAssertEqual(reopened.plannedLoadValue, 70)
+        XCTAssertTrue(workout.record(set: reopened, exerciseID: exercise.id, reps: 6, load: 70))
+        XCTAssertFalse(workout.clearSet(recorded, exerciseID: exercise.id))
+        await workout.retryPendingSync()
+        XCTAssertEqual(sent, [.completed, .pending, .completed])
+        XCTAssertEqual(box.state?.session.exercises[0].workoutSessionSets[0].actualReps, 6)
+    }
+
+    @MainActor
+    func testClearKeepsUnrelatedRestAndFinishingEarlyDoesNotResurrectSet() async throws {
+        let session = workoutSessionFixture()
+        let exercise = session.exercises[0]
+        let box = ActiveWorkoutStoreBox(state: nil)
+        let workout = ActiveWorkoutViewModel(
+            session: session, store: activeWorkoutStore(box: box),
+            updateWorkoutSessionSet: { _, _ in throw URLError(.notConnectedToInternet) }
+        )
+        for set in exercise.workoutSessionSets {
+            XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: 7, load: 65))
+        }
+        let rest = workout.restEndsAt
+        let logged = workout.session.exercises[0].workoutSessionSets
+        XCTAssertTrue(workout.clearSet(logged[0], exerciseID: exercise.id))
+        XCTAssertEqual(workout.restEndsAt, rest)
+        let finished = await workout.finishWorkout()
+        XCTAssertTrue(finished)
+        XCTAssertFalse(workout.clearSet(logged[1], exerciseID: exercise.id))
+        let state = try XCTUnwrap(box.state)
+        XCTAssertEqual(state.session.exercises[0].workoutSessionSets[0].completionState, .notPerformed)
+        XCTAssertEqual(state.pendingSetUpdates.first?.payload.completionState, .notPerformed)
+        XCTAssertEqual(state.session.exercises[0].workoutSessionSets[1], logged[1])
+    }
+
+    @MainActor
+    func testOfflineClearThenSwapSendsOriginalClearBeforeReplacementReps() async throws {
+        var template = offlineWorkoutTemplateFixture()
+        let option = workoutTemplateExerciseOptionFixture(exerciseID: UUID(), name: "Leg Press")
+        template.slots[0].exerciseOptions.append(option)
+        var session = try WorkoutSessionDraft(template: template).session
+        var set = session.exercises[0].workoutSessionSets[0]
+        set.lockVersion = 1
+        set.actualReps = 7
+        set.actualLoadValue = 70
+        set.completedAt = session.startedAt
+        set.completionState = .completed
+        session.exercises[0].workoutSessionSets[0] = set
+        let id = session.exercises[0].id
+        let store = ActiveWorkoutStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), legacyFileURL: nil)
+        let workout = ActiveWorkoutViewModel(session: session, workoutTemplate: template, store: store)
+        XCTAssertTrue(workout.clearSet(set, exerciseID: id))
+        XCTAssertTrue(workout.queueSwap(to: option.exercise, option: option))
+        var replacement = try XCTUnwrap(workout.selectedExercise)
+        XCTAssertTrue(workout.record(set: replacement.workoutSessionSets[0], exerciseID: id, reps: 8, load: 105))
+
+        var actions: [String] = []
+        let resumed = ActiveWorkoutViewModel(
+            session: session, store: store,
+            updateWorkoutSessionExercise: { _, _ in
+                actions.append("swap")
+                replacement.workoutSessionSets[0].lockVersion = 3
+                return replacement
+            },
+            updateWorkoutSessionSet: { _, payload in
+                actions.append(payload.completionState.rawValue)
+                var result = replacement.workoutSessionSets[0]
+                XCTAssertEqual(payload.lockVersion, payload.completionState == .pending ? 1 : 3)
+                result.lockVersion = payload.lockVersion + 1
+                result.actualReps = payload.actualReps
+                result.actualLoadValue = payload.actualLoadValue
+                result.completionState = payload.completionState
+                result.completedAt = payload.completedAt
+                return result
+            }
+        )
+        await resumed.retryPendingSync()
+        XCTAssertEqual(actions, ["pending", "swap", "completed"])
+        XCTAssertEqual(resumed.selectedExercise?.selectedExerciseID, option.exerciseID)
+        XCTAssertEqual(resumed.selectedExercise?.workoutSessionSets[0].actualReps, 8)
+        XCTAssertEqual(resumed.pendingSyncCount, 0)
     }
 
     @MainActor

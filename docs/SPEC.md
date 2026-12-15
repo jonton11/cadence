@@ -548,7 +548,16 @@ below used the new 55 lb target.
   plan. Allow a weight change for an individual set. Bodyweight and
   unweighted exercises need only reps.
 - Tap a logged set to correct it while the session is active. Preserve
-  its completion time and the other rows.
+  its completion time and the other rows. Accept corrections while an
+  earlier save is syncing. A late reply must preserve the latest local
+  values. Wait for the rep sheet to close before moving a completed exercise.
+- Tap a logged set and choose **Clear set** to remove its reps, actual load
+  and completion time. Restore its target and planned load, stop its rest
+  timer and return the exercise to the unfinished group in workout order.
+  Keep other results and their timers. Save locally before dismissing.
+- To stop after two of three sets, use **Skip remaining set** in the
+  exercise menu. Finishing the workout early also marks blank sets as
+  not performed. Neither path counts a cleared set toward progression.
 - **Last time** shows actual reps and load from the most recent completed
   workout with that exercise and load type. Match by prescription or
   by position within warm-ups and working sets separately. Leave unmatched
@@ -573,8 +582,13 @@ Logging and finishing must succeed without a network connection.
 
 ## 15. Exercise Substitution During a Workout
 
-Show **Swap** directly on each exercise until its first set is logged or
-skipped. The picker lists saved alternatives first and other active library
+Show **Swap** directly on any exercise whose sets are all pending. Clearing
+the only result restores **Swap**. If the user clears a result, swaps and
+logs the replacement offline, sync the original clear before the swap and
+then send the replacement results. Never assign the original results to
+the replacement.
+
+The picker lists saved alternatives first and other active library
 exercises below. Search both groups by name or muscle group. Exclude the
 current exercise, archived movements and duplicates.
 
@@ -1009,6 +1023,8 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   and links are optional. The API returns an empty string for an unset
   primary muscle group, including in workout and substitution responses.
   Partial edits keep an omitted group. A blank value clears it.
+- Filter the iPhone library by primary or secondary muscle group. Include
+  exercises without a group under **Unassigned** and reset with **All**.
 - Manage additional exercises in Exercises. Larger libraries support
   search by name in the workout editor.
 

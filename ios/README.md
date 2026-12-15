@@ -35,9 +35,11 @@ optional. Set the reps and number of sets for each exercise. Use **Select
 another exercise** to include more movements. Save and tap **Start workout**
 on Home or **Start** in Workouts.
 
-Add more exercises in Exercises or in the web editor. Reopen the workout
-builder to load the latest list. Logging rest, sports and recovery is
-available under **Log rest or other movement** on Home.
+In Exercises, use **Muscle group** to filter by primary or secondary muscle.
+Choose **All** to clear the filter. You can also add exercises in the web
+editor. Reopen the workout builder to load the latest list. Logging rest,
+sports and recovery is available under **Log rest or other movement**
+on Home.
 
 ## Logging sets
 
@@ -48,13 +50,21 @@ result. W1, W2 and so on are warm-ups. Tap the date for recent sessions.
 
 Tap a reps cell and choose the number you did. Use **Other** for a different
 count. To change the weight, tap the load first. Recording reps saves on
-the phone and starts rest. Tap a logged set to correct it before finishing.
+the phone and starts rest. Tap a logged set to correct it before finishing,
+even while it syncs. Corrections keep the original time and rest timer.
 
-Unfinished exercises stay at the top in workout order. Finish or skip the
-remaining sets to move an exercise below them. Before logging any sets on
-an exercise, tap **Swap**. Pick a saved alternative or search your library.
-The latter adds a saved alternative when synced. The usual default stays
-in place next time. Both lists work from the phone's cache while offline.
+Tap a logged rep count and choose **Clear set** to undo the entry. The row
+returns to its planned weight and the exercise moves back to the unfinished
+list. If you’re done after two sets, use **… → Skip remaining set** on the
+exercise. You can also finish the workout early from the workout menu.
+
+**Swap** is available whenever all sets of an exercise are blank, including
+warm-ups. If you tapped a rep count by mistake, clear it to get **Swap**
+back. Logged or skipped sets keep the exercise locked.
+
+Pick a saved alternative or search your library. A library choice becomes
+a saved alternative on sync. The usual default stays in place next time.
+Both lists work from the phone's cache while offline.
 
 ## Training while the server is unavailable
 

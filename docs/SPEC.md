@@ -548,7 +548,9 @@ below used the new 55 lb target.
   plan. Allow a weight change for an individual set. Bodyweight and
   unweighted exercises need only reps.
 - Tap a logged set to correct it while the session is active. Preserve
-  its completion time and the other rows.
+  its completion time and the other rows. Accept corrections while an
+  earlier save is syncing. A late reply must preserve the latest local
+  values. Wait for the rep sheet to close before moving a completed exercise.
 - **Last time** shows actual reps and load from the most recent completed
   workout with that exercise and load type. Match by prescription or
   by position within warm-ups and working sets separately. Leave unmatched

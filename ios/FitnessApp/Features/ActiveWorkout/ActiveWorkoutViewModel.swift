@@ -13,7 +13,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
     // An in-flight finish and a refresh can both see the same persisted workout.
     private static var syncingSessionIDs = Set<UUID>()
     private var connectionFailed = false
-    private var syncingSetID: UUID?
+    private var uploadingSet: PendingWorkoutSessionSetUpdate?
     private let store: ActiveWorkoutStore
     private let createWorkoutSession: (WorkoutSessionCreatePayload) async throws -> WorkoutSession
     private let getWorkoutSession: (UUID) async throws -> WorkoutSession
@@ -168,13 +168,17 @@ final class ActiveWorkoutViewModel: ObservableObject {
         guard session.status == .active,
               let exerciseIndex = session.exercises.firstIndex(where: { $0.id == exerciseID }),
               let setIndex = session.exercises[exerciseIndex].workoutSessionSets.firstIndex(where: { $0.id == set.id }),
-              session.exercises[exerciseIndex].workoutSessionSets[setIndex] == set,
               set.completionState != .notPerformed else {
             errorMessage = "This set changed. Reopen it to continue."
             return false
         }
-        guard set.id != syncingSetID else {
-            errorMessage = "This set is syncing. Try again in a moment."
+        // The open sheet may predate an acknowledgement, but must never overwrite a different result.
+        let current = session.exercises[exerciseIndex].workoutSessionSets[setIndex]
+        var expected = set
+        expected.lockVersion = current.lockVersion
+        expected.updatedAt = current.updatedAt
+        guard current == expected else {
+            errorMessage = "This set changed. Reopen it to continue."
             return false
         }
         guard actualReps > 0, actualReps <= Int32.max else {
@@ -188,8 +192,8 @@ final class ActiveWorkoutViewModel: ObservableObject {
         errorMessage = nil
         var updatedSession = session
         let completedAt = now()
-        var updatedSet = set
-        let completedAtTimestamp = set.completedAt ?? completedAt.apiTimestamp
+        var updatedSet = current
+        let completedAtTimestamp = current.completedAt ?? completedAt.apiTimestamp
         let completionState = completionState(actualReps: actualReps, targetRepMin: updatedSet.targetRepMin)
         let pendingUpdate = PendingWorkoutSessionSetUpdate(
             setID: updatedSet.id,
@@ -199,7 +203,10 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 completionState: completionState,
                 completedAt: completedAtTimestamp,
                 lockVersion: updatedSet.lockVersion
-            )
+            ),
+            supersededPayload: uploadingSet?.setID == set.id
+                ? uploadingSet?.payload
+                : pendingSetUpdates.first { $0.setID == set.id }?.supersededPayload
         )
         let updatedPendingSetUpdates = pendingSetUpdates.upserting(pendingUpdate)
         let updatedSyncIssues = syncIssues.removing(setID: pendingUpdate.setID)
@@ -653,17 +660,30 @@ final class ActiveWorkoutViewModel: ObservableObject {
         // A set or a finish can be saved while an earlier request is in flight.
         while pendingSwapIDs.isEmpty, let pendingUpdate = pendingSetUpdates.first(where: { !attempted.contains($0.setID) }) {
             attempted.insert(pendingUpdate.setID)
-            syncingSetID = pendingUpdate.setID
-            defer { syncingSetID = nil }
+            uploadingSet = pendingUpdate
+            defer { uploadingSet = nil }
             do {
                 let syncedSet = try await syncPendingSetUpdate(pendingUpdate)
                 guard try store.loadByID(session.id)?.session == session else { return }
                 guard syncedSet.id == pendingUpdate.setID else {
                     throw ActiveWorkoutSyncError.setMissingFromServer
                 }
-                let nextRemainingUpdates = pendingSetUpdates.filter { $0.setID != pendingUpdate.setID }
-                let nextSyncIssues = syncIssues.removing(setID: pendingUpdate.setID)
-                let updatedSession = session.merging(syncedSet)
+                guard var latest = pendingSetUpdates.first(where: { $0.setID == syncedSet.id }) else { return }
+                var nextRemainingUpdates = pendingSetUpdates.removing(setID: syncedSet.id)
+                let nextSyncIssues = syncIssues.removing(setID: syncedSet.id)
+                var result = syncedSet
+                if latest.payload != pendingUpdate.payload {
+                    // Keep the correction visible and durable. Only advance its server version.
+                    guard var local = session.set(id: syncedSet.id) else { return }
+                    local.lockVersion = syncedSet.lockVersion
+                    local.updatedAt = syncedSet.updatedAt
+                    result = local
+                    latest.payload.lockVersion = syncedSet.lockVersion
+                    latest.supersededPayload = nil
+                    nextRemainingUpdates.append(latest)
+                    attempted.remove(syncedSet.id)
+                }
+                let updatedSession = session.merging(result)
 
                 try store.save(
                     ActiveWorkoutState(
@@ -681,7 +701,12 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 syncIssues = nextSyncIssues
             } catch {
                 if error.isNonRetryableSyncFailure {
-                    let nextRemainingUpdates = pendingSetUpdates.filter { $0.setID != pendingUpdate.setID }
+                    // A rejected request must not consume a correction made during the upload.
+                    guard pendingSetUpdates.contains(pendingUpdate) else {
+                        attempted.remove(pendingUpdate.setID)
+                        continue
+                    }
+                    let nextRemainingUpdates = pendingSetUpdates.removing(setID: pendingUpdate.setID)
                     let nextSyncIssues = syncIssues.upserting(
                         WorkoutSessionSetSyncIssue(
                             setID: pendingUpdate.setID,
@@ -792,7 +817,11 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 return refreshedSet
             }
 
-            guard refreshedSet.canAcceptPendingSync else {
+            // Recover a lost acknowledgement only for our exact preceding write.
+            let acknowledgedEarlierEdit = pendingUpdate.supersededPayload.map {
+                refreshedSet.lockVersion == $0.lockVersion + 1 && refreshedSet.matches($0)
+            } ?? false
+            guard refreshedSet.canAcceptPendingSync || acknowledgedEarlierEdit else {
                 throw ActiveWorkoutSyncError.conflict(statusCode: 409)
             }
 

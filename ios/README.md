@@ -48,11 +48,13 @@ result. W1, W2 and so on are warm-ups. Tap the date for recent sessions.
 
 Tap a reps cell and choose the number you did. Use **Other** for a different
 count. To change the weight, tap the load first. Recording reps saves on
-the phone and starts rest. Tap a logged set to correct it before finishing.
+the phone and starts rest. Tap a logged set to correct it before finishing,
+even while it syncs. Corrections keep the original time and rest timer.
 
 Unfinished exercises stay at the top in workout order. Finish or skip the
-remaining sets to move an exercise below them. Before logging any sets on
-an exercise, tap **Swap**. Pick a saved alternative or search your library.
+remaining sets to move an exercise below them. **Swap** is available until
+you log or skip the first set of that exercise, including a warm-up.
+Pick a saved alternative or search your library.
 The latter adds a saved alternative when synced. The usual default stays
 in place next time. Both lists work from the phone's cache while offline.
 

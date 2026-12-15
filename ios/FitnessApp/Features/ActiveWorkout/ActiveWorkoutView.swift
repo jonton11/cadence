@@ -9,6 +9,7 @@ struct ActiveWorkoutView: View {
     @State private var isShowingExerciseSwap = false
     @State private var isShowingNewExercise = false
     @State private var entry: SetEntry?
+    @State private var sessionDuringEntry: WorkoutSession?
     private let store: ActiveWorkoutStore
 
     init(
@@ -23,7 +24,11 @@ struct ActiveWorkoutView: View {
     }
 
     var body: some View {
-        WorkoutSheet(session: viewModel.session, store: store, onEntry: { entry = $0 }) {
+        WorkoutSheet(session: sessionDuringEntry ?? viewModel.session, store: store, onEntry: { selection in
+            // Keep the tapped row in place until the sheet has finished dismissing.
+            sessionDuringEntry = viewModel.session
+            entry = selection
+        }) {
             status
         } actions: { exercise in
             if exercise.hasRemainingSets {
@@ -96,12 +101,11 @@ struct ActiveWorkoutView: View {
         .onChange(of: viewModel.session.status) { _, status in
             if status != .active { dismiss() }
         }
-        .sheet(item: $entry) { selection in
+        .sheet(item: $entry, onDismiss: { sessionDuringEntry = nil }) { selection in
             RepEntryView(entry: selection) { reps, load in
                 guard viewModel.record(
                     set: selection.set, exerciseID: selection.exercise.id, reps: reps, load: load
                 ) else { return viewModel.errorMessage ?? "Could not save set." }
-                entry = nil
                 Task { await viewModel.retryPendingSync() }
                 return nil
             }
@@ -172,11 +176,14 @@ struct ActiveWorkoutView: View {
             isConfirmingSkip = true
         } label: { Label("Skip Exercise", systemImage: "forward.end") }
         .disabled(!pending)
-        Button {
-            viewModel.selectExercise(exercise)
-            isShowingNewExercise = true
-        } label: { Label("Add Exercise", systemImage: "plus.circle") }
-        .disabled(!viewModel.canModify(exercise))
+        if viewModel.canModify(exercise) {
+            Button {
+                viewModel.selectExercise(exercise)
+                isShowingNewExercise = true
+            } label: { Label("Add Exercise", systemImage: "plus.circle") }
+        } else if exercise.workoutSessionSets.contains(where: { $0.completionState.isPerformed }) {
+            Label("Swap unavailable after the first set", systemImage: "lock")
+        }
     }
 
     private var workoutMenu: some View {
@@ -446,18 +453,20 @@ private struct ExerciseTable<Actions: View>: View {
                             .background(next ? FitnessPalette.accent : complete ? FitnessPalette.accentSoft : FitnessPalette.surfaceMuted,
                                         in: RoundedRectangle(cornerRadius: 9))
                             .foregroundStyle(next ? FitnessPalette.accentInk : FitnessPalette.ink)
+                            .frame(minHeight: 46)
+                            .contentShape(Rectangle())
                     }
-                    .frame(minHeight: 46)
                     .accessibilityLabel("Reps for \(target)")
                     .accessibilityValue(set.actualReps.map(String.init) ?? "Empty")
                 }
             }
             if hasWeight {
                 if let onEntry, !skipped {
-                    Button(weight) {
+                    Button {
                         onEntry(SetEntry(exercise: exercise, set: set, label: label, weight: load, editLoad: true))
+                    } label: {
+                        Text(weight).frame(minWidth: 44, minHeight: 46).contentShape(Rectangle())
                     }
-                    .frame(minWidth: 44, minHeight: 46)
                     .accessibilityLabel("Weight for \(target)")
                     .accessibilityValue("\(weight) \(type.label)")
                 } else {
@@ -514,6 +523,9 @@ private struct RepEntryView: View {
                     }
                     .accessibilityLabel("Close entry")
                 }
+                if let message {
+                    Text(message).foregroundStyle(FitnessPalette.danger).font(.footnote)
+                }
                 if type.hasLoad {
                     HStack {
                         Text("Weight").font(.subheadline.weight(.medium))
@@ -564,13 +576,11 @@ private struct RepEntryView: View {
                                     .background(inRange ? FitnessPalette.accent : FitnessPalette.surfaceMuted,
                                                 in: RoundedRectangle(cornerRadius: 11))
                                     .foregroundStyle(inRange ? FitnessPalette.accentInk : FitnessPalette.ink)
+                                    .contentShape(Rectangle())
                             }
                             .accessibilityLabel("\(value) repetitions")
                         }
                     }
-                }
-                if let message {
-                    Text(message).foregroundStyle(FitnessPalette.danger).font(.footnote)
                 }
             }
             .padding(20)
@@ -602,8 +612,12 @@ private struct RepEntryView: View {
             }
             load = value
         }
-        message = save(reps, load)
-        saved = message == nil
+        if let error = save(reps, load) {
+            message = error
+            return
+        }
+        saved = true
+        dismiss()
     }
 }
 

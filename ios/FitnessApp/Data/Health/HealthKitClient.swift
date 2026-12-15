@@ -11,15 +11,15 @@ struct HealthSampleBatch: Equatable, Sendable {
 struct HealthKitClient: Sendable {
     var isAvailable: @Sendable () -> Bool
     var requestAuthorization: @Sendable () async throws -> Void
-    var changes: @Sendable (HealthMetricKind, Data?) async throws -> HealthSampleBatch
+    var changes: @Sendable (HealthMetricKind, Data?, Date?) async throws -> HealthSampleBatch
 
     static let live: HealthKitClient = {
         let reader = HealthKitReader()
         return HealthKitClient(
             isAvailable: { HKHealthStore.isHealthDataAvailable() },
             requestAuthorization: { try await reader.requestAuthorization() },
-            changes: { kind, anchor in
-                try await reader.changes(for: kind, anchorData: anchor)
+            changes: { kind, anchor, start in
+                try await reader.changes(for: kind, anchorData: anchor, start: start)
             }
         )
     }()
@@ -35,47 +35,27 @@ private final class HealthKitReader: @unchecked Sendable {
         try await healthStore.requestAuthorization(toShare: [], read: readTypes)
     }
 
-    func changes(for kind: HealthMetricKind, anchorData: Data?) async throws -> HealthSampleBatch {
+    func changes(for kind: HealthMetricKind, anchorData: Data?, start: Date?) async throws -> HealthSampleBatch {
         let anchor = try anchorData.flatMap {
             try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0)
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let query = HKAnchoredObjectQuery(
-                type: sampleType(for: kind),
-                predicate: nil,
-                anchor: anchor,
-                limit: Self.batchLimit
-            ) { [weak self] _, samples, deletedObjects, nextAnchor, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-
-                do {
-                    let samples = samples ?? []
-                    let deletedMetricIDs = (deletedObjects ?? []).map(\.uuid)
-                    let metrics = try samples.compactMap { sample in
-                        try self?.normalizedMetric(from: sample, kind: kind)
-                    }
-                    let nextAnchorData = try nextAnchor.map {
-                        try NSKeyedArchiver.archivedData(withRootObject: $0, requiringSecureCoding: true)
-                    }
-                    continuation.resume(
-                        returning: HealthSampleBatch(
-                            metrics: metrics,
-                            deletedMetricIDs: deletedMetricIDs,
-                            nextAnchor: nextAnchorData,
-                            hasMore: samples.count + deletedMetricIDs.count == Self.batchLimit
-                                && nextAnchorData != nil
-                        )
-                    )
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-            healthStore.execute(query)
+        let predicate = start.map {
+            HKQuery.predicateForSamples(withStart: $0, end: nil, options: .strictStartDate)
         }
+        let query = HKAnchoredObjectQueryDescriptor(
+            predicates: [.sample(type: sampleType(for: kind), predicate: predicate)],
+            anchor: anchor,
+            limit: Self.batchLimit
+        )
+        let result = try await query.result(for: healthStore)
+        try Task.checkCancellation()
+        return HealthSampleBatch(
+            metrics: try result.addedSamples.compactMap { try normalizedMetric(from: $0, kind: kind) },
+            deletedMetricIDs: result.deletedObjects.map(\.uuid),
+            nextAnchor: try NSKeyedArchiver.archivedData(withRootObject: result.newAnchor, requiringSecureCoding: true),
+            hasMore: result.addedSamples.count + result.deletedObjects.count == Self.batchLimit
+        )
     }
 
     private func sampleType(for kind: HealthMetricKind) -> HKSampleType {

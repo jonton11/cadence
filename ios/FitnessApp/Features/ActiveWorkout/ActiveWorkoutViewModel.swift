@@ -287,7 +287,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         )
 
         do {
-            try store.save(
+            try store.finish(
                 ActiveWorkoutState(
                     session: updatedSession,
                     workoutTemplate: workoutTemplate,

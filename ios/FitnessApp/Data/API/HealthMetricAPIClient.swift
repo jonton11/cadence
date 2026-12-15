@@ -25,6 +25,7 @@ struct HealthMetricAPIClient: Sendable {
     ) async throws -> HealthMetricIngestionResult {
         var request = try configuration.makeRequest(path: "/api/v1/health_metrics")
         request.httpMethod = "POST"
+        request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(

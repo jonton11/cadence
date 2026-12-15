@@ -8,6 +8,18 @@ final class HealthSyncViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var confirmationMessage: String?
 
+    struct Progress {
+        var kind: HealthMetricKind
+        var uploading = false
+        var confirmed = 0
+        var latestSample: Date?
+
+        var step: Int { (HealthMetricKind.allCases.firstIndex(of: kind) ?? 0) + 1 }
+    }
+
+    @Published private(set) var progress: Progress?
+    private var manuallyPaused = false
+    private var transfer: Task<Void, Never>?
     private let healthKitClient: HealthKitClient
     private let healthSyncStore: HealthSyncStore
     private let ingestMetrics: @Sendable (
@@ -45,13 +57,15 @@ final class HealthSyncViewModel: ObservableObject {
             return "Unavailable"
         }
         if isSyncing {
-            return "Syncing"
+            return progress == nil ? "Connecting" : "Syncing"
         }
         return isEnabled ? "Enabled" : "Off"
     }
 
     func setSyncEnabled(_ shouldEnable: Bool) async {
         if !shouldEnable {
+            pause()
+            progress = nil
             healthSyncStore.setEnabled(false)
             isEnabled = false
             errorMessage = nil
@@ -67,14 +81,23 @@ final class HealthSyncViewModel: ObservableObject {
     }
 
     func syncIfEnabled() async {
-        guard isEnabled else {
+        guard isEnabled, !manuallyPaused else {
             return
         }
         await performSync(requestAuthorization: false)
     }
 
-    func resetForCredentialChange() {
+    func pause(manual: Bool = true) {
+        if manual { manuallyPaused = true }
         syncGeneration += 1
+        transfer?.cancel()
+        transfer = nil
+        isSyncing = false
+    }
+
+    func resetForCredentialChange() {
+        pause()
+        progress = nil
         healthSyncStore.reset()
         isEnabled = false
         isSyncing = false
@@ -88,12 +111,23 @@ final class HealthSyncViewModel: ObservableObject {
             return
         }
 
+        syncGeneration += 1
         let generation = syncGeneration
+        manuallyPaused = false
         isSyncing = true
+        progress = nil
+        let task = Task { await runSync(requestAuthorization: requestAuthorization, generation: generation) }
+        transfer = task
+        await task.value
+    }
+
+    private func runSync(requestAuthorization: Bool, generation: Int) async {
+        guard generation == syncGeneration else { return }
         errorMessage = nil
         confirmationMessage = nil
         defer {
             if generation == syncGeneration {
+                transfer = nil
                 isSyncing = false
             }
         }
@@ -108,9 +142,16 @@ final class HealthSyncViewModel: ObservableObject {
 
             let counts = try await syncChanges(generation: generation)
             try ensureCurrentSync(generation)
+            let firstRead = lastSyncedAt == nil
+            let confirmed = progress?.confirmed ?? 0
+            progress = nil
             let syncedAt = now()
             healthSyncStore.saveLastSyncedAt(syncedAt)
             lastSyncedAt = syncedAt
+            if firstRead && confirmed == 0 {
+                confirmationMessage = "No new samples were available. Check read access in Apple Health if you expected data."
+                return
+            }
             confirmationMessage = syncConfirmation(
                 createdCount: counts.created,
                 deletedCount: counts.deleted
@@ -119,7 +160,15 @@ final class HealthSyncViewModel: ObservableObject {
             guard generation == syncGeneration else {
                 return
             }
-            errorMessage = "Health sync failed. Try again."
+            if case HealthMetricAPIError.requestFailed(statusCode: 401) = error {
+                errorMessage = "Check your sign-in to resume Health sync."
+            } else if error is URLError || error is HealthMetricAPIError {
+                errorMessage = "Upload interrupted. Check your server connection and try again."
+            } else if progress?.uploading == false {
+                errorMessage = "Couldn’t read Apple Health. Unlock your iPhone and try again."
+            } else {
+                errorMessage = "Health sync failed. Try again."
+            }
         }
     }
 
@@ -128,19 +177,33 @@ final class HealthSyncViewModel: ObservableObject {
         var deletedCount = 0
 
         for kind in HealthMetricKind.allCases {
+            progress = Progress(kind: kind, confirmed: progress?.confirmed ?? 0)
+            let start = healthSyncStore.importStart(for: kind, now: now())
             var anchor = healthSyncStore.anchor(for: kind)
             var hasMore = false
 
             repeat {
-                let batch = try await healthKitClient.changes(kind, anchor)
+                try ensureCurrentSync(generation)
+                progress?.uploading = false
+                let batch = try await healthKitClient.changes(kind, anchor, start)
                 try ensureCurrentSync(generation)
                 if !batch.metrics.isEmpty || !batch.deletedMetricIDs.isEmpty {
+                    progress?.uploading = true
                     let result = try await ingestMetrics(batch.metrics, batch.deletedMetricIDs)
                     try ensureCurrentSync(generation)
                     createdCount += result.createdCount
                     deletedCount += result.deletedCount
+                    progress?.confirmed += result.createdCount + result.replayedCount + result.deletedCount
+                    if let end = batch.metrics.map(\.endedAt).max(),
+                       let date = try? Date(end, strategy: .iso8601.time(includingFractionalSeconds: true)) {
+                        let latest = max(progress?.latestSample ?? date, date)
+                        progress?.latestSample = latest
+                    }
                 }
 
+                if batch.hasMore && (batch.nextAnchor == nil || batch.nextAnchor == anchor) {
+                    throw HealthMetricAPIError.invalidResponse
+                }
                 if let nextAnchor = batch.nextAnchor {
                     try ensureCurrentSync(generation)
                     healthSyncStore.saveAnchor(nextAnchor, for: kind)

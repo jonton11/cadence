@@ -1766,6 +1766,44 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testRotationAdvancesOfflineAcrossRepeatsButIgnoresOtherWorkoutsAndRetries() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let upper = UUID(), core = UUID(), lowerA = UUID(), lowerB = UUID()
+        let order = [upper, core, lowerA, upper, lowerB]
+        let rotation = WorkoutRotation(templateIDs: order)
+        XCTAssertEqual(WorkoutRotation(templateIDs: order, after: core).next?.templateID, lowerA)
+        XCTAssertEqual(WorkoutRotation(templateIDs: order, after: lowerB).next?.templateID, upper)
+        try database.save(JSONEncoder().encode(rotation), forKey: WorkoutRotation.key)
+        for (index, id) in ([lowerB] + order).enumerated() {
+            let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+            let session = workoutSessionFixture(templateID: id)
+            let workout = ActiveWorkoutViewModel(
+                session: session, store: store,
+                updateWorkoutSession: { _, _ in throw URLError(.notConnectedToInternet) },
+                updateWorkoutSessionSet: { _, _ in throw URLError(.notConnectedToInternet) }
+            )
+            let finished = await workout.finishWorkout()
+            XCTAssertTrue(finished)
+            let queued = try XCTUnwrap(store.loadByID(session.id))
+            try store.save(queued)
+            XCTAssertEqual(try store.pendingWorkouts().count, index + 1)
+            let saved = try XCTUnwrap(WorkoutRotation.load(from: database))
+            XCTAssertEqual(saved.nextID, rotation.steps[index % order.count].id)
+        }
+    }
+
+    func testAdjacentRepeatsRequireDistinctCompletedSessions() {
+        let id = UUID()
+        var rotation = WorkoutRotation(templateIDs: [id, id, UUID()])
+        var session = workoutSessionFixture(templateID: id)
+        XCTAssertFalse(rotation.advance(after: session))
+        session.status = .completed
+        XCTAssertTrue(rotation.advance(after: session))
+        XCTAssertFalse(rotation.advance(after: session))
+        XCTAssertEqual(rotation.nextID, rotation.steps[1].id)
+    }
+
+    @MainActor
     func testRecordedRowsSurviveOfflineRelaunchCorrectionAndFinish() async throws {
         let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
         let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)

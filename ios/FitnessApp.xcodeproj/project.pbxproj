@@ -51,6 +51,8 @@
 		0A0000010000000000000041 /* WorkoutSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000041 /* WorkoutSuggestion.swift */; };
 		0A0000010000000000000042 /* WorkoutSuggestionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000042 /* WorkoutSuggestionViewModel.swift */; };
 		0A0000010000000000000043 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000043 /* HomeView.swift */; };
+		0A00000100000000000000A2 /* TodayHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00000200000000000000A2 /* TodayHealth.swift */; };
+		0A00000100000000000000A1 /* WorkoutRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00000200000000000000A1 /* WorkoutRotation.swift */; };
 		0A0000010000000000000044 /* HealthMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000044 /* HealthMetric.swift */; };
 		0A0000010000000000000045 /* HealthMetricAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000045 /* HealthMetricAPIClient.swift */; };
 		0A0000010000000000000046 /* HealthKitClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000046 /* HealthKitClient.swift */; };
@@ -118,6 +120,8 @@
 		0A0000020000000000000041 /* WorkoutSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSuggestion.swift; sourceTree = "<group>"; };
 		0A0000020000000000000042 /* WorkoutSuggestionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSuggestionViewModel.swift; sourceTree = "<group>"; };
 		0A0000020000000000000043 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		0A00000200000000000000A2 /* TodayHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayHealth.swift; sourceTree = "<group>"; };
+		0A00000200000000000000A1 /* WorkoutRotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutRotation.swift; sourceTree = "<group>"; };
 		0A0000020000000000000044 /* HealthMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthMetric.swift; sourceTree = "<group>"; };
 		0A0000020000000000000045 /* HealthMetricAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthMetricAPIClient.swift; sourceTree = "<group>"; };
 		0A0000020000000000000046 /* HealthKitClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitClient.swift; sourceTree = "<group>"; };
@@ -328,6 +332,8 @@
 			isa = PBXGroup;
 			children = (
 				0A0000020000000000000043 /* HomeView.swift */,
+				0A00000200000000000000A2 /* TodayHealth.swift */,
+				0A00000200000000000000A1 /* WorkoutRotation.swift */,
 				0A0000020000000000000042 /* WorkoutSuggestionViewModel.swift */,
 			);
 			path = Home;
@@ -491,6 +497,8 @@
 				0A0000010000000000000041 /* WorkoutSuggestion.swift in Sources */,
 				0A0000010000000000000042 /* WorkoutSuggestionViewModel.swift in Sources */,
 				0A0000010000000000000043 /* HomeView.swift in Sources */,
+				0A00000100000000000000A2 /* TodayHealth.swift in Sources */,
+				0A00000100000000000000A1 /* WorkoutRotation.swift in Sources */,
 				0A0000010000000000000044 /* HealthMetric.swift in Sources */,
 				0A0000010000000000000045 /* HealthMetricAPIClient.swift in Sources */,
 				0A0000010000000000000046 /* HealthKitClient.swift in Sources */,

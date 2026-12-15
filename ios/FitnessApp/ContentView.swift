@@ -49,7 +49,7 @@ struct ContentView: View {
 
     private var mainTabs: some View {
         TabView(selection: $selectedTab) {
-            HomeView(onShowWorkouts: { selectedTab = .workouts })
+            HomeView(healthEnabled: healthSync.isEnabled, onShowWorkouts: { selectedTab = .workouts })
                 .tag(FitnessTab.home)
                 .tabItem {
                     Label("Home", systemImage: "house")
@@ -93,9 +93,8 @@ struct ContentView: View {
             await healthSync.syncIfEnabled()
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else {
-                return
-            }
+            if phase == .background { healthSync.pause(manual: false) }
+            guard phase == .active else { return }
             Task {
                 await healthSync.syncIfEnabled()
             }

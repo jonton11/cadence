@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+# Pull Docker Official Images without relying on hosted runners' Docker Hub login.
+env:
+  FITNESS_IMAGE_PREFIX: public.ecr.aws/docker/library/
+
 jobs:
   api:
     name: Rails API
@@ -17,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_DB: fitness_test
           POSTGRES_PASSWORD: fitness
@@ -113,7 +117,9 @@ jobs:
       - name: Validate production configuration
         run: docker compose --env-file deployment/production.env.example -f compose.production.yml config --quiet
       - name: Build production images
-        run: docker compose --env-file deployment/production.env.example -f compose.production.yml build api web
+        run: >-
+          docker compose --env-file deployment/production.env.example -f compose.production.yml
+          build --build-arg FITNESS_IMAGE_PREFIX="$FITNESS_IMAGE_PREFIX" api web
       - name: Validate backup scripts
         run: sh -n deployment/backup/*.sh
       - name: Validate deployment scripts
@@ -375,7 +381,9 @@ jobs:
       - name: Verify runner architecture
         run: test "$(uname -m)" = "aarch64"
       - name: Build production images
-        run: docker compose --env-file deployment/production.env.example -f compose.production.yml build api web
+        run: >-
+          docker compose --env-file deployment/production.env.example -f compose.production.yml
+          build --build-arg FITNESS_IMAGE_PREFIX="$FITNESS_IMAGE_PREFIX" api web
       - name: Start production stack
         env:
           FITNESS_BACKUP_DIRECTORY: ${{ runner.temp }}/fitness-arm64-backups

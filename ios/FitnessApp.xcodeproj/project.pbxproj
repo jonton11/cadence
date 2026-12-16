@@ -59,6 +59,7 @@
 		0A0000010000000000000047 /* HealthSyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000047 /* HealthSyncStore.swift */; };
 		0A0000010000000000000048 /* HealthSyncViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000048 /* HealthSyncViewModel.swift */; };
 		0A000001000000000000004A /* HealthSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004A /* HealthSyncTests.swift */; };
+		0A000001000000000000004C /* TodayWeightDirectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004C /* TodayWeightDirectionTests.swift */; };
 		0A000001000000000000004B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -129,6 +130,7 @@
 		0A0000020000000000000048 /* HealthSyncViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncViewModel.swift; sourceTree = "<group>"; };
 		0A0000020000000000000049 /* FitnessApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FitnessApp.entitlements; sourceTree = "<group>"; };
 		0A000002000000000000004A /* HealthSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncTests.swift; sourceTree = "<group>"; };
+		0A000002000000000000004C /* TodayWeightDirectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWeightDirectionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -177,6 +179,7 @@
 			children = (
 				0A0000020000000000000003 /* FitnessAppTests.swift */,
 				0A000002000000000000004A /* HealthSyncTests.swift */,
+				0A000002000000000000004C /* TodayWeightDirectionTests.swift */,
 			);
 			path = FitnessAppTests;
 			sourceTree = "<group>";
@@ -513,6 +516,7 @@
 			files = (
 				0A0000010000000000000003 /* FitnessAppTests.swift in Sources */,
 				0A000001000000000000004A /* HealthSyncTests.swift in Sources */,
+				0A000001000000000000004C /* TodayWeightDirectionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

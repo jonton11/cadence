@@ -8,24 +8,156 @@ struct TodayHealth: Equatable, Sendable {
     struct Weight: Equatable, Sendable {
         let kilograms: Double
         let date: Date
+        var direction: Direction?
+
+        enum Direction: Equatable, Sendable {
+            case up, down
+
+            var symbolName: String {
+                switch self {
+                case .up: "arrow.up.right"
+                case .down: "arrow.down.right"
+                }
+            }
+
+            var voiceOverPhrase: String {
+                switch self {
+                case .up: "up from yesterday"
+                case .down: "down from yesterday"
+                }
+            }
+        }
+
+        var measurementDateText: String {
+            date.formatted(.dateTime.month(.abbreviated).day().year())
+        }
+
+        var valueAccessibilityLabel: String {
+            let amount = TodayHealth.kilogramsText(kilograms)
+            guard let direction else { return "\(amount) kg" }
+            return "\(amount) kg, \(direction.voiceOverPhrase)"
+        }
+
+        var rowAccessibilityLabel: String {
+            "Weight, \(measurementDateText), \(valueAccessibilityLabel)"
+        }
     }
+
+    struct BodyMassSample: Equatable, Sendable {
+        var kilograms: Double
+        var end: Date
+    }
+
+    struct DayBounds: Equatable, Sendable {
+        var todayStart: Date
+        /// Exclusive HealthKit end just after `now`, so a sample at this instant counts.
+        var todayEnd: Date
+        var yesterdayStart: Date
+        /// Local midnight starting today. Yesterday's sample must end before this.
+        var yesterdayEnd: Date
+    }
+
     var weight: Weight?
 
-    private static func lastWeight(_ store: HKHealthStore, now: Date) async -> Weight? {
-        let predicate = HKQuery.predicateForSamples(withStart: nil, end: now, options: .strictEndDate)
+    static func kilogramsText(_ kilograms: Double) -> String {
+        kilograms.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    static func direction(today: Double, yesterday: Double) -> Weight.Direction? {
+        guard kilogramsText(today) != kilogramsText(yesterday) else { return nil }
+        return today > yesterday ? .up : .down
+    }
+
+    /// HealthKit's strict end is exclusive. The next representable instant includes
+    /// a reading at `now` and excludes every later one.
+    static func queryEnd(including now: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: now.timeIntervalSinceReferenceDate.nextUp)
+    }
+
+    static func dayBounds(now: Date, calendar: Calendar) -> DayBounds? {
+        let todayStart = calendar.startOfDay(for: now)
+        guard let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: todayStart) else { return nil }
+        return DayBounds(
+            todayStart: todayStart,
+            todayEnd: queryEnd(including: now),
+            yesterdayStart: yesterdayStart,
+            yesterdayEnd: todayStart
+        )
+    }
+
+    static func weight(
+        from samples: [BodyMassSample],
+        now: Date,
+        calendar: Calendar,
+        latestUnreadable: Bool = false,
+        yesterdayUnreadable: Bool = false
+    ) -> Weight? {
+        if latestUnreadable { return nil }
+        let visible = samples.filter { $0.end <= now }
+        guard let latest = visible.max(by: { $0.end < $1.end }) else { return nil }
+        let direction = yesterdayUnreadable ? nil : direction(among: visible, latest: latest, now: now, calendar: calendar)
+        return Weight(kilograms: latest.kilograms, date: latest.end, direction: direction)
+    }
+
+    private static func direction(
+        among samples: [BodyMassSample], latest: BodyMassSample, now: Date, calendar: Calendar
+    ) -> Weight.Direction? {
+        guard let bounds = dayBounds(now: now, calendar: calendar), latest.end >= bounds.todayStart else { return nil }
+        guard let yesterday = samples
+            .filter({ $0.end >= bounds.yesterdayStart && $0.end < bounds.yesterdayEnd })
+            .max(by: { $0.end < $1.end }) else { return nil }
+        return direction(today: latest.kilograms, yesterday: yesterday.kilograms)
+    }
+
+    private struct FetchedSample {
+        var sample: BodyMassSample?
+        var unreadable = false
+    }
+
+    private static func lastWeight(_ store: HKHealthStore, now: Date, calendar: Calendar) async -> Weight? {
+        let bounds = dayBounds(now: now, calendar: calendar)
+        let latest = await fetch(store, from: nil, until: bounds?.todayEnd ?? queryEnd(including: now))
+        guard !latest.unreadable, let sample = latest.sample, sample.end <= now else { return nil }
+        var samples = [sample]
+        var yesterdayUnreadable = false
+        if let bounds, sample.end >= bounds.todayStart {
+            let yesterday = await fetch(store, from: bounds.yesterdayStart, until: bounds.yesterdayEnd)
+            yesterdayUnreadable = yesterday.unreadable
+            if let previous = yesterday.sample {
+                samples.append(previous)
+            }
+        }
+        return weight(
+            from: samples, now: now, calendar: calendar, yesterdayUnreadable: yesterdayUnreadable
+        )
+    }
+
+    private static func fetch(_ store: HKHealthStore, from start: Date?, until end: Date) async -> FetchedSample {
+        let options: HKQueryOptions = start == nil ? .strictEndDate : [.strictStartDate, .strictEndDate]
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: options)
         let query = HKSampleQueryDescriptor(
             predicates: [.quantitySample(type: HKQuantityType(.bodyMass), predicate: predicate)],
             sortDescriptors: [SortDescriptor(\HKQuantitySample.endDate, order: .reverse)], limit: 1
         )
-        guard let sample = try? await query.result(for: store).first else { return nil }
-        return Weight(kilograms: sample.quantity.doubleValue(for: .gramUnit(with: .kilo)), date: sample.endDate)
+        do {
+            guard let sample = try await query.result(for: store).first else { return FetchedSample() }
+            return FetchedSample(sample: BodyMassSample(
+                kilograms: sample.quantity.doubleValue(for: .gramUnit(with: .kilo)), end: sample.endDate
+            ))
+        } catch {
+            return FetchedSample(unreadable: true)
+        }
     }
 
-    static func read(now: Date = .now, calendar: Calendar = .current) async -> Self {
-        guard HKHealthStore.isHealthDataAvailable() else { return Self() }
+    static func read(
+        now: Date = .now,
+        calendar: Calendar = .current,
+        healthDataAvailable: Bool = HKHealthStore.isHealthDataAvailable()
+    ) async -> Self {
+        guard healthDataAvailable else { return Self() }
         let store = HKHealthStore()
         let start = calendar.startOfDay(for: now)
-        async let weight = lastWeight(store, now: now)
+        async let weight = lastWeight(store, now: now, calendar: calendar)
         async let count = total(store, .stepCount, .count(), from: start, to: now)
         async let energy = total(store, .activeEnergyBurned, .kilocalorie(), from: start, to: now)
         async let minutes = sleep(store, window: sleepWindow(now: now, calendar: calendar))
@@ -93,17 +225,47 @@ struct TodayHealthTiles: View {
             }
             if let weight = health.weight {
                 Divider()
-                LabeledContent {
-                    Text("\(weight.kilograms.formatted(.number.precision(.fractionLength(1)))) kg")
-                        .fontWeight(.semibold)
-                        .monospacedDigit()
-                } label: {
-                    Text("Weight · \(weight.date.formatted(.dateTime.month(.abbreviated).day().year()))")
-                        .foregroundStyle(FitnessPalette.muted)
-                }
-                .font(.subheadline)
+                weightRow(weight)
             }
         }
+    }
+
+    private func weightRow(_ weight: TodayHealth.Weight) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                weightLabel(weight)
+                Spacer(minLength: 12)
+                weightValue(weight)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                weightLabel(weight)
+                weightValue(weight)
+            }
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(weight.rowAccessibilityLabel)
+    }
+
+    private func weightLabel(_ weight: TodayHealth.Weight) -> some View {
+        Text("Weight · \(weight.measurementDateText)")
+            .foregroundStyle(FitnessPalette.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func weightValue(_ weight: TodayHealth.Weight) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text("\(TodayHealth.kilogramsText(weight.kilograms)) kg")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+            if let direction = weight.direction {
+                Image(systemName: direction.symbolName)
+                    .font(.caption)
+                    .foregroundStyle(FitnessPalette.muted)
+                    .accessibilityHidden(true)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder

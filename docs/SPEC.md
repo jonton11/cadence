@@ -957,11 +957,12 @@ heart rate
 
 The iPhone reads HealthKit and uploads normalized records to Rails.
 
-With Health Sync enabled, Today reads steps since local midnight and sleep
-directly from HealthKit. Count overlapping asleep intervals once between
-6 pm yesterday and noon today, capped at the current time. Exclude awake
-and in-bed-only intervals. Show missing readings as unavailable. Rendering
-Today and starting a workout never require a completed server import.
+With Health Sync enabled, Today reads steps and active energy (kcal)
+since local midnight and overnight sleep directly from HealthKit.
+Count overlapping asleep intervals once between 6 pm yesterday and noon today, capped at the current time. Exclude awake
+and in-bed-only intervals. Omit active energy if unavailable. Show missing
+steps and sleep as unavailable. Rendering Today and starting a workout
+never require a completed server import.
 
 Import all available body weight and body fat history. For steps, sleep,
 active energy and resting heart rate, begin at local midnight 29 days before
@@ -1057,12 +1058,16 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 - Show the next rotation step, suggestion or ready saved workout with its
   name, exercise and set counts, **Start workout** and **Choose another**.
   If setup is incomplete, link to the workout library.
-- Put today's steps and last night's sleep below the workout when enabled.
+- Below the workout, show the routine pinned on this iPhone, if any.
+  Offer **Start** or **Resume** with checklist progress. Long-press to unpin.
+  Omit this card when nothing is pinned.
+- With Health Sync enabled, group steps, last night's sleep and available
+  active energy in one compact row. Stack readings when space is tight.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
 - Keep the workout as the primary action. Group Rest day, Basketball,
   Recovery and Other movement under **Log rest or other movement**.
-  Include the three latest completed workouts, even pending uploads, alongside recent manual entries.
+  Keep recent entries off Home. Review completed workouts in History.
 
 ### Workouts
 
@@ -1080,6 +1085,16 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   checklists independently. Keep the last results visible during refresh
   and offer a retry if the server is unreachable. Tap anywhere on a
   checklist row to mark it complete or incomplete.
+- Pin one routine from Workouts → Routines. Pinning another replaces it.
+  Clear a missing pin after a successful library refresh. Preserve it offline.
+- Download the library on sign-in and foreground refresh. After a first
+  download, start, resume, check, undo and finish without waiting for Rails.
+  Persist the checklist and queued writes together. Allow multiple offline
+  finishes, including repeats of the same routine, without advancing the
+  workout rotation. Retry in order per session on foreground or refresh.
+  Retain conflicts on the phone and never transfer checks to a changed plan.
+- Include pending and up to 25 recent local finishes in Routine History,
+  deduplicated by session ID against server results.
 
 ### Exercises
 
@@ -1089,7 +1104,8 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   and links are optional. The API returns an empty string for an unset
   primary muscle group, including in workout and substitution responses.
   Partial edits keep an omitted group. A blank value clears it.
-- Filter the iPhone library by primary or secondary muscle group. Include
+- Combine exercise name search with visible, single-select muscle group
+  tags. Match primary and secondary muscle groups. Include
   exercises without a group under **Unassigned** and reset with **All**.
 - Manage additional exercises in Exercises. Larger libraries support
   search by name in the workout editor.

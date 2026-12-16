@@ -2,50 +2,46 @@ import Foundation
 
 @MainActor
 final class RoutinesViewModel: ObservableObject {
-    @Published private(set) var routines: [Routine] = []
-    @Published private(set) var activeSessions: [RoutineSession] = []
+    @Published private var journal = RoutineJournal()
     @Published private(set) var isLoading = false
     @Published private(set) var loadError: String?
     @Published private(set) var hasLoaded = false
-    @Published private(set) var startingRoutineID: UUID?
-    @Published private(set) var updatingItemIDs: Set<UUID> = []
-    @Published private(set) var completingSessionID: UUID?
+    @Published private(set) var needsAttention = false
     @Published var errorMessage: String?
 
+    var routines: [Routine] { journal.library }
+    var pinned: Routine? { routines.first { $0.id == journal.pin } }
+    var activeSessions: [RoutineSession] { journal.sessions.filter { $0.status == .active } }
+    var recent: [RoutineSession] { journal.recent }
+    var hasPending: Bool { !journal.pending.isEmpty }
+    func isPending(_ id: UUID) -> Bool { journal.pending[id] != nil }
+
     private var refreshID: UUID?
+    private var sessionRevision = 0
+    private var syncTask: Task<Void, Never>?
+    private var readFailed = false
     private let listRoutines: () async throws -> [Routine]
     private let listActiveSessions: () async throws -> RoutineSessionPage
     private let startRoutineSession: (RoutineSessionStartPayload) async throws -> RoutineSession
     private let updateRoutineSessionItem: (UUID, RoutineSessionItemUpdatePayload) async throws -> RoutineSessionItem
     private let completeRoutineSession: (UUID, RoutineSessionCompletionPayload) async throws -> RoutineSession
+    private let fetchSession: (UUID) async throws -> RoutineSession
     private let routineSessionStartStore: RoutineSessionStartStore
+    private let store: RoutineJournalStore?
     private let now: () -> Date
     private let makeID: () -> UUID
 
-    init(
-        apiClient: RoutineAPIClient = .live,
-        routineSessionStartStore: RoutineSessionStartStore = .live,
-        now: @escaping () -> Date = Date.init,
-        makeID: @escaping () -> UUID = UUID.init
-    ) {
-        listRoutines = {
-            try await apiClient.listRoutines()
-        }
-        listActiveSessions = {
-            try await apiClient.listRoutineSessions(status: .active)
-        }
-        startRoutineSession = { payload in
-            try await apiClient.startRoutineSession(payload: payload)
-        }
-        updateRoutineSessionItem = { id, payload in
-            try await apiClient.updateRoutineSessionItem(id: id, payload: payload)
-        }
-        completeRoutineSession = { id, payload in
-            try await apiClient.completeRoutineSession(id: id, payload: payload)
-        }
-        self.routineSessionStartStore = routineSessionStartStore
-        self.now = now
-        self.makeID = makeID
+    convenience init(apiClient: RoutineAPIClient = .live) {
+        self.init(
+            listRoutines: { try await apiClient.listRoutines() },
+            listActiveSessions: { try await apiClient.listRoutineSessions(status: .active) },
+            startRoutineSession: { try await apiClient.startRoutineSession(payload: $0) },
+            updateRoutineSessionItem: { try await apiClient.updateRoutineSessionItem(id: $0, payload: $1) },
+            completeRoutineSession: { try await apiClient.completeRoutineSession(id: $0, payload: $1) },
+            routineSessionStartStore: .live,
+            store: .live,
+            fetchSession: { try await apiClient.routineSession(id: $0) }
+        )
     }
 
     init(
@@ -55,6 +51,8 @@ final class RoutinesViewModel: ObservableObject {
         updateRoutineSessionItem: @escaping (UUID, RoutineSessionItemUpdatePayload) async throws -> RoutineSessionItem,
         completeRoutineSession: @escaping (UUID, RoutineSessionCompletionPayload) async throws -> RoutineSession,
         routineSessionStartStore: RoutineSessionStartStore,
+        store: RoutineJournalStore? = nil,
+        fetchSession: @escaping (UUID) async throws -> RoutineSession = { _ in throw RoutineAPIError.invalidResponse },
         now: @escaping () -> Date = Date.init,
         makeID: @escaping () -> UUID = UUID.init
     ) {
@@ -64,17 +62,51 @@ final class RoutinesViewModel: ObservableObject {
         self.updateRoutineSessionItem = updateRoutineSessionItem
         self.completeRoutineSession = completeRoutineSession
         self.routineSessionStartStore = routineSessionStartStore
+        self.store = store
+        self.fetchSession = fetchSession
         self.now = now
         self.makeID = makeID
+        restore()
+    }
+
+    private func restore() {
+        do {
+            journal = try store?.load() ?? RoutineJournal()
+            readFailed = false
+        } catch {
+            readFailed = true
+            errorMessage = "Couldn’t open saved routines. Please retry."
+        }
+    }
+
+    @discardableResult
+    private func commit(_ change: (inout RoutineJournal) -> Void) -> Bool {
+        guard !readFailed else { return false }
+        var next = journal
+        change(&next)
+        do {
+            try store?.save(next)
+            journal = next
+            return true
+        } catch {
+            errorMessage = "Couldn’t save this change on your iPhone. Try again."
+            return false
+        }
+    }
+
+    func togglePin(_ routine: Routine) {
+        commit { $0.pin = $0.pin == routine.id ? nil : routine.id }
     }
 
     func load() async {
-        // A quick back and re-entry can start a new refresh before the old one exits.
+        if readFailed { restore() }
+        guard !readFailed else { return }
         let id = UUID()
         refreshID = id
         isLoading = true
         loadError = nil
         errorMessage = nil
+        scheduleSync()
 
         async let available = refreshRoutines(id)
         async let active = refreshSessions(id)
@@ -95,188 +127,216 @@ final class RoutinesViewModel: ObservableObject {
         do {
             let available = try await listRoutines()
             guard id == refreshID, !Task.isCancelled else { return false }
-            routines = available
-            return true
+            return commit { state in
+                state.library = available
+                if !available.contains(where: { $0.id == state.pin }) { state.pin = nil }
+            }
         } catch {
             return false
         }
     }
 
     private func refreshSessions(_ id: UUID) async -> Bool {
-        let previous = activeSessions
+        let revision = sessionRevision
         do {
             let page = try await listActiveSessions()
             guard id == refreshID, !Task.isCancelled else { return false }
-            // A start, check or finish can succeed while this response is in flight.
-            if activeSessions == previous { activeSessions = page.sessions }
-            try clearReconciledPendingStart()
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    func start(routine: Routine) async -> RoutineSession? {
-        guard startingRoutineID == nil else {
-            return nil
-        }
-
-        startingRoutineID = routine.id
-        errorMessage = nil
-        defer {
-            startingRoutineID = nil
-        }
-
-        let payload: RoutineSessionStartPayload
-
-        do {
-            if let pendingPayload = try routineSessionStartStore.load() {
-                guard pendingPayload.routineID == routine.id else {
-                    errorMessage = "Retry the pending routine before starting another."
-                    return nil
-                }
-                payload = pendingPayload
-            } else {
-                payload = makeStartPayload(routine: routine)
-                try routineSessionStartStore.save(payload)
-            }
-        } catch {
-            errorMessage = "Could not prepare routine start."
-            return nil
-        }
-
-        do {
-            let session = try await startRoutineSession(payload)
-            upsertActiveSession(session)
-            do {
+            guard sessionRevision == revision else { return true }
+            guard commit({ state in
+                let pending = state.pending
+                state.sessions = state.sessions.filter { pending[$0.id] != nil } +
+                    page.sessions.filter { pending[$0.id] == nil }
+            }) else { return false }
+            if let legacy = try routineSessionStartStore.load(),
+               page.sessions.contains(where: { $0.id == legacy.id }) {
                 try routineSessionStartStore.clear()
-            } catch {
-                errorMessage = "Routine started, but retry state could not be cleared."
             }
-            return session
-        } catch {
-            if let apiError = error as? RoutineAPIError,
-               apiError.isDefinitiveStartRejection {
-                do {
-                    try routineSessionStartStore.clear()
-                } catch {
-                    errorMessage = "Could not clear rejected routine start."
-                    return nil
-                }
-            }
-
-            errorMessage = "Could not start routine."
-            return nil
-        }
-    }
-
-    func toggle(itemID: UUID, in sessionID: UUID) async {
-        guard let session = activeSessions.first(where: { $0.id == sessionID }),
-              let item = session.items.first(where: { $0.id == itemID }),
-              !updatingItemIDs.contains(itemID) else {
-            return
-        }
-
-        updatingItemIDs.insert(itemID)
-        errorMessage = nil
-        defer {
-            updatingItemIDs.remove(itemID)
-        }
-
-        let completed = !item.isCompleted
-        let payload = RoutineSessionItemUpdatePayload(
-            completed: completed,
-            completedAt: completed ? now().apiTimestamp : nil,
-            lockVersion: item.lockVersion
-        )
-
-        do {
-            let updatedItem = try await updateRoutineSessionItem(itemID, payload)
-            replaceItem(updatedItem, in: sessionID)
-        } catch {
-            errorMessage = "Could not update routine item."
-        }
-    }
-
-    func complete(sessionID: UUID) async -> Bool {
-        guard let session = activeSessions.first(where: { $0.id == sessionID }),
-              session.items.allSatisfy(\.isCompleted),
-              completingSessionID == nil else {
-            return false
-        }
-
-        completingSessionID = sessionID
-        errorMessage = nil
-        defer {
-            completingSessionID = nil
-        }
-
-        do {
-            _ = try await completeRoutineSession(
-                sessionID,
-                RoutineSessionCompletionPayload(
-                    status: .completed,
-                    completedAt: now().apiTimestamp,
-                    lockVersion: session.lockVersion
-                )
-            )
-            activeSessions.removeAll { $0.id == sessionID }
             return true
         } catch {
-            errorMessage = "Could not finish routine."
             return false
         }
     }
 
-    private func upsertActiveSession(_ session: RoutineSession) {
-        if let index = activeSessions.firstIndex(where: { $0.id == session.id }) {
-            activeSessions[index] = session
-        } else {
-            activeSessions.insert(session, at: 0)
-        }
+    func active(for routine: Routine) -> RoutineSession? {
+        activeSessions.first { $0.routineID == routine.id }
     }
 
-    private func makeStartPayload(routine: Routine) -> RoutineSessionStartPayload {
-        RoutineSessionStartPayload(
-            id: makeID(),
-            routineID: routine.id,
-            startedAt: now().apiTimestamp,
-            items: routine.items
-                .sorted { $0.position < $1.position }
-                .map {
-                    RoutineSessionItemStartPayload(
-                        id: makeID(),
-                        routineItemID: $0.id
-                    )
-                }
+    func start(routine: Routine) -> RoutineSession? {
+        if let existing = active(for: routine) { return existing }
+        errorMessage = nil
+        let legacy: RoutineSessionStartPayload?
+        do {
+            legacy = try routineSessionStartStore.load()
+        } catch {
+            errorMessage = "Couldn’t read your previous routine start."
+            return nil
+        }
+        let items = routine.items.sorted { $0.position < $1.position }
+        let recovering = legacy?.routineID == routine.id ? legacy : nil
+        let id = recovering?.id ?? makeID()
+        let time = recovering?.startedAt ?? now().apiTimestamp
+        let rows = items.map { item in
+            RoutineSessionItem(
+                id: recovering?.items.first { $0.routineItemID == item.id }?.id ?? makeID(),
+                routineItemID: item.id, exerciseID: item.exerciseID, position: item.position,
+                exerciseName: item.exercise.name, targetMode: item.targetMode, sets: item.sets,
+                targetReps: item.targetReps, targetDurationSeconds: item.targetDurationSeconds,
+                notes: item.notesOverride, completedAt: nil, lockVersion: 0
+            )
+        }
+        let session = RoutineSession(
+            id: id, routineID: routine.id, routineName: routine.name, status: .active,
+            startedAt: time, items: rows, createdAt: time, updatedAt: time, lockVersion: 0
         )
+        let payload = RoutineSessionStartPayload(
+            id: id, routineID: routine.id, startedAt: time,
+            items: zip(rows, items).map { RoutineSessionItemStartPayload(id: $0.id, routineItemID: $1.id) }
+        )
+        guard commit({ state in
+            state.sessions.insert(session, at: 0)
+            state.pending[id] = [.start(payload)]
+        }) else { return nil }
+        if recovering != nil { try? routineSessionStartStore.clear() }
+        sessionRevision += 1
+        scheduleSync()
+        return session
     }
 
-    private func clearReconciledPendingStart() throws {
-        guard let pendingPayload = try routineSessionStartStore.load(),
-              activeSessions.contains(where: { $0.id == pendingPayload.id }) else {
-            return
-        }
-
-        try routineSessionStartStore.clear()
+    func toggle(itemID: UUID, in sessionID: UUID) {
+        guard let index = journal.sessions.firstIndex(where: { $0.id == sessionID && $0.status == .active }),
+              let row = journal.sessions[index].items.firstIndex(where: { $0.id == itemID }) else { return }
+        errorMessage = nil
+        let time = journal.sessions[index].items[row].isCompleted ? nil : now().apiTimestamp
+        guard commit({ state in
+            state.sessions[index].items[row].completedAt = time
+            state.pending[sessionID, default: []].append(.check(itemID, completedAt: time))
+        }) else { return }
+        sessionRevision += 1
+        scheduleSync()
     }
 
-    private func replaceItem(_ item: RoutineSessionItem, in sessionID: UUID) {
-        guard let sessionIndex = activeSessions.firstIndex(where: { $0.id == sessionID }),
-              let itemIndex = activeSessions[sessionIndex].items.firstIndex(where: { $0.id == item.id }) else {
-            return
+    func complete(sessionID: UUID) -> Bool {
+        guard let index = journal.sessions.firstIndex(where: { $0.id == sessionID && $0.status == .active }),
+              journal.sessions[index].items.allSatisfy(\.isCompleted) else { return false }
+        errorMessage = nil
+        let time = now().apiTimestamp
+        guard commit({ state in
+            state.sessions[index].status = .completed
+            state.sessions[index].completedAt = time
+            state.pending[sessionID, default: []].append(.finish(time))
+            state.recent.insert(state.sessions[index], at: 0)
+        }) else { return false }
+        sessionRevision += 1
+        scheduleSync()
+        return true
+    }
+
+    func stopSync() {
+        refreshID = nil
+        syncTask?.cancel()
+    }
+
+    private func scheduleSync() {
+        guard syncTask == nil, hasPending else { return }
+        syncTask = Task { await drain() }
+    }
+
+    func sync() async {
+        scheduleSync()
+        await syncTask?.value
+    }
+
+    // Serialize writes, but never hold the UI open for a network request.
+    private func drain() async {
+        defer { syncTask = nil }
+        var failed = Set<UUID>()
+        needsAttention = false
+        while !Task.isCancelled, let id = journal.sessions.reversed().first(where: {
+            journal.pending[$0.id] != nil && !failed.contains($0.id)
+        })?.id, let change = journal.pending[id]?.first {
+            do {
+                try await upload(change, for: id)
+            } catch is URLError {
+                return
+            } catch {
+                failed.insert(id)
+                needsAttention = true
+            }
+        }
+    }
+
+    private func upload(_ change: RoutineJournal.Change, for id: UUID) async throws {
+        guard let session = journal.sessions.first(where: { $0.id == id }) else {
+            throw RoutineAPIError.invalidResponse
+        }
+        var acknowledged: RoutineSessionItem?
+        switch change {
+        case .start(let payload):
+            let remote = try await startRoutineSession(payload)
+            guard remote.id == id, remote.routineID == session.routineID, remote.status == .active,
+                  remote.items.count == session.items.count,
+                  zip(remote.items, session.items).allSatisfy({ $0.matchesPlan(of: $1) }) else {
+                throw RoutineAPIError.invalidResponse
+            }
+        case .check(let itemID, let time):
+            guard let item = session.items.first(where: { $0.id == itemID }) else {
+                throw RoutineAPIError.invalidResponse
+            }
+            let payload = RoutineSessionItemUpdatePayload(
+                completed: time != nil, completedAt: time, lockVersion: item.lockVersion
+            )
+            do {
+                acknowledged = try await updateRoutineSessionItem(itemID, payload)
+            } catch RoutineAPIError.requestFailed(statusCode: 409) {
+                // A lost response can leave this exact write committed on Rails.
+                let remote = try await fetchSession(id)
+                guard remote.status == .active, let row = remote.items.first(where: { $0.id == itemID }),
+                      row.lockVersion == item.lockVersion + 1, row.completedAt == time else {
+                    throw RoutineAPIError.invalidResponse
+                }
+                acknowledged = row
+            }
+            guard acknowledged?.id == itemID else { throw RoutineAPIError.invalidResponse }
+        case .finish(let time):
+            let payload = RoutineSessionCompletionPayload(status: .completed, completedAt: time, lockVersion: session.lockVersion)
+            let remote: RoutineSession
+            do {
+                remote = try await completeRoutineSession(id, payload)
+            } catch RoutineAPIError.requestFailed(statusCode: 422) {
+                remote = try await fetchSession(id)
+                guard remote.completedAt == time else { throw RoutineAPIError.invalidResponse }
+            }
+            guard remote.id == id, remote.status == .completed else { throw RoutineAPIError.invalidResponse }
         }
 
-        activeSessions[sessionIndex].items[itemIndex] = item
+        try Task.checkCancellation()
+        // Use the latest local state. More taps may have arrived during the request.
+        guard commit({ state in
+            state.pending[id]?.removeFirst()
+            if state.pending[id]?.isEmpty == true { state.pending[id] = nil }
+            if let acknowledged, let i = state.sessions.firstIndex(where: { $0.id == id }),
+               let j = state.sessions[i].items.firstIndex(where: { $0.id == acknowledged.id }) {
+                state.sessions[i].items[j].lockVersion = acknowledged.lockVersion
+                if state.pending[id] == nil { state.sessions[i].items[j] = acknowledged }
+            }
+            if case .finish = change {
+                state.sessions.removeAll { $0.id == id }
+                let pending = state.pending
+                state.recent = state.recent.enumerated().compactMap { index, entry in
+                    index < 25 || pending[entry.id] != nil ? entry : nil
+                }
+            }
+        }) else { throw RoutineAPIError.invalidResponse }
+        sessionRevision += 1
     }
 }
 
-private extension RoutineAPIError {
-    var isDefinitiveStartRejection: Bool {
-        guard case let .requestFailed(statusCode) = self else {
-            return false
-        }
-
-        return (400..<500).contains(statusCode) && ![408, 425, 429].contains(statusCode)
+// Rails snapshots the current template at start. Never replay an offline check
+// onto a replacement movement or a different prescription.
+private extension RoutineSessionItem {
+    func matchesPlan(of other: Self) -> Bool {
+        id == other.id && routineItemID == other.routineItemID && exerciseID == other.exerciseID &&
+            position == other.position && targetMode == other.targetMode && sets == other.sets &&
+            targetReps == other.targetReps && targetDurationSeconds == other.targetDurationSeconds
     }
 }

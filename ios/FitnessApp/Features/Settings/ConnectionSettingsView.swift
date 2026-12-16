@@ -126,7 +126,7 @@ struct ConnectionSettingsView: View {
                         Task { await viewModel.signOut() }
                     }
                 } message: {
-                    Text("Workouts stay on this iPhone. Sign back in to sync pending changes. Health Sync will turn off.")
+                    Text("Workouts and routines stay on this iPhone. Sign back in to sync pending changes. Health Sync will turn off.")
                 }
                 if let error = viewModel.errorMessage {
                     Text(error).foregroundStyle(FitnessPalette.danger)

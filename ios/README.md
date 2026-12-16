@@ -68,11 +68,21 @@ Both lists work from the phone's cache while offline.
 
 ## Routines
 
-Open **Workouts → Routines** to start or resume a checklist. Tap a row
-to check or uncheck it. The last list stays visible while you revisit
-Routines in the same signed-in session. Starting, checking off items and
-finishing require a connection. If your server is on a sleeping Mac,
-wake it and tap **Try again**.
+Open Fitness once while signed in and connected to download your routines.
+In **Workouts → Routines**, tap the pin beside a routine to put it on Home.
+One routine can be pinned on this iPhone. Tap its pin again to remove it,
+or pin another routine to replace it.
+
+Start or resume from either screen. Tap an item to check or uncheck it,
+then finish once all items are checked. Leaving with **Done** saves your
+place. Routines are independent of workout rotation.
+
+The checklist works while the Mac sleeps. You can finish several routines
+offline. **History → Routine History** shows pending finishes and the last
+25 finishes on this phone. Reopen Fitness or pull down on Routines when the
+Mac is reachable to retry uploads. If the server rejects a change, the
+phone retains the pending session. Check the routine on the Mac before
+retrying if the exercise or its targets changed.
 
 ## Training while the server is unavailable
 

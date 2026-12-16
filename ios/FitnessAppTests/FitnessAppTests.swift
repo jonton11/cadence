@@ -116,6 +116,8 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(library.filter(MuscleGroupFilter.group("Back").matches), [second])
         XCTAssertEqual(library.filter(MuscleGroupFilter.unassigned.matches), [unassigned])
         XCTAssertEqual(library.filter(MuscleGroupFilter.all.matches), library)
+        XCTAssertEqual(library.filtered(by: .group("Triceps"), query: " EXER "), [first, third])
+        XCTAssertTrue(library.filtered(by: .unassigned, query: "squat").isEmpty)
         XCTAssertEqual(MuscleGroupFilter.all.detail(for: first), "Chest")
         XCTAssertEqual(MuscleGroupFilter.group("Chest").detail(for: first), "")
         XCTAssertEqual(MuscleGroupFilter.group("Triceps").detail(for: first), "Triceps (secondary)")
@@ -3722,7 +3724,7 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(sessionPayload["id"] as? String, sessionID.uuidString)
         XCTAssertEqual(sessionPayload["routine_id"] as? String, routineID.uuidString)
         XCTAssertEqual(itemPayload["id"] as? String, sessionItemID.uuidString)
-        XCTAssertEqual(itemPayload["routine_item_id"] as? String, routineItemID.uuidString)
+        XCTAssertEqual(itemPayload["routine_item_id"] as? String, routineItemID.uuidString.lowercased())
         XCTAssertEqual(startedSession, routineSession)
     }
 
@@ -4070,10 +4072,10 @@ final class FitnessAppTests: XCTestCase {
         }
         XCTAssertTrue(readingSessions)
         XCTAssertEqual(model.routines, [routine])
-        _ = await model.start(routine: routine)
+        let local = model.start(routine: routine)
         gate.continuation.finish()
         await refresh.value
-        XCTAssertEqual(model.activeSessions, [session])
+        XCTAssertEqual(model.activeSessions.first, local)
     }
 
     @MainActor
@@ -4125,7 +4127,8 @@ final class FitnessAppTests: XCTestCase {
                     id: payload.id,
                     routineID: payload.routineID,
                     itemID: payload.items[0].id,
-                    routineItemID: payload.items[0].routineItemID
+                    routineItemID: payload.items[0].routineItemID,
+                    exerciseID: routine.items[0].exerciseID
                 )
             },
             updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
@@ -4135,7 +4138,8 @@ final class FitnessAppTests: XCTestCase {
             makeID: { identifiers.removeFirst() }
         )
 
-        let session = await viewModel.start(routine: routine)
+        let session = viewModel.start(routine: routine)
+        await viewModel.sync()
         let payload = try XCTUnwrap(capturedPayload)
 
         XCTAssertEqual(payload.id, sessionID)
@@ -4171,7 +4175,8 @@ final class FitnessAppTests: XCTestCase {
                     id: payload.id,
                     routineID: payload.routineID,
                     itemID: payload.items[0].id,
-                    routineItemID: payload.items[0].routineItemID
+                    routineItemID: payload.items[0].routineItemID,
+                    exerciseID: routine.items[0].exerciseID
                 )
             },
             updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
@@ -4181,19 +4186,21 @@ final class FitnessAppTests: XCTestCase {
             makeID: { identifiers.removeFirst() }
         )
 
-        let firstSession = await viewModel.start(routine: routine)
-        let pendingPayload = try XCTUnwrap(startStoreBox.payload)
-        let retriedSession = await viewModel.start(routine: routine)
+        let firstSession = try XCTUnwrap(viewModel.start(routine: routine))
+        await viewModel.sync()
+        XCTAssertTrue(viewModel.hasPending)
+        let retriedSession = viewModel.start(routine: routine)
+        await viewModel.sync()
 
-        XCTAssertNil(firstSession)
-        XCTAssertEqual(submittedPayloads, [pendingPayload, pendingPayload])
+        XCTAssertEqual(firstSession.id, sessionID)
+        XCTAssertEqual(submittedPayloads.count, 2)
+        XCTAssertEqual(submittedPayloads.first, submittedPayloads.last)
         XCTAssertEqual(retriedSession?.id, sessionID)
-        XCTAssertNil(startStoreBox.payload)
-        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertFalse(viewModel.hasPending)
     }
 
     @MainActor
-    func testRoutinesDiscardRejectedStartBeforeStartingAnotherRoutine() async throws {
+    func testRoutinesKeepRejectedStartWithoutBlockingAnotherRoutine() async throws {
         let rejectedRoutine = routineFixture()
         let nextRoutine = routineFixture()
         let rejectedSessionID = UUID()
@@ -4218,7 +4225,8 @@ final class FitnessAppTests: XCTestCase {
                     id: payload.id,
                     routineID: payload.routineID,
                     itemID: payload.items[0].id,
-                    routineItemID: payload.items[0].routineItemID
+                    routineItemID: payload.items[0].routineItemID,
+                    exerciseID: nextRoutine.items[0].exerciseID
                 )
             },
             updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
@@ -4228,14 +4236,160 @@ final class FitnessAppTests: XCTestCase {
             makeID: { identifiers.removeFirst() }
         )
 
-        let rejectedSession = await viewModel.start(routine: rejectedRoutine)
-        let nextSession = await viewModel.start(routine: nextRoutine)
+        let rejected = try XCTUnwrap(viewModel.start(routine: rejectedRoutine))
+        let next = try XCTUnwrap(viewModel.start(routine: nextRoutine))
+        await viewModel.sync()
 
-        XCTAssertNil(rejectedSession)
         XCTAssertEqual(submittedPayloads.map(\.id), [rejectedSessionID, nextSessionID])
-        XCTAssertEqual(nextSession?.id, nextSessionID)
-        XCTAssertNil(startStoreBox.payload)
-        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertTrue(viewModel.isPending(rejected.id))
+        XCTAssertFalse(viewModel.isPending(next.id))
+        XCTAssertTrue(viewModel.needsAttention)
+    }
+
+    @MainActor
+    func testOfflineRoutinePinResumeUndoFinishAndReplayAcrossLaunches() async throws {
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "test")
+        let routine = routineFixture()
+        let other = routineFixture()
+        var online = false
+        var remote: RoutineSession?
+        var checks: [Bool] = []
+        var starts: [UUID] = []
+        func launch() -> RoutinesViewModel {
+            RoutinesViewModel(
+                listRoutines: { [routine, other] },
+                listActiveSessions: { RoutineSessionPage(sessions: [], limit: 50, offset: 0, total: 0) },
+                startRoutineSession: { payload in
+                    guard online else { throw URLError(.notConnectedToInternet) }
+                    starts.append(payload.id)
+                    remote = self.routineSessionFixture(id: payload.id, routineID: routine.id,
+                        itemID: payload.items[0].id, routineItemID: payload.items[0].routineItemID,
+                        exerciseID: routine.items[0].exerciseID)
+                    return try XCTUnwrap(remote)
+                },
+                updateRoutineSessionItem: { id, payload in
+                    XCTAssertEqual(id, remote?.items[0].id)
+                    XCTAssertEqual(payload.lockVersion, remote?.items[0].lockVersion)
+                    remote?.items[0].completedAt = payload.completedAt
+                    remote?.items[0].lockVersion += 1
+                    checks.append(payload.completed)
+                    return try XCTUnwrap(remote?.items[0])
+                },
+                completeRoutineSession: { id, payload in
+                    XCTAssertEqual(id, remote?.id)
+                    XCTAssertEqual(remote?.items[0].isCompleted, true)
+                    remote?.completedAt = payload.completedAt
+                    remote?.status = .completed
+                    return try XCTUnwrap(remote)
+                },
+                routineSessionStartStore: routineSessionStartStore(), store: store
+            )
+        }
+        let first = launch()
+        await first.load()
+        first.togglePin(other)
+        first.togglePin(routine)
+        let session = try XCTUnwrap(first.start(routine: routine))
+        let row = try XCTUnwrap(session.items.first)
+        XCTAssertEqual(row.notes, routine.items[0].notesOverride)
+        XCTAssertFalse(first.complete(sessionID: session.id))
+        first.toggle(itemID: row.id, in: session.id)
+        await first.sync()
+
+        let reopened = launch()
+        XCTAssertEqual(reopened.pinned, routine)
+        XCTAssertEqual(reopened.start(routine: routine)?.id, session.id)
+        XCTAssertEqual(reopened.activeSessions.first?.items.first?.isCompleted, true)
+        reopened.toggle(itemID: row.id, in: session.id)
+        XCTAssertFalse(reopened.complete(sessionID: session.id))
+        reopened.toggle(itemID: row.id, in: session.id)
+        XCTAssertTrue(reopened.complete(sessionID: session.id))
+        let another = try XCTUnwrap(reopened.start(routine: routine))
+        XCTAssertNotEqual(another.id, session.id)
+        await reopened.sync()
+        reopened.togglePin(routine)
+
+        let retry = launch()
+        XCTAssertNil(retry.pinned)
+        XCTAssertEqual(retry.recent.map(\.id), [session.id])
+        XCTAssertEqual(retry.activeSessions.map(\.id), [another.id])
+        online = true
+        await retry.sync()
+        XCTAssertEqual(starts, [session.id, another.id])
+        XCTAssertEqual(checks, [true, false, true])
+        XCTAssertFalse(launch().hasPending)
+        XCTAssertEqual(launch().activeSessions.map(\.id), [another.id])
+    }
+
+    @MainActor
+    func testRoutineKeepsLocalChecksIfTheExerciseWasReplacedOnTheMac() async throws {
+        let routine = routineFixture()
+        let model = RoutinesViewModel(
+            listRoutines: { [routine] },
+            listActiveSessions: { RoutineSessionPage(sessions: [], limit: 50, offset: 0, total: 0) },
+            startRoutineSession: { payload in
+                self.routineSessionFixture(id: payload.id, routineID: routine.id,
+                    itemID: payload.items[0].id, routineItemID: payload.items[0].routineItemID,
+                    exerciseID: UUID())
+            },
+            updateRoutineSessionItem: { _, _ in
+                XCTFail("A different exercise cannot receive the checkmark")
+                throw RoutineAPIError.invalidResponse
+            },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: routineSessionStartStore()
+        )
+        let session = try XCTUnwrap(model.start(routine: routine))
+        model.toggle(itemID: session.items[0].id, in: session.id)
+        await model.sync()
+        XCTAssertTrue(model.needsAttention)
+        XCTAssertTrue(model.isPending(session.id))
+        XCTAssertEqual(model.active(for: routine)?.items.first?.isCompleted, true)
+    }
+
+    @MainActor
+    func testRoutineReconcilesLostCheckAndFinishRepliesWithoutOverwritingHistory() async throws {
+        let session = routineSessionFixture()
+        var server = session
+        var checks = 0
+        var finishes = 0
+        let model = RoutinesViewModel(
+            listRoutines: { [] },
+            listActiveSessions: { RoutineSessionPage(sessions: [session], limit: 50, offset: 0, total: 1) },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, payload in
+                checks += 1
+                if checks == 1 {
+                    server.items[0].completedAt = payload.completedAt
+                    server.items[0].lockVersion += 1
+                    throw URLError(.timedOut)
+                }
+                throw RoutineAPIError.requestFailed(statusCode: 409)
+            },
+            completeRoutineSession: { _, payload in
+                finishes += 1
+                if finishes == 1 {
+                    server.status = .completed
+                    server.completedAt = payload.completedAt
+                    throw URLError(.timedOut)
+                }
+                throw RoutineAPIError.requestFailed(statusCode: 422)
+            },
+            routineSessionStartStore: routineSessionStartStore(),
+            fetchSession: { _ in server }
+        )
+        await model.load()
+        model.toggle(itemID: session.items[0].id, in: session.id)
+        XCTAssertTrue(model.complete(sessionID: session.id))
+        await model.sync()
+        XCTAssertTrue(model.hasPending)
+        await model.sync()
+        XCTAssertTrue(model.hasPending)
+        await model.sync()
+        XCTAssertFalse(model.hasPending)
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(finishes, 2)
+        XCTAssertEqual(model.recent.map(\.id), [session.id])
     }
 
     @MainActor
@@ -4306,14 +4460,15 @@ final class FitnessAppTests: XCTestCase {
         )
         await viewModel.load()
 
-        await viewModel.toggle(itemID: item.id, in: activeSession.id)
+        viewModel.toggle(itemID: item.id, in: activeSession.id)
+        await viewModel.sync()
         let payload = try XCTUnwrap(capturedPayload)
 
         XCTAssertTrue(payload.completed)
         XCTAssertEqual(payload.completedAt, "1970-01-01T00:00:00.000Z")
         XCTAssertEqual(payload.lockVersion, 0)
         XCTAssertEqual(viewModel.activeSessions[0].items[0], completedItem)
-        XCTAssertTrue(viewModel.updatingItemIDs.isEmpty)
+        XCTAssertFalse(viewModel.hasPending)
     }
 
     @MainActor
@@ -4348,7 +4503,8 @@ final class FitnessAppTests: XCTestCase {
         )
         await viewModel.load()
 
-        let didComplete = await viewModel.complete(sessionID: activeSession.id)
+        let didComplete = viewModel.complete(sessionID: activeSession.id)
+        await viewModel.sync()
         let payload = try XCTUnwrap(capturedPayload)
 
         XCTAssertTrue(didComplete)
@@ -4736,6 +4892,7 @@ final class FitnessAppTests: XCTestCase {
         routineID: UUID = UUID(),
         itemID: UUID = UUID(),
         routineItemID: UUID = UUID(),
+        exerciseID: UUID = UUID(),
         status: RoutineSessionStatus = .active
     ) -> RoutineSession {
         let completedAt = status == .completed ? "2026-10-07T12:15:00.000Z" : nil
@@ -4751,7 +4908,7 @@ final class FitnessAppTests: XCTestCase {
                 RoutineSessionItem(
                     id: itemID,
                     routineItemID: routineItemID,
-                    exerciseID: UUID(),
+                    exerciseID: exerciseID,
                     position: 1,
                     exerciseName: "Dead Bug",
                     targetMode: .reps,

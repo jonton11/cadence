@@ -3,7 +3,7 @@ import SwiftUI
 struct WorkoutTemplatesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = WorkoutTemplatesViewModel()
-    @StateObject private var routines = RoutinesViewModel()
+    @EnvironmentObject private var routines: RoutinesViewModel
     @State private var editor: EditorDestination<WorkoutTemplate>?
     @State private var reordering = false
     @State private var path: [UUID] = []

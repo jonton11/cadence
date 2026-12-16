@@ -33,7 +33,8 @@ final class ConnectionSettingsViewModel: ObservableObject {
         hasLocalWork: @escaping () throws -> Bool = {
             try ActiveWorkoutStore.live.loadActive() != nil ||
                 !ActiveWorkoutStore.live.pendingWorkouts().isEmpty ||
-                RoutineSessionStartStore.live.load() != nil
+                RoutineSessionStartStore.live.load() != nil ||
+                !RoutineJournalStore.live.load().pending.isEmpty
         }
     ) {
         self.client = client
@@ -84,7 +85,7 @@ final class ConnectionSettingsViewModel: ObservableObject {
                 return
             }
             guard (try? hasLocalWork()) == false else {
-                errorMessage = "Finish and sync your workouts on the original server before changing servers."
+                errorMessage = "Finish and sync workouts and routines on the original server before changing servers."
                 return
             }
         }

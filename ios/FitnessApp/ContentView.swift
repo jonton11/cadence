@@ -21,9 +21,6 @@ private enum FitnessTab: Hashable {
 }
 
 struct ContentView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab = FitnessTab.home
-
     @StateObject private var connectionSettings: ConnectionSettingsViewModel
     @StateObject private var healthSync: HealthSyncViewModel
 
@@ -40,14 +37,21 @@ struct ContentView: View {
 
     var body: some View {
         if connectionSettings.hasCredentials {
-            mainTabs
+            SignedInTabs(connectionSettings: connectionSettings, healthSync: healthSync)
         } else {
             SignInView(viewModel: connectionSettings)
-                .onAppear { selectedTab = .home }
         }
     }
+}
 
-    private var mainTabs: some View {
+private struct SignedInTabs: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedTab = FitnessTab.home
+    @StateObject private var routines = RoutinesViewModel()
+    @ObservedObject var connectionSettings: ConnectionSettingsViewModel
+    @ObservedObject var healthSync: HealthSyncViewModel
+
+    var body: some View {
         TabView(selection: $selectedTab) {
             HomeView(healthEnabled: healthSync.isEnabled, onShowWorkouts: { selectedTab = .workouts })
                 .tag(FitnessTab.home)
@@ -83,6 +87,13 @@ struct ContentView: View {
             .tabItem {
                 Label("Settings", systemImage: "gearshape")
             }
+        }
+        .environmentObject(routines)
+        .onDisappear {
+            if !connectionSettings.hasCredentials { routines.stopSync() }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await routines.load() }
         }
         .toolbarBackground(FitnessPalette.canvas, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)

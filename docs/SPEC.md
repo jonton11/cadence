@@ -1075,18 +1075,20 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 
 ### Home
 
-- Show **Resume workout** first when a session is active.
+- Show **Resume** first when a workout is active.
 - When the server confirms there are no workouts, explain how a saved
   workout works and offer **Create workout**. Keep the journal empty until
   the owner adds something.
 - Show the next rotation step, suggestion or ready saved workout with its
-  name, exercise and set counts, **Start workout** and **Choose another**.
+  name, exercise and set counts, **Start** and **Choose another**. Keep the
+  primary action beside the workout name when it fits.
   If setup is incomplete, link to the workout library.
 - Below the workout, show the routine pinned on this iPhone, if any.
   Offer **Start** or **Resume** with checklist progress. Long-press to unpin.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
-  active energy in one compact row. Stack readings when space is tight.
+  active energy in **Activity & sleep**. Give this card and **Nutrition**
+  matching labels, values and spacing. Stack readings when space is tight.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
 - Keep the workout as the primary action. Group Rest day, Basketball,

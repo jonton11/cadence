@@ -45,8 +45,7 @@ Connect to the server and choose **Create workout** on Home or Workouts.
 Name the workout and select an exercise from the list. If the library
 is empty, tap **Create exercise** and enter a name. Muscle groups are
 optional. Set the reps and number of sets for each exercise. Use **Select
-another exercise** to include more movements. Save and tap **Start workout**
-on Home or **Start** in Workouts.
+another exercise** to include more movements. Save and tap **Start** on Home or in Workouts.
 
 In Exercises, use **Muscle group** to filter by primary or secondary muscle.
 Choose **All** to clear the filter. You can also add exercises in the web

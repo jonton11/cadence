@@ -68,50 +68,15 @@ struct TodayHealth: Equatable, Sendable {
 
 struct TodayHealthTiles: View {
     let health: TodayHealth
-    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            if !size.isAccessibilitySize {
-                HStack(spacing: 0) {
-                    readings
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity)
+        ReadingsCard(title: "Activity & sleep", icon: "heart.fill") {
+            reading("Steps", health.steps?.formatted())
+            reading("Last night", health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
+            if let calories = health.activeCalories {
+                reading("Active kcal", calories.formatted())
             }
-            VStack(alignment: .leading, spacing: 16) {
-                readings
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 8)
-        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    @ViewBuilder
-    private var readings: some View {
-        tile("Steps", icon: "figure.walk", value: health.steps?.formatted())
-        tile("Last night", icon: "bed.double.fill", value: health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
-        if let calories = health.activeCalories {
-            tile("Active", icon: "flame.fill", value: "\(calories.formatted()) kcal")
-        }
-    }
-
-    private func tile(_ title: String, icon: String, value: String?) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 4) {
-                Image(systemName: icon).accessibilityHidden(true)
-                Text(title)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(FitnessPalette.accent)
-            Text(value ?? "No data")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(value == nil ? FitnessPalette.muted : FitnessPalette.ink)
-        }
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -139,26 +104,55 @@ struct NutritionCard: View {
     let nutrition: TodayNutrition
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    title
-                    Spacer(minLength: 12)
-                    energy
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading) { title; energy }
-            }
+        ReadingsCard(title: "Nutrition", icon: "fork.knife", summary: energy) {
             if nutrition.hasData {
-                Divider()
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { macros }
-                    VStack(alignment: .leading, spacing: 12) { macros }
-                }
+                reading("Protein", grams(nutrition.protein))
+                reading("Carbs", grams(nutrition.carbs))
+                reading("Fat", grams(nutrition.fat))
             } else {
                 Text("No food logged in Apple Health today, or read access is off.")
                     .font(.subheadline)
                     .foregroundStyle(FitnessPalette.muted)
+            }
+        }
+    }
+
+    private var energy: Text? {
+        guard nutrition.hasData else { return nil }
+        let value = nutrition.calories.map { Int($0.rounded()).formatted() }
+        return Text("\(value ?? "—") kcal")
+            .accessibilityLabel("Calories consumed, \(value ?? "No data")")
+    }
+
+    private func grams(_ value: Double?) -> String? {
+        value.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) g" }
+    }
+}
+
+private struct ReadingsCard<Content: View>: View {
+    let title: String
+    let icon: String
+    var summary: Text? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    heading
+                    Spacer(minLength: 12)
+                    summary
+                }
+                VStack(alignment: .leading) {
+                    heading
+                    summary
+                }
+            }
+            .font(.headline.monospacedDigit())
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) { content() }
+                VStack(alignment: .leading, spacing: 12) { content() }
             }
         }
         .foregroundStyle(FitnessPalette.ink)
@@ -167,39 +161,22 @@ struct NutritionCard: View {
         .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private var title: some View {
-        Label("Nutrition", systemImage: "fork.knife")
+    private var heading: some View {
+        Label(title, systemImage: icon)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(FitnessPalette.accent)
-            .fixedSize()
     }
+}
 
-    @ViewBuilder
-    private var energy: some View {
-        if nutrition.hasData {
-            Text(nutrition.calories.map { "\(Int($0.rounded()).formatted()) kcal" } ?? "— kcal")
-                .font(.headline.monospacedDigit())
-                .fixedSize()
-                .accessibilityLabel("Calories consumed")
-                .accessibilityValue(nutrition.calories.map { Int($0.rounded()).formatted() } ?? "No data")
-        }
+private func reading(_ label: String, _ value: String?) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+        Text(label).font(.subheadline).foregroundStyle(FitnessPalette.muted)
+        Text(value ?? "—")
+            .font(.title3.weight(.semibold).monospacedDigit())
+            .foregroundStyle(value == nil ? FitnessPalette.muted : FitnessPalette.ink)
+            .accessibilityLabel(value ?? "No data")
     }
-
-    @ViewBuilder
-    private var macros: some View {
-        macro("Protein", nutrition.protein)
-        macro("Carbs", nutrition.carbs)
-        macro("Fat", nutrition.fat)
-    }
-
-    private func macro(_ label: String, _ value: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.subheadline).foregroundStyle(FitnessPalette.muted)
-            Text(value.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) g" } ?? "—")
-                .font(.headline.monospacedDigit())
-        }
-        .fixedSize()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
+    .fixedSize(horizontal: true, vertical: false)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
 }

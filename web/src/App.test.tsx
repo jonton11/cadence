@@ -187,11 +187,59 @@ describe('App', () => {
     vi.unstubAllGlobals()
   })
 
+  it('lands on Today, keeps zeros distinct from missing meals and opens workouts', async () => {
+    mockJsonResponse({ workout_sessions: [completedSession] })
+    mockJsonResponse({
+      days: [
+        {
+          date: '2026-12-01',
+          dietary_energy: 0,
+          protein: null,
+          carbohydrates: 30,
+          total_fat: 10,
+          body_weight: null,
+        },
+      ],
+    })
+    mockJsonResponse({ days: [{ value: 1234 }] })
+    mockJsonResponse({ days: [{ value: 450 }] })
+    mockJsonResponse({ days: [{ value: 340 }] })
+    mockJsonResponse({ workout_templates: [] })
+    mockJsonResponse({ exercises: [] })
+    render(<App />)
+    expect(
+      await screen.findByRole('heading', { name: 'Today' }),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('0 kcal')).toBeInTheDocument()
+    expect(screen.getByText('7h 30m')).toBeInTheDocument()
+    expect(
+      screen.getByText(completedSession.workout_template_name),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Manage workouts' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Workouts' }),
+    ).toBeInTheDocument()
+  })
+
+  it('retries a failed Today load and offers setup for an empty journal', async () => {
+    for (const status of [503, 200]) {
+      mockJsonResponse({ workout_sessions: [] }, status)
+      for (let i = 0; i < 4; i++) mockJsonResponse({ days: [] })
+    }
+    render(<App />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh')
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(
+      await screen.findByText('Plan your first workout'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shows the sign-in form when there is no browser session', async () => {
     vi.mocked(fetch).mockReset()
     mockJsonResponse({ errors: [{ message: 'Authentication required' }] }, 401)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     expect(
       await screen.findByRole('heading', { name: 'Sign in' }),
@@ -205,7 +253,7 @@ describe('App', () => {
     mockJsonResponse({ workout_templates: [], meta: {} })
     mockJsonResponse({ exercises: [], meta: {} })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.change(await screen.findByLabelText('Email address'), {
       target: { value: owner.email_address },
@@ -237,7 +285,7 @@ describe('App', () => {
       401,
     )
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.change(await screen.findByLabelText('Email address'), {
       target: { value: owner.email_address },
@@ -257,7 +305,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [], meta: {} })
     mockNoContentResponse()
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     await screen.findByRole('button', { name: 'Sign out' })
     await waitFor(() => {
@@ -287,7 +335,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [], meta: {} })
     mockJsonResponse({ errors: [{ message: 'Authentication required' }] }, 401)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
     expect(
@@ -300,7 +348,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [], meta: {} })
     mockJsonResponse({ errors: [{ message: 'Server unavailable' }] }, 503)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -314,7 +362,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Exercises' }))
 
     expect(
@@ -335,7 +383,7 @@ describe('App', () => {
       })
     }
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Health' }))
 
     expect(
@@ -351,7 +399,7 @@ describe('App', () => {
     mockJsonResponse({ workout_templates: [], meta: {} })
     mockJsonResponse({ exercises: [], meta: {} })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
 
@@ -375,7 +423,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [], meta: {} })
     mockJsonResponse({ exercise: savedExercise }, 201)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Exercises' }))
 
     fireEvent.change(await screen.findByLabelText('Name'), {
@@ -415,7 +463,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [], meta: {} })
     mockJsonResponse({ exercise: savedExercise }, 201)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Exercises' }))
     fireEvent.change(await screen.findByLabelText('Name'), {
       target: { value: savedExercise.name },
@@ -443,7 +491,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress], meta: {} })
     mockJsonResponse({ exercise: updatedExercise })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Exercises' }))
 
     fireEvent.click(await screen.findByText('Incline Dumbbell Press'))
@@ -475,7 +523,7 @@ describe('App', () => {
       meta: {},
     })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Exercises' }))
 
     fireEvent.click(await screen.findByRole('button', { name: 'Archived' }))
@@ -501,7 +549,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress], meta: {} })
     mockJsonResponse({ exercise: archivedExercise })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Exercises' }))
 
     fireEvent.click(await screen.findByText('Incline Dumbbell Press'))
@@ -531,7 +579,7 @@ describe('App', () => {
     mockJsonResponse({
       workout_templates: [{ ...upperTemplate, lock_version: 1 }, core],
     })
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByText('Upper Body'))
     fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Draft' },
@@ -567,7 +615,7 @@ describe('App', () => {
       409,
     )
     mockJsonResponse({ workout_templates: [core, upperTemplate] })
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(
       await screen.findByRole('button', { name: 'Reorder workouts' }),
     )
@@ -587,7 +635,7 @@ describe('App', () => {
     mockJsonResponse({ workout_templates: [upperTemplate], meta: {} })
     mockJsonResponse({ exercises: [inclinePress], meta: {} })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     expect(
       await screen.findByRole('heading', { name: 'Workouts' }),
@@ -601,7 +649,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress], meta: {} })
     mockJsonResponse({ workout_sessions: [completedSession], meta: {} })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'History' }))
 
     expect(
@@ -637,7 +685,7 @@ describe('App', () => {
     mockJsonResponse({ workout_sessions: [completedSession], meta: {} })
     mockJsonResponse({ workout_session_set: updatedSet })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
     fireEvent.click(await screen.findByRole('button', { name: 'History' }))
 
     expect(await screen.findByText('8 reps')).toBeInTheDocument()
@@ -679,7 +727,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress], meta: {} })
     mockJsonResponse({ workout_template: savedTemplate }, 201)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.change(await screen.findByLabelText('Name'), {
       target: { value: 'Core & Arms' },
@@ -739,7 +787,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })
     mockJsonResponse({ workout_template: savedTemplate }, 201)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledTimes(3)
@@ -827,7 +875,7 @@ describe('App', () => {
     mockJsonResponse({ routines: [dailyRehab], meta: {} })
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Routines' }))
 
@@ -849,7 +897,7 @@ describe('App', () => {
       meta: { limit: 50, offset: 0, total: 0 },
     })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Activities' }))
 
@@ -876,7 +924,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })
     mockJsonResponse({ routine: savedRoutine }, 201)
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Routines' }))
     fireEvent.change(await screen.findByLabelText('Name'), {
@@ -931,7 +979,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })
     mockJsonResponse({ routine: reorderedRoutine })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Routines' }))
     fireEvent.click(await screen.findByRole('button', { name: /Daily Rehab/ }))
@@ -967,7 +1015,7 @@ describe('App', () => {
     mockJsonResponse({ exercises: [inclinePress, deadBug], meta: {} })
     mockJsonResponse({ routine: archivedRoutine })
 
-    render(<App />)
+    render(<App initialSection="workouts" />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Routines' }))
     fireEvent.click(await screen.findByRole('button', { name: /Daily Rehab/ }))

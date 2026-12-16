@@ -1,3 +1,4 @@
+import { Today } from './features/today/Today'
 import { ExerciseLibrary } from './features/exercises/ExerciseLibrary'
 import { Login } from './features/auth/Login'
 import { ActivityManager } from './features/activities/ActivityManager'
@@ -22,6 +23,7 @@ import {
 } from './api/session'
 
 type Section =
+  | 'today'
   | 'workouts'
   | 'routines'
   | 'activities'
@@ -35,8 +37,8 @@ type AuthenticationState =
   | { status: 'signed-out' }
   | { status: 'signed-in'; user: User }
 
-function App() {
-  const [section, setSection] = useState<Section>('workouts')
+function App({ initialSection = 'today' }: { initialSection?: Section }) {
+  const [section, setSection] = useState<Section>(initialSection)
   const [authentication, setAuthentication] = useState<AuthenticationState>({
     status: 'loading',
   })
@@ -91,7 +93,7 @@ function App() {
 
     try {
       await deleteSession()
-      setSection('workouts')
+      setSection('today')
       setAuthentication({ status: 'signed-out' })
     } catch (error) {
       setSignOutError(
@@ -144,6 +146,7 @@ function App() {
             {signOutError}
           </div>
         ) : null}
+        {section === 'today' ? <Today navigate={setSection} /> : null}
         {section === 'workouts' ? <WorkoutTemplates /> : null}
         {section === 'routines' ? <RoutineManager /> : null}
         {section === 'activities' ? <ActivityManager /> : null}
@@ -162,6 +165,7 @@ function App() {
 }
 
 const navigationSections: { id: Section; label: string }[] = [
+  { id: 'today', label: 'Today' },
   { id: 'workouts', label: 'Workouts' },
   { id: 'routines', label: 'Routines' },
   { id: 'exercises', label: 'Exercises' },
@@ -184,6 +188,9 @@ function NavIcon({ section }: { section: Section }) {
       strokeLinecap="round"
       strokeLinejoin="round"
     >
+      {section === 'today' ? (
+        <path d="M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10" />
+      ) : null}
       {section === 'workouts' ? (
         <path d="M4 9h16M7 9V7.5A1.5 1.5 0 0 1 8.5 6h7A1.5 1.5 0 0 1 17 7.5V9M7 9v6.5A1.5 1.5 0 0 0 8.5 17h7a1.5 1.5 0 0 0 1.5-1.5V9" />
       ) : null}

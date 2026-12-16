@@ -23,6 +23,18 @@ client for a personal fitness tracker.
   `docs/AGENT_REVIEW_EVALS.md` so the expected reviewer behavior can be checked
   repeatably.
 
+## Exploring UI options
+
+When a layout choice is open, the owner prefers seeing two or three
+distinct, labeled versions together. Use the same screen size and realistic
+fictional data. Recommend one, explain the tradeoff in terms of the task,
+and show it in the full screen so spacing and hierarchy are easy to judge.
+Skip alternatives for routine fixes or a design the owner already chose.
+
+For example, [the nutrition options](docs/mockups/nutrition-options.png)
+show how each layout affects scanning. [Option A on Today](docs/screenshots/nutrition-today.png)
+keeps the calorie total visible while the macros line up with the row above.
+
 ## Verification
 
 - Rails API: `cd api && asdf exec bundle exec rails test`

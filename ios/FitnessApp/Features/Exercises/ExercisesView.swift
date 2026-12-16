@@ -3,6 +3,7 @@ import SwiftUI
 struct ExercisesView: View {
     @StateObject private var viewModel = ExercisesViewModel()
     @State private var editor: EditorDestination<Exercise>?
+    @State private var query = ""
     @State private var muscleGroup = MuscleGroupFilter.all
     let onShowWorkouts: () -> Void
 
@@ -11,8 +12,13 @@ struct ExercisesView: View {
             List {
                 if let errorMessage = viewModel.errorMessage {
                     Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        Button("Try again") { Task { await viewModel.loadExercises() } }
+                        if viewModel.exercises.isEmpty {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            Button("Try again") { Task { await viewModel.loadExercises() } }
+                        } else {
+                            Button(errorMessage + " Retry") { Task { await viewModel.loadExercises() } }
+                                .font(.subheadline)
+                        }
                     }
                 } else if viewModel.exercises.isEmpty && !viewModel.isLoading {
                     SetupCard(
@@ -29,16 +35,17 @@ struct ExercisesView: View {
                 if !viewModel.exercises.isEmpty {
                     let filters = viewModel.exercises.muscleGroupFilters
                     let selection = filters.contains(muscleGroup) ? muscleGroup : .all
-                    let exercises = viewModel.exercises.filter(selection.matches)
+                    let exercises = viewModel.exercises.filtered(by: selection, query: query)
                     let showLoadTypes = viewModel.exercises.showsLoadTypes
+                    if filters.count > 1 {
+                        MuscleTags(filters: filters, selected: selection) { muscleGroup = $0 }
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                    }
                     Section {
-                        if filters.count > 1 {
-                            Picker("Muscle group", selection: $muscleGroup) {
-                                ForEach(filters, id: \.self) { filter in
-                                    Text(filter.title).tag(filter)
-                                }
-                            }
-                            .pickerStyle(.menu)
+                        if exercises.isEmpty {
+                            ContentUnavailableView.search(text: query)
                         }
                         ForEach(exercises) { exercise in
                             Button {
@@ -63,6 +70,7 @@ struct ExercisesView: View {
             .overlay {
                 if viewModel.isLoading && viewModel.exercises.isEmpty { ProgressView() }
             }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find an exercise")
             .navigationTitle("Exercises")
             .navigationBarTitleDisplayMode(.inline)
             .fitnessChrome()
@@ -78,7 +86,10 @@ struct ExercisesView: View {
             .sheet(item: $editor) { destination in
                 ExerciseFormView(exercise: destination.record) { form in
                     let saved = await viewModel.save(form: form, exercise: destination.record)
-                    if saved && destination.record == nil { muscleGroup = .all }
+                    if saved && destination.record == nil {
+                        muscleGroup = .all
+                        query = ""
+                    }
                     return saved
                 }
             }
@@ -142,6 +153,11 @@ extension Collection where Element == Exercise {
         return filters
     }
 
+    func filtered(by group: MuscleGroupFilter, query: String) -> [Exercise] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return filter { group.matches($0) && (term.isEmpty || $0.name.localizedCaseInsensitiveContains(term)) }
+    }
+
     var showsLoadTypes: Bool {
         guard let unit = first?.loadType, unit == .lb || unit == .kg else { return true }
         return contains { $0.loadType != unit }
@@ -165,6 +181,65 @@ struct ExerciseRowLabel: View {
                     .font(.subheadline)
                     .foregroundStyle(FitnessPalette.muted)
             }
+        }
+    }
+}
+
+private struct MuscleTags: View {
+    let filters: [MuscleGroupFilter]
+    let selected: MuscleGroupFilter
+    let select: (MuscleGroupFilter) -> Void
+
+    var body: some View {
+        TagRows {
+            ForEach(filters, id: \.self) { filter in
+                let active = selected == filter
+                Button {
+                    select(active ? .all : filter)
+                } label: {
+                    Text(filter.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(active ? FitnessPalette.accentInk : FitnessPalette.ink)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .background(active ? FitnessPalette.accent : FitnessPalette.surface, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Muscle group")
+    }
+}
+
+private struct TagRows: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(width: proposal.width ?? .infinity, subviews: subviews)
+            .reduce(CGSize.zero) { CGSize(width: max($0.width, $1.maxX), height: max($0.height, $1.maxY)) }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        var x: CGFloat = 0, y: CGFloat = 0, bottom: CGFloat = 0
+        return subviews.map { view in
+            let size = view.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
+            if x > 0 && x + size.width > width {
+                x = 0
+                y = bottom
+            }
+            let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+            bottom = max(bottom, frame.maxY)
+            x = frame.maxX + 6
+            return frame
         }
     }
 }

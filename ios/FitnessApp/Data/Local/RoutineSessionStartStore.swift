@@ -37,3 +37,36 @@ struct RoutineSessionStartStore: Sendable {
 
     private static let storageKey = "pending_routine_session_start"
 }
+
+// One document so the visible checklist and its pending changes commit together.
+struct RoutineJournal: Codable {
+    enum Change: Codable {
+        case start(RoutineSessionStartPayload)
+        case check(UUID, completedAt: String?)
+        case finish(String)
+    }
+
+    var library: [Routine] = []
+    var pin: UUID?
+    var sessions: [RoutineSession] = []
+    var pending: [UUID: [Change]] = [:]
+    var recent: [RoutineSession] = []
+}
+
+struct RoutineJournalStore {
+    let database: FitnessLocalDatabase
+    let key: String
+
+    static var live: Self {
+        Self(database: .shared, key: "routine_journal:" + (APICredentialsStorage.rememberedServer?.absoluteString ?? "local"))
+    }
+
+    func load() throws -> RoutineJournal {
+        guard let data = try database.data(forKey: key) else { return RoutineJournal() }
+        return try JSONDecoder().decode(RoutineJournal.self, from: data)
+    }
+
+    func save(_ journal: RoutineJournal) throws {
+        try database.save(JSONEncoder().encode(journal), forKey: key)
+    }
+}

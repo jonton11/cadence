@@ -15,11 +15,14 @@ final class ExercisesViewModel: ObservableObject {
     func loadExercises() async {
         isLoading = true
         errorMessage = nil
+        if exercises.isEmpty, let cache = try? WorkoutConfigurationStore.live.load() {
+            exercises = cache.exercises
+        }
 
         do {
             exercises = try await apiClient.listExercises()
         } catch {
-            errorMessage = "Could not load exercises."
+            errorMessage = exercises.isEmpty ? "Could not load exercises." : "Showing exercises saved on this iPhone."
         }
 
         isLoading = false

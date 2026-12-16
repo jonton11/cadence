@@ -4,24 +4,29 @@ import SwiftUI
 struct TodayHealth: Equatable, Sendable {
     var steps: Int?
     var sleepMinutes: Int?
+    var activeCalories: Int?
 
     static func read(now: Date = .now, calendar: Calendar = .current) async -> Self {
         guard HKHealthStore.isHealthDataAvailable() else { return Self() }
         let store = HKHealthStore()
-        async let count = stepCount(store, from: calendar.startOfDay(for: now), to: now)
+        let start = calendar.startOfDay(for: now)
+        async let count = total(store, .stepCount, .count(), from: start, to: now)
+        async let energy = total(store, .activeEnergyBurned, .kilocalorie(), from: start, to: now)
         async let minutes = sleep(store, window: sleepWindow(now: now, calendar: calendar))
-        return await Self(steps: count, sleepMinutes: minutes)
+        return await Self(steps: count, sleepMinutes: minutes, activeCalories: energy)
     }
 
-    private static func stepCount(_ store: HKHealthStore, from start: Date, to end: Date) async -> Int? {
+    private static func total(
+        _ store: HKHealthStore, _ type: HKQuantityTypeIdentifier, _ unit: HKUnit, from start: Date, to end: Date
+    ) async -> Int? {
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
         let query = HKStatisticsQueryDescriptor(
-            predicate: .quantitySample(type: HKQuantityType(.stepCount), predicate: predicate),
+            predicate: .quantitySample(type: HKQuantityType(type), predicate: predicate),
             options: .cumulativeSum
         )
         guard let result = try? await query.result(for: store),
-              let steps = result.sumQuantity()?.doubleValue(for: .count()) else { return nil }
-        return Int(steps.rounded())
+              let value = result.sumQuantity()?.doubleValue(for: unit) else { return nil }
+        return Int(value.rounded())
     }
 
     static func sleepWindow(now: Date, calendar: Calendar) -> DateInterval? {
@@ -65,25 +70,46 @@ struct TodayHealthTiles: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            tile("Steps today", icon: "figure.walk", value: health.steps?.formatted())
-            tile("Last night", icon: "bed.double.fill", value: health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
+        ViewThatFits(in: .horizontal) {
+            if !size.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    readings
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity)
+            }
+            VStack(alignment: .leading, spacing: 16) {
+                readings
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 8)
+        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    @ViewBuilder
+    private var readings: some View {
+        tile("Steps", icon: "figure.walk", value: health.steps?.formatted())
+        tile("Last night", icon: "bed.double.fill", value: health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
+        if let calories = health.activeCalories {
+            tile("Active", icon: "flame.fill", value: "\(calories.formatted()) kcal")
         }
     }
 
     private func tile(_ title: String, icon: String, value: String?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(FitnessPalette.accent)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 4) {
+                Image(systemName: icon).accessibilityHidden(true)
+                Text(title)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(FitnessPalette.accent)
             Text(value ?? "No data")
-                .font(.title2.bold().monospacedDigit())
+                .font(.headline.monospacedDigit())
                 .foregroundStyle(value == nil ? FitnessPalette.muted : FitnessPalette.ink)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 12)
         .accessibilityElement(children: .combine)
     }
 }

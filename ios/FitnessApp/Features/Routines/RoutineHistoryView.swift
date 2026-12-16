@@ -1,24 +1,42 @@
 import SwiftUI
 
 struct RoutineHistoryView: View {
+    @EnvironmentObject private var routines: RoutinesViewModel
     @StateObject private var viewModel: RoutineHistoryViewModel
 
     init(viewModel: RoutineHistoryViewModel = RoutineHistoryViewModel()) {
         _viewModel = StateObject(wrappedValue: viewModel)
     }
 
+    private var entries: [RoutineSession] {
+        let synced = Set(viewModel.sessions.map(\.id))
+        return (viewModel.sessions + routines.recent.filter { !synced.contains($0.id) })
+            .sorted { $0.startedAt > $1.startedAt }
+    }
+
     var body: some View {
         List {
             if let errorMessage = viewModel.errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                if entries.isEmpty {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(FitnessPalette.danger)
+                } else {
+                    Label("Showing routines saved on this iPhone", systemImage: "icloud.slash")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            ForEach(viewModel.sessions) { session in
+            ForEach(entries) { session in
                 NavigationLink {
                     RoutineHistoryDetailView(session: session)
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
+                        if routines.isPending(session.id) {
+                            Label("Saved on iPhone · Sync pending", systemImage: "icloud.slash")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Text(session.routineName)
                             .font(.headline)
 
@@ -52,10 +70,10 @@ struct RoutineHistoryView: View {
             }
         }
         .overlay {
-            if viewModel.isLoading && viewModel.sessions.isEmpty {
+            if viewModel.isLoading && entries.isEmpty {
                 ProgressView()
             } else if !viewModel.isLoading &&
-                        viewModel.sessions.isEmpty &&
+                        entries.isEmpty &&
                         viewModel.errorMessage == nil {
                 ContentUnavailableView(
                     "No Routine History",
@@ -67,6 +85,7 @@ struct RoutineHistoryView: View {
         .navigationTitle("Routine History")
         .fitnessChrome()
         .refreshable {
+            await routines.sync()
             await viewModel.load()
         }
         .task {

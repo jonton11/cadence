@@ -10,13 +10,23 @@ struct RoutinesView: View {
 
     var body: some View {
         List {
-            if let error = viewModel.loadError {
+            if viewModel.hasPending {
+                Label(viewModel.needsAttention ? "Routine sync needs attention. Pull to retry." : "Saved on iPhone · Sync pending",
+                      systemImage: viewModel.needsAttention ? "exclamationmark.triangle" : "icloud.slash")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            if let error = viewModel.loadError, isEmpty {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle")
                     Button("Try again") { Task { await viewModel.load() } }
                 } footer: {
-                    Text(isEmpty ? "Check that your server is online." : "Some routines may be out of date.")
+                    Text("Connect to your server once to download routines for offline use.")
                 }
+            }
+            if !isEmpty && viewModel.loadError != nil && !viewModel.hasPending {
+                Button("Showing saved routines · Retry") { Task { await viewModel.load() } }
+                    .font(.subheadline)
             }
             if let errorMessage = viewModel.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -24,57 +34,64 @@ struct RoutinesView: View {
             }
 
             if !viewModel.activeSessions.isEmpty {
-                Section("In Progress") {
+                Section("In progress") {
                     ForEach(viewModel.activeSessions) { session in
-                        Button {
-                            presentedSession = session
-                        } label: {
-                            RoutineSessionRow(session: session)
+                        HStack {
+                            Button {
+                                presentedSession = session
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(session.routineName)
+                                        .font(.headline)
+                                        .foregroundStyle(FitnessPalette.ink)
+                                    Text("\(session.completedItemCount) of \(session.items.count) complete")
+                                        .font(.subheadline)
+                                        .foregroundStyle(FitnessPalette.muted)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if let routine = viewModel.routines.first(where: { $0.id == session.routineID }) {
+                                pinButton(routine)
+                            }
+                            Button("Resume") { presentedSession = session }
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(.borderless)
+                                .frame(minHeight: 44)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
 
-            Section {
-                ForEach(viewModel.routines) { routine in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(routine.name)
-                                .font(.headline)
-
-                            Text(routine.itemCountLabel)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-
-                            if let notes = routine.notes {
-                                Text(notes)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
+            let available = viewModel.routines.filter { viewModel.active(for: $0) == nil }
+            if !available.isEmpty {
+                Section("Available") {
+                    ForEach(available) { routine in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(routine.name)
+                                    .font(.headline)
+                                Text(routine.itemCountLabel)
+                                    .font(.subheadline)
+                                    .foregroundStyle(FitnessPalette.muted)
+                                if let notes = routine.notes {
+                                    Text(notes)
+                                        .font(.caption)
+                                        .foregroundStyle(FitnessPalette.muted)
+                                        .lineLimit(2)
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            pinButton(routine)
+                            Button("Start") { presentedSession = viewModel.start(routine: routine) }
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(.borderless)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel("Start \(routine.name)")
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Button {
-                            Task {
-                                presentedSession = await viewModel.start(routine: routine)
-                            }
-                        } label: {
-                            if viewModel.startingRoutineID == routine.id {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.title2)
-                            }
-                        }
-                        .disabled(viewModel.startingRoutineID != nil)
-                        .accessibilityLabel("Start \(routine.name)")
-                        .buttonStyle(.borderless)
                     }
                 }
-            } header: {
-                if !viewModel.routines.isEmpty { Text("Available") }
             }
         }
         .overlay {
@@ -100,6 +117,7 @@ struct RoutinesView: View {
             }
         }
         .navigationTitle("Routines")
+        .navigationBarTitleDisplayMode(.inline)
         .fitnessChrome()
         .refreshable {
             await viewModel.load()
@@ -116,37 +134,22 @@ struct RoutinesView: View {
             }
         }
     }
-}
 
-private struct RoutineSessionRow: View {
-    let session: RoutineSession
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "checklist")
-                .foregroundStyle(FitnessPalette.accent)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(session.routineName)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-
-                Text("\(session.completedItemCount) of \(session.items.count) complete")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+    private func pinButton(_ routine: Routine) -> some View {
+        let pinned = viewModel.pinned?.id == routine.id
+        return Button {
+            viewModel.togglePin(routine)
+        } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
+        .accessibilityLabel(pinned ? "Unpin \(routine.name) from Home" : "Pin \(routine.name) to Home")
+        .buttonStyle(.borderless)
     }
 }
 
-private struct ActiveRoutineView: View {
+struct ActiveRoutineView: View {
     @ObservedObject var viewModel: RoutinesViewModel
     let sessionID: UUID
 
@@ -165,30 +168,32 @@ private struct ActiveRoutineView: View {
                             .foregroundStyle(.red)
                     }
 
-                    Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("\(session.completedItemCount) of \(session.items.count) complete")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if viewModel.isPending(session.id) {
+                                Label("Saved on iPhone", systemImage: "iphone")
+                                    .font(.caption)
+                                    .foregroundStyle(FitnessPalette.muted)
+                            }
+                        }
                         ProgressView(
                             value: Double(session.completedItemCount),
                             total: Double(max(session.items.count, 1))
                         )
-                        Text("\(session.completedItemCount) of \(session.items.count) complete")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
                     }
+                    .padding(.vertical, 6)
 
                     Section {
                         ForEach(session.items.sorted { $0.position < $1.position }) { item in
                             Button {
-                                Task {
-                                    await viewModel.toggle(itemID: item.id, in: session.id)
-                                }
+                                viewModel.toggle(itemID: item.id, in: session.id)
                             } label: {
-                                RoutineChecklistRow(
-                                    item: item,
-                                    isUpdating: viewModel.updatingItemIDs.contains(item.id)
-                                )
+                                RoutineChecklistRow(item: item)
                             }
                             .buttonStyle(.plain)
-                            .disabled(viewModel.updatingItemIDs.contains(item.id))
                             .accessibilityLabel(
                                 "\(item.isCompleted ? "Mark incomplete" : "Mark complete") \(item.exerciseName)"
                             )
@@ -197,26 +202,18 @@ private struct ActiveRoutineView: View {
                 }
                 .safeAreaInset(edge: .bottom) {
                     Button {
-                        Task {
-                            if await viewModel.complete(sessionID: session.id) {
-                                dismiss()
-                            }
-                        }
+                        if viewModel.complete(sessionID: session.id) { dismiss() }
                     } label: {
-                        if viewModel.completingSessionID == session.id {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            Text("Finish Routine")
-                                .font(.body.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                        }
+                        Text("Finish Routine")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(FitnessFilledButtonStyle())
-                    .disabled(!session.items.allSatisfy(\.isCompleted) || viewModel.completingSessionID != nil)
+                    .disabled(!session.items.allSatisfy(\.isCompleted))
                     .padding()
                     .background(.bar)
                 }
+                .fitnessChrome()
                 .navigationTitle(session.routineName)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -239,19 +236,13 @@ private struct ActiveRoutineView: View {
 
 private struct RoutineChecklistRow: View {
     let item: RoutineSessionItem
-    let isUpdating: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            if isUpdating {
-                ProgressView()
-                    .frame(width: 24, height: 24)
-            } else {
-                Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(item.isCompleted ? .green : .secondary)
-                    .frame(width: 24)
-            }
+            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                .font(.title2)
+                .foregroundStyle(item.isCompleted ? FitnessPalette.accent : FitnessPalette.muted)
+                .frame(width: 24)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.exerciseName)
@@ -300,13 +291,13 @@ extension RoutineSessionItem {
     }
 }
 
-private extension Routine {
+extension Routine {
     var itemCountLabel: String {
         "\(items.count) \(items.count == 1 ? "item" : "items")"
     }
 }
 
-private extension RoutineSession {
+extension RoutineSession {
     var completedItemCount: Int {
         items.filter(\.isCompleted).count
     }

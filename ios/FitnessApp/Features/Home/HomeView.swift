@@ -10,7 +10,9 @@ struct HomeView: View {
     @State private var activeWorkoutSession: WorkoutSession?
     @State private var rotation: WorkoutRotation?
     @State private var editingRotation = false
-    @State private var recent: [WorkoutSession] = []
+    @State private var previousWorkoutID: UUID?
+    @EnvironmentObject private var routines: RoutinesViewModel
+    @State private var presentedRoutine: RoutineSession?
     @State private var health = TodayHealth()
     @State private var date = Date.now
     private let healthEnabled: Bool
@@ -40,9 +42,14 @@ struct HomeView: View {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(FitnessPalette.danger)
                     }
+                    if let routine = routines.pinned {
+                        pinnedRoutine(routine)
+                        if let error = routines.errorMessage {
+                            Text(error).font(.footnote).foregroundStyle(FitnessPalette.danger)
+                        }
+                    }
                     if healthEnabled { TodayHealthTiles(health: health) }
                     journalActions
-                    recentActivitySection
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -74,16 +81,18 @@ struct HomeView: View {
                 await ActiveWorkoutStore.live.refreshRecentWorkouts()
                 reloadLocal()
             }
-            .task {
-                await activityViewModel.load()
-            }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 await workoutViewModel.load()
                 await suggestionViewModel.load()
             }
+            .sheet(item: $presentedRoutine) { session in
+                NavigationStack {
+                    ActiveRoutineView(viewModel: routines, sessionID: session.id)
+                }
+            }
             .sheet(isPresented: $editingRotation, onDismiss: reloadLocal) {
-                RotationEditor(rotation: rotation, templates: ready, previous: recent.first?.workoutTemplateID)
+                RotationEditor(rotation: rotation, templates: ready, previous: previousWorkoutID)
             }
             .sheet(isPresented: $creatingWorkout) {
                 WorkoutTemplateFormView(template: nil, viewModel: workoutViewModel)
@@ -176,7 +185,7 @@ struct HomeView: View {
 
     private func reloadLocal() {
         rotation = try? WorkoutRotation.load()
-        recent = Array(ActiveWorkoutStore.live.recentWorkouts().sessions.prefix(3))
+        previousWorkoutID = ActiveWorkoutStore.live.recentWorkouts().sessions.first?.workoutTemplateID
     }
 
     private var ready: [WorkoutTemplate] {
@@ -293,91 +302,38 @@ struct HomeView: View {
         .tint(FitnessPalette.muted)
     }
 
-    private enum Entry: Identifiable {
-        case activity(Activity)
-        case workout(WorkoutSession)
-
-        var id: UUID {
-            switch self {
-            case .activity(let activity): activity.id
-            case .workout(let session): session.id
-            }
-        }
-
-        var startedAt: String {
-            switch self {
-            case .activity(let activity): activity.startedAt
-            case .workout(let session): session.startedAt
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var recentActivitySection: some View {
-        if let message = activityViewModel.errorMessage, workoutViewModel.libraryStatus == .ready {
-            Text(message).font(.footnote).foregroundStyle(FitnessPalette.muted)
-        }
-        let entries = (activityViewModel.activities.map(Entry.activity) + recent.map(Entry.workout))
-            .sorted { $0.startedAt > $1.startedAt }
-        if !entries.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Recent entries")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.ink)
-
-                VStack(spacing: 0) {
-                    ForEach(entries) { entry in
-                        switch entry {
-                        case .activity(let activity): ActivityRow(activity: activity)
-                        case .workout(let session):
-                            HStack(spacing: 8) {
-                                Image(systemName: "dumbbell.fill")
-                                    .foregroundStyle(FitnessPalette.accent)
-                                    .frame(width: 20)
-                                Text(session.workoutTemplateName).fontWeight(.semibold)
-                                Spacer()
-                                Text(session.startedAt.activityDate?.formatted(.dateTime.month(.abbreviated).day()) ?? "")
-                                    .font(.caption)
-                                    .foregroundStyle(FitnessPalette.muted)
-                            }
-                            .font(.subheadline)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 12)
-                        }
-                        if entry.id != entries.last?.id {
-                            Rectangle()
-                                .fill(FitnessPalette.line)
-                                .frame(height: 1)
-                                .padding(.leading, 16)
-                        }
-                    }
+    private func pinnedRoutine(_ routine: Routine) -> some View {
+        let active = routines.active(for: routine)
+        return Button {
+            presentedRoutine = routines.start(routine: routine)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Pinned routine", systemImage: "pin.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(FitnessPalette.accent)
+                    Text(routine.name)
+                        .font(.headline)
+                        .foregroundStyle(FitnessPalette.ink)
+                    Text(active.map { "\($0.completedItemCount) of \($0.items.count) complete" } ?? routine.itemCountLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(FitnessPalette.muted)
                 }
-                .background(FitnessPalette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(FitnessPalette.line, lineWidth: 1)
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    Text(active == nil ? "Start" : "Resume")
+                    Image(systemName: "chevron.right").font(.caption.bold())
                 }
-
-                if activityViewModel.canLoadMore {
-                    Button {
-                        Task {
-                            await activityViewModel.loadMore()
-                        }
-                    } label: {
-                        if activityViewModel.isLoadingMore {
-                            ProgressView()
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        } else {
-                            Text("Load More")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                    }
-                    .buttonStyle(FitnessOutlineButtonStyle())
-                    .disabled(activityViewModel.isLoadingMore)
-                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FitnessPalette.accent)
             }
+            .padding(18)
+            .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Unpin from Home", systemImage: "pin.slash") { routines.togglePin(routine) }
         }
     }
 
@@ -385,7 +341,7 @@ struct HomeView: View {
         reloadLocal()
         await ActiveWorkoutStore.live.refreshRecentWorkouts()
         reloadLocal()
-        await activityViewModel.load()
+        await routines.load()
         await workoutViewModel.load()
         await suggestionViewModel.load()
     }
@@ -490,47 +446,6 @@ private struct ActivityFormView: View {
     }
 }
 
-private struct ActivityRow: View {
-    let activity: Activity
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: activity.kind.systemImage)
-                    .font(.subheadline)
-                    .foregroundStyle(activity.kind.tint)
-                    .frame(width: 20)
-
-                Text(activity.kind.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.ink)
-
-                if let duration = activity.durationLabel {
-                    Text(duration)
-                        .font(.subheadline)
-                        .foregroundStyle(FitnessPalette.muted)
-                }
-
-                Spacer(minLength: 8)
-
-                Text(activity.journalDate)
-                    .font(.caption)
-                    .foregroundStyle(FitnessPalette.muted)
-            }
-
-            if let detail = activity.journalDetail {
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(FitnessPalette.muted)
-                    .lineLimit(1)
-                    .padding(.leading, 28)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-    }
-}
-
 private extension ActivityKind {
     var title: String {
         switch self {
@@ -565,62 +480,5 @@ private extension ActivityKind {
         case .other:
             "figure.mixed.cardio"
         }
-    }
-
-    var tint: Color {
-        switch self {
-        case .restDay:
-            FitnessPalette.muted
-        case .basketball, .recovery:
-            FitnessPalette.accent
-        case .other:
-            FitnessPalette.ink
-        }
-    }
-}
-
-private extension Activity {
-    var durationLabel: String? {
-        guard let start = startedAt.activityDate,
-              let endedAt,
-              let end = endedAt.activityDate else {
-            return nil
-        }
-
-        let minutes = max(0, Int((end.timeIntervalSince(start) / 60).rounded()))
-        return "\(minutes) min"
-    }
-
-    var journalDate: String {
-        guard let date = startedAt.activityDate else {
-            return startedAt
-        }
-
-        return date.formatted(.dateTime.month(.abbreviated).day())
-    }
-
-    var journalDetail: String? {
-        var parts: [String] = []
-        if let notes, !notes.isEmpty {
-            parts.append(notes)
-        }
-        if !focusTags.isEmpty {
-            parts.append(focusTags.joined(separator: ", "))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-}
-
-private extension String {
-    var activityDate: Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
-        if let date = formatter.date(from: self) {
-            return date
-        }
-
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: self)
     }
 }

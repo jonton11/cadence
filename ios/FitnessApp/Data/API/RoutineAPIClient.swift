@@ -58,6 +58,13 @@ struct RoutineAPIClient {
         )
     }
 
+    func routineSession(id: UUID) async throws -> RoutineSession {
+        let envelope: RoutineSessionEnvelope = try await request(
+            path: "/api/v1/routine_sessions/\(id.uuidString)", method: "GET", timeout: Self.listTimeout
+        )
+        return envelope.routineSession
+    }
+
     func startRoutineSession(payload: RoutineSessionStartPayload) async throws -> RoutineSession {
         let envelope: RoutineSessionEnvelope = try await request(
             path: "/api/v1/routine_sessions",
@@ -103,6 +110,7 @@ struct RoutineAPIClient {
     ) async throws -> Response {
         var request = try configuration.makeRequest(path: path, queryItems: queryItems)
         request.httpMethod = method
+        if method != "GET" { request.timeoutInterval = Self.listTimeout }
         if let timeout { request.timeoutInterval = timeout }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -166,6 +174,13 @@ struct RoutineSessionItemStartPayload: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id
         case routineItemID = "routine_item_id"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        // Rails maps session item IDs by the literal PostgreSQL UUID string.
+        try values.encode(routineItemID.uuidString.lowercased(), forKey: .routineItemID)
     }
 }
 

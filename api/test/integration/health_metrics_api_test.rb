@@ -270,7 +270,10 @@ class HealthMetricsApiTest < AuthenticatedApiTest
       create_health_metric(kind: "body_weight", unit: "kg", ended_at: start + 2.hours).update!(value: 78.2)
       create_health_metric(kind: "body_fat_percentage", unit: "percent", ended_at: start + 1.hour).update!(value: 18)
       create_health_metric(kind: "protein", unit: "g", ended_at: start).update!(value: 0)
-      create_health_metric(kind: "protein", unit: "g", ended_at: start + 24.hours)
+      # A future meal today, tomorrow at midnight and a future weigh-in on a 23-hour day.
+      create_health_metric(kind: "protein", unit: "g", ended_at: start + 22.hours)
+      create_health_metric(kind: "protein", unit: "g", ended_at: start + 23.hours).update!(started_at: start + 23.hours)
+      create_health_metric(kind: "body_weight", unit: "kg", ended_at: start + 22.hours)
       create_health_metric(kind: "total_fat", unit: "g", ended_at: start - 31.days)
 
       %w[dietary_energy protein carbohydrates total_fat].zip([ 525, 31.25, 56, 18 ]).each do |kind, value|
@@ -283,7 +286,7 @@ class HealthMetricsApiTest < AuthenticatedApiTest
       days = response.parsed_body.fetch("days")
       assert_equal 30, days.size
       assert_equal "2026-02-07", days.last.fetch("date")
-      assert_equal({ "date" => "2026-03-08", "dietary_energy" => 525, "protein" => 62.5,
+      assert_equal({ "date" => "2026-03-08", "dietary_energy" => 525, "protein" => 63.5,
                      "carbohydrates" => 56, "total_fat" => 18, "body_weight" => 78.2,
                      "body_fat_percentage" => 18 }, days.first)
       assert_equal 0, days.second.fetch("protein")

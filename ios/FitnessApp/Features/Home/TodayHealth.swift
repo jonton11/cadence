@@ -96,14 +96,18 @@ struct TodayNutrition: Equatable, Sendable {
 
     var hasData: Bool { [calories, protein, carbs, fat].contains { $0 != nil } }
 
+    static func day(now: Date, calendar: Calendar) -> DateInterval? {
+        calendar.dateInterval(of: .day, for: now)
+    }
+
     static func read(now: Date = .now, calendar: Calendar = .current) async -> Self {
         guard HKHealthStore.isHealthDataAvailable() else { return Self() }
         let store = HKHealthStore()
-        let start = calendar.startOfDay(for: now)
-        async let calories = TodayHealth.total(store, .dietaryEnergyConsumed, .kilocalorie(), from: start, to: now)
-        async let protein = TodayHealth.total(store, .dietaryProtein, .gram(), from: start, to: now)
-        async let carbs = TodayHealth.total(store, .dietaryCarbohydrates, .gram(), from: start, to: now)
-        async let fat = TodayHealth.total(store, .dietaryFatTotal, .gram(), from: start, to: now)
+        guard let day = day(now: now, calendar: calendar) else { return Self() }
+        async let calories = TodayHealth.total(store, .dietaryEnergyConsumed, .kilocalorie(), from: day.start, to: day.end)
+        async let protein = TodayHealth.total(store, .dietaryProtein, .gram(), from: day.start, to: day.end)
+        async let carbs = TodayHealth.total(store, .dietaryCarbohydrates, .gram(), from: day.start, to: day.end)
+        async let fat = TodayHealth.total(store, .dietaryFatTotal, .gram(), from: day.start, to: day.end)
         return await Self(calories: calories, protein: protein, carbs: carbs, fat: fat)
     }
 }

@@ -3,6 +3,16 @@ import XCTest
 @testable import FitnessApp
 
 final class HealthSyncTests: XCTestCase {
+    func testNutritionIncludesLaterMealsButExcludesNextMidnightOnShortDay() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Vancouver"))
+        let now = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 8)))
+        let day = try XCTUnwrap(TodayNutrition.day(now: now, calendar: cal))
+        XCTAssertEqual(day.duration, 23 * 3600)
+        XCTAssertTrue((day.start..<day.end).contains(now.addingTimeInterval(9 * 3600)))
+        XCTAssertEqual(day.end, cal.date(from: DateComponents(year: 2026, month: 3, day: 9)))
+    }
+
     func testNutritionDistinguishesPartialAndZeroReadingsFromNoFoodData() {
         XCTAssertFalse(TodayNutrition().hasData)
         XCTAssertTrue(TodayNutrition(calories: 0).hasData)

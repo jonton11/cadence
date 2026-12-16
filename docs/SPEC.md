@@ -1088,7 +1088,9 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
   active energy in **Activity & sleep**. Give this card and **Nutrition**
-  matching labels, values and spacing. Stack readings when space is tight.
+  matching labels, values and spacing. Show calories consumed in smaller,
+  muted text at the top right of **Nutrition**. Align protein, carbs and fat
+  with the three readings above. Stack readings when space is tight.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
 - Keep the workout as the primary action. Group Rest day, Basketball,

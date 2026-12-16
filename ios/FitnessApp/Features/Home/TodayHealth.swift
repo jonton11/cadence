@@ -112,21 +112,11 @@ struct NutritionCard: View {
     let nutrition: TodayNutrition
 
     var body: some View {
-        ReadingsCard(title: "Nutrition", icon: "fork.knife") {
+        ReadingsCard(title: "Nutrition", icon: "fork.knife", summary: calorieSummary) {
             if nutrition.hasData {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 8) {
-                        caloriesAndProtein
-                        carbsAndFat
-                    }
-                    VStack(spacing: 12) {
-                        HStack(spacing: 8) { caloriesAndProtein }
-                        HStack(spacing: 8) { carbsAndFat }
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        caloriesAndProtein
-                        carbsAndFat
-                    }
+                    HStack(alignment: .top, spacing: 12) { macros }
+                    VStack(alignment: .leading, spacing: 12) { macros }
                 }
             } else {
                 Text("No food logged in Apple Health today, or read access is off.")
@@ -136,14 +126,16 @@ struct NutritionCard: View {
         }
     }
 
-    @ViewBuilder
-    private var caloriesAndProtein: some View {
-        reading("Calories", nutrition.calories.map { Int($0.rounded()).formatted() })
-        reading("Protein", grams(nutrition.protein))
+    private var calorieSummary: Text? {
+        guard nutrition.hasData else { return nil }
+        let value = nutrition.calories.map { Int($0.rounded()).formatted() }
+        return Text("\(value ?? "—") kcal")
+            .accessibilityLabel("Calories consumed, \(value ?? "No data")")
     }
 
     @ViewBuilder
-    private var carbsAndFat: some View {
+    private var macros: some View {
+        reading("Protein", grams(nutrition.protein))
         reading("Carbs", grams(nutrition.carbs))
         reading("Fat", grams(nutrition.fat))
     }
@@ -156,20 +148,41 @@ struct NutritionCard: View {
 private struct ReadingsCard<Content: View>: View {
     let title: String
     let icon: String
+    var summary: Text? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FitnessPalette.accent)
-                .accessibilityAddTraits(.isHeader)
+            if let summary {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        heading
+                        Spacer(minLength: 12)
+                        summary
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        heading
+                        summary
+                    }
+                }
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(FitnessPalette.muted)
+            } else {
+                heading
+            }
             content()
         }
         .foregroundStyle(FitnessPalette.ink)
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var heading: some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(FitnessPalette.accent)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

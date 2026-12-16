@@ -18,7 +18,7 @@ module HealthMetrics
       # Multiple meals can share a timestamp. Sum each distinct sample once,
       # but keep only the last body measurement on each local calendar day.
       # A diary can timestamp food later today. Body measurements still stop at now.
-      @metrics.where(kind: INTAKE, started_at: start...tomorrow)
+      @metrics.where(kind: INTAKE, started_at: start...tomorrow, ended_at: start..)
         .or(@metrics.where(kind: KINDS - INTAKE, started_at: start..now, ended_at: start..now))
         .order(:started_at, :created_at, :id)
         .pluck(:started_at, :kind, :value).each do |start, kind, value|

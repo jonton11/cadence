@@ -66,7 +66,7 @@ export function Nutrition({ days }: { days: NutritionDay[] | null }) {
       <div className="health-empty-state">
         <h2>No nutrition readings in the last 30 days</h2>
         <p>
-          On your iPhone, open Fitness → Settings → Apple Health, turn on Health
+          On your iPhone, open Cadence → Settings → Apple Health, turn on Health
           Sync and Include nutrition, then allow read access. Sync while your
           server is reachable and refresh here.
         </p>

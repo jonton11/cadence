@@ -15,7 +15,7 @@ struct SignInView: View {
                         .frame(width: 52, height: 52)
                         .background(FitnessPalette.accent, in: RoundedRectangle(cornerRadius: 14))
                         .accessibilityHidden(true)
-                    Text("Sign in to Fitness")
+                    Text("Sign in to Cadence")
                         .font(.largeTitle.bold())
                     Text("Use the same account as the web app.")
                         .foregroundStyle(FitnessPalette.muted)
@@ -120,7 +120,7 @@ struct ConnectionSettingsView: View {
                     Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
                 }
                 .disabled(viewModel.isBusy)
-                .alert("Sign out of Fitness?", isPresented: $confirmingSignOut) {
+                .alert("Sign out of Cadence?", isPresented: $confirmingSignOut) {
                     Button("Cancel", role: .cancel) {}
                     Button("Sign out", role: .destructive) {
                         Task { await viewModel.signOut() }
@@ -181,7 +181,7 @@ struct ConnectionSettingsView: View {
                     if healthSyncViewModel.isSyncing {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text(progress.uploading ? "Uploading to Fitness" : "Reading Apple Health")
+                            Text(progress.uploading ? "Uploading to Cadence" : "Reading Apple Health")
                         }
                     } else {
                         Text("Paused")
@@ -191,7 +191,7 @@ struct ConnectionSettingsView: View {
                         Text("Latest sample sent · \(date.formatted(date: .abbreviated, time: .omitted))")
                     }
                     if healthSyncViewModel.isSyncing {
-                        Text("Keep Fitness open. If you leave, sync resumes when you return.")
+                        Text("Keep Cadence open. If you leave, sync resumes when you return.")
                             .foregroundStyle(.secondary)
                     }
                 }

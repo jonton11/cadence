@@ -117,7 +117,7 @@ function App() {
   return (
     <div className="app-frame">
       <nav className="app-nav" aria-label="Primary">
-        <p className="app-mark">Fitness</p>
+        <p className="app-mark">Cadence</p>
         <div className="nav-sections">
           {navigationSections.map((item) => (
             <button

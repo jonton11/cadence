@@ -32,7 +32,7 @@ export function Login({ onLogin }: LoginProps) {
   return (
     <main className="login-shell">
       <section className="login-panel" aria-labelledby="login-heading">
-        <p className="eyebrow">Fitness</p>
+        <p className="eyebrow">Cadence</p>
         <h1 id="login-heading">Sign in</h1>
         <form className="login-form" onSubmit={handleSubmit}>
           {error ? (

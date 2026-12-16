@@ -1,6 +1,6 @@
-# Fitness
+# Cadence
 
-Fitness is a personal training instrument and journal for one person. The iPhone app is for the workout in front of you: the suggested session, the current exercise, and the set you are logging. The web app is for the program around that workout: templates, routines, exercises, history, and the health readings synced from the phone.
+Cadence is a personal training instrument and journal for one person. The iPhone app is for the workout in front of you: the suggested session, the current exercise, and the set you are logging. The web app is for the program around that workout: templates, routines, exercises, history, and the health readings synced from the phone.
 
 Both clients use the same Rails API. Rails calculates progression and the next session's targets. Once templates are cached, the iPhone can finish several workouts offline and sync them later. Until the next sync and template refresh, the phone uses the last downloaded targets.
 
@@ -30,7 +30,7 @@ These screens use fictional training and health data.
 
 ## Self-hosting
 
-Start with the [hosting requirements](docs/DEPLOYMENT.md) to run Fitness on
+Start with the [hosting requirements](docs/DEPLOYMENT.md) to run Cadence on
 your own infrastructure. The [VM runbook](deployment/README.md) shows one
 private deployment. The [hosting decision](docs/decisions/001-hosting-strategy.md)
 explains why we run Rails, PostgreSQL and the web editor on a Mac with

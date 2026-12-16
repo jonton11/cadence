@@ -71,11 +71,19 @@ struct TodayHealthTiles: View {
 
     var body: some View {
         ReadingsCard(title: "Activity & sleep", icon: "heart.fill") {
-            reading("Steps", health.steps?.formatted())
-            reading("Last night", health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
-            if let calories = health.activeCalories {
-                reading("Active kcal", calories.formatted())
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) { readings }
+                VStack(alignment: .leading, spacing: 12) { readings }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var readings: some View {
+        reading("Steps", health.steps?.formatted())
+        reading("Last night", health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
+        if let calories = health.activeCalories {
+            reading("Active kcal", calories.formatted())
         }
     }
 }
@@ -104,11 +112,22 @@ struct NutritionCard: View {
     let nutrition: TodayNutrition
 
     var body: some View {
-        ReadingsCard(title: "Nutrition", icon: "fork.knife", summary: energy) {
+        ReadingsCard(title: "Nutrition", icon: "fork.knife") {
             if nutrition.hasData {
-                reading("Protein", grams(nutrition.protein))
-                reading("Carbs", grams(nutrition.carbs))
-                reading("Fat", grams(nutrition.fat))
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 8) {
+                        caloriesAndProtein
+                        carbsAndFat
+                    }
+                    VStack(spacing: 12) {
+                        HStack(spacing: 8) { caloriesAndProtein }
+                        HStack(spacing: 8) { carbsAndFat }
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        caloriesAndProtein
+                        carbsAndFat
+                    }
+                }
             } else {
                 Text("No food logged in Apple Health today, or read access is off.")
                     .font(.subheadline)
@@ -117,11 +136,16 @@ struct NutritionCard: View {
         }
     }
 
-    private var energy: Text? {
-        guard nutrition.hasData else { return nil }
-        let value = nutrition.calories.map { Int($0.rounded()).formatted() }
-        return Text("\(value ?? "—") kcal")
-            .accessibilityLabel("Calories consumed, \(value ?? "No data")")
+    @ViewBuilder
+    private var caloriesAndProtein: some View {
+        reading("Calories", nutrition.calories.map { Int($0.rounded()).formatted() })
+        reading("Protein", grams(nutrition.protein))
+    }
+
+    @ViewBuilder
+    private var carbsAndFat: some View {
+        reading("Carbs", grams(nutrition.carbs))
+        reading("Fat", grams(nutrition.fat))
     }
 
     private func grams(_ value: Double?) -> String? {
@@ -132,39 +156,20 @@ struct NutritionCard: View {
 private struct ReadingsCard<Content: View>: View {
     let title: String
     let icon: String
-    var summary: Text? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    heading
-                    Spacer(minLength: 12)
-                    summary
-                }
-                VStack(alignment: .leading) {
-                    heading
-                    summary
-                }
-            }
-            .font(.headline.monospacedDigit())
-
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 12) { content() }
-                VStack(alignment: .leading, spacing: 12) { content() }
-            }
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FitnessPalette.accent)
+                .accessibilityAddTraits(.isHeader)
+            content()
         }
         .foregroundStyle(FitnessPalette.ink)
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    private var heading: some View {
-        Label(title, systemImage: icon)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(FitnessPalette.accent)
     }
 }
 

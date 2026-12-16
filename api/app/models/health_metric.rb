@@ -1,5 +1,12 @@
 class HealthMetric < ApplicationRecord
+  NUTRITION_UNITS = {
+    "dietary_energy" => "kcal",
+    "protein" => "g",
+    "carbohydrates" => "g",
+    "total_fat" => "g"
+  }.freeze
   METRIC_UNITS = {
+    **NUTRITION_UNITS,
     "body_weight" => "kg",
     "body_fat_percentage" => "percent",
     "steps" => "count",

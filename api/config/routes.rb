@@ -9,6 +9,7 @@ Rails.application.routes.draw do
       resources :exercises, only: %i[index show create update]
       resources :health_metrics, only: %i[index create] do
         get :daily, on: :collection
+        get :nutrition, on: :collection
         post :changes, on: :collection
       end
       resources :routines, only: %i[index show create update]

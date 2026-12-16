@@ -4,6 +4,8 @@ module Api
       MAX_BATCH_SIZE = 500
       UUID_FORMAT = /\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i
 
+      before_action :require_time_zone, only: %i[daily nutrition]
+
       rescue_from ActiveRecord::RecordInvalid, with: :render_record_invalid
 
       def index
@@ -26,12 +28,11 @@ module Api
           return render_api_error(status: :unprocessable_content, field: "kind", code: ERROR_CODE_INVALID, message: "Unknown daily metric")
         end
 
-        zone = ActiveSupport::TimeZone[params[:time_zone]] if params[:time_zone].is_a?(String)
-        unless zone
-          return render_api_error(status: :unprocessable_content, field: "time_zone", code: ERROR_CODE_INVALID, message: "Unknown time zone")
-        end
+        render json: { days: HealthMetrics::Daily.new(user: Current.user, kind:, zone: @zone).rows }
+      end
 
-        render json: { days: HealthMetrics::Daily.new(user: Current.user, kind:, zone:).rows }
+      def nutrition
+        render json: { days: HealthMetrics::Nutrition.new(user: Current.user, zone: @zone).rows }
       end
 
       def create
@@ -54,6 +55,13 @@ module Api
       end
 
       private
+
+      def require_time_zone
+        @zone = ActiveSupport::TimeZone[params[:time_zone]] if params[:time_zone].is_a?(String)
+        return if @zone
+
+        render_api_error(status: :unprocessable_content, field: "time_zone", code: ERROR_CODE_INVALID, message: "Unknown time zone")
+      end
 
       def import_start(value)
         Time.iso8601(value) if value.is_a?(String) && value.match?(/(?:Z|[+-]\d\d:\d\d)\z/)

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_15_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -71,8 +71,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_000000) do
     t.index ["user_id", "ended_at"], name: "index_health_metrics_on_user_id_and_ended_at"
     t.index ["user_id", "kind", "ended_at"], name: "index_health_metrics_on_user_id_and_kind_and_ended_at"
     t.check_constraint "ended_at >= started_at", name: "health_metrics_end_after_start"
-    t.check_constraint "kind::text = 'body_weight'::text AND unit::text = 'kg'::text OR kind::text = 'body_fat_percentage'::text AND unit::text = 'percent'::text OR kind::text = 'steps'::text AND unit::text = 'count'::text OR kind::text = 'active_energy'::text AND unit::text = 'kcal'::text OR kind::text = 'sleep_duration'::text AND unit::text = 'minutes'::text OR kind::text = 'resting_heart_rate'::text AND unit::text = 'bpm'::text", name: "health_metrics_kind_unit_valid"
-    t.check_constraint "kind::text = ANY (ARRAY['body_weight'::character varying, 'body_fat_percentage'::character varying, 'steps'::character varying, 'active_energy'::character varying, 'sleep_duration'::character varying, 'resting_heart_rate'::character varying]::text[])", name: "health_metrics_kind_valid"
+    t.check_constraint "kind::text = 'body_weight'::text AND unit::text = 'kg'::text OR kind::text = 'body_fat_percentage'::text AND unit::text = 'percent'::text OR kind::text = 'steps'::text AND unit::text = 'count'::text OR kind::text = 'active_energy'::text AND unit::text = 'kcal'::text OR kind::text = 'sleep_duration'::text AND unit::text = 'minutes'::text OR kind::text = 'resting_heart_rate'::text AND unit::text = 'bpm'::text OR kind::text = 'dietary_energy'::text AND unit::text = 'kcal'::text OR kind::text = 'protein'::text AND unit::text = 'g'::text OR kind::text = 'carbohydrates'::text AND unit::text = 'g'::text OR kind::text = 'total_fat'::text AND unit::text = 'g'::text", name: "health_metrics_kind_unit_valid"
+    t.check_constraint "kind::text = ANY (ARRAY['body_weight'::character varying, 'body_fat_percentage'::character varying, 'steps'::character varying, 'active_energy'::character varying, 'sleep_duration'::character varying, 'resting_heart_rate'::character varying, 'dietary_energy'::character varying, 'protein'::character varying, 'carbohydrates'::character varying, 'total_fat'::character varying]::text[])", name: "health_metrics_kind_valid"
     t.check_constraint "source::text = 'healthkit'::text", name: "health_metrics_source_valid"
     t.check_constraint "value >= 0::numeric", name: "health_metrics_value_nonnegative"
   end

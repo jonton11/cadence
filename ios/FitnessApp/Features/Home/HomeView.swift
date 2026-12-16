@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var editingRotation = false
     @State private var previousWorkoutID: UUID?
     @EnvironmentObject private var routines: RoutinesViewModel
+    @EnvironmentObject private var widgetRouter: HomeWidgetRouter
     @State private var presentedRoutine: RoutineSession?
     @State private var health = TodayHealth()
     @State private var date = Date.now
@@ -72,6 +73,7 @@ struct HomeView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 date = .now
+                publishWidgetCue()
             }
             .task(id: healthEnabled && scenePhase == .active ? date : nil) {
                 guard healthEnabled, scenePhase == .active else { return }
@@ -101,6 +103,11 @@ struct HomeView: View {
                 guard scenePhase == .active else { return }
                 await workoutViewModel.load()
                 await suggestionViewModel.load()
+                publishWidgetCue()
+            }
+            .onChange(of: widgetRouter.refreshToken) { _, _ in
+                reloadLocal()
+                workoutViewModel.refreshActiveSession()
             }
             .sheet(item: $presentedRoutine) { session in
                 NavigationStack {
@@ -202,6 +209,13 @@ struct HomeView: View {
     private func reloadLocal() {
         rotation = try? WorkoutRotation.load()
         previousWorkoutID = ActiveWorkoutStore.live.recentWorkouts().sessions.first?.workoutTemplateID
+    }
+
+    private func publishWidgetCue() {
+        HomeWidgetPublisher.noteLibrary(
+            ready: workoutViewModel.libraryStatus == .ready,
+            suggestionID: suggestionViewModel.suggestion?.workoutTemplateID
+        )
     }
 
     private var ready: [WorkoutTemplate] {

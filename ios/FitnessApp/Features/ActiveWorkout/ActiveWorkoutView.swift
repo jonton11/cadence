@@ -232,6 +232,7 @@ private struct RestBar: View {
 struct WorkoutPreview: View {
     let template: WorkoutTemplate
     let canStart: Bool
+    var allowsEditing = true
     let start: () -> Void
     let edit: () -> Void
     @State private var preview: WorkoutSession?
@@ -261,7 +262,9 @@ struct WorkoutPreview: View {
         }
         .navigationTitle(template.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Edit", action: edit) }
+        .toolbar {
+            if allowsEditing { Button("Edit", action: edit) }
+        }
         .task(id: template) {
             preview = try? WorkoutSessionDraft(template: template).session
         }

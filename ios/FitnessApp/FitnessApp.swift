@@ -37,13 +37,15 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 struct FitnessApp: App {
     @AppStorage(AppearancePreference.storageKey)
     private var appearancePreference = AppearancePreference.system
+    @StateObject private var widgetRouter = HomeWidgetRouter()
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(widgetRouter: widgetRouter)
                 .preferredColorScheme(appearancePreference.colorScheme)
                 .tint(FitnessPalette.accent)
                 .background(FitnessPalette.canvas.ignoresSafeArea())
+                .onOpenURL(perform: widgetRouter.open)
         }
     }
 }

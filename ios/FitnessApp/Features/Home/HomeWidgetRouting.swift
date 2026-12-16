@@ -1,0 +1,138 @@
+import SwiftUI
+
+@MainActor
+final class HomeWidgetRouter: ObservableObject {
+    enum Presentation: Identifiable, Equatable {
+        case review(UUID)
+        case resume(UUID)
+        case checklist(UUID)
+
+        var id: String {
+            switch self {
+            case .review(let templateID): "review-\(templateID)"
+            case .resume(let sessionID): "resume-\(sessionID)"
+            case .checklist(let sessionID): "checklist-\(sessionID)"
+            }
+        }
+    }
+
+    @Published var presentation: Presentation?
+    @Published var showRoutines = false
+    @Published private(set) var refreshToken = 0
+
+    func open(_ url: URL) {
+        let signedIn = (try? APICredentialsStorage.load()) != nil
+        let active = try? ActiveWorkoutStore.live.loadActive()
+        let rotation = try? WorkoutRotation.load()
+        let templates = (try? WorkoutConfigurationStore.live.load())?.templates ?? []
+        let cue = try? FitnessLocalDatabase.shared.data(forKey: HomeWidgetPublisher.cueKey).flatMap {
+            try HomeWidgetCoding.decoder.decode(HomeWidgetLibraryCue.self, from: $0)
+        }
+        let journal = (try? RoutineJournalStore.live.load()) ?? RoutineJournal()
+        let pinned = journal.library.first { $0.id == journal.pin }
+        let checklist = pinned.flatMap { routine in
+            journal.sessions.first { $0.status == .active && $0.routineID == routine.id }
+        }
+        let next = HomeWidgetPlan.nextTemplateID(
+            active: active,
+            rotation: rotation,
+            templates: templates,
+            libraryReady: cue?.libraryReady ?? false,
+            suggestionTemplateID: cue?.suggestionTemplateID
+        )
+        apply(HomeWidgetPlan.destination(
+            for: url,
+            signedIn: signedIn,
+            activeSessionID: active?.session.status == .active ? active?.session.id : nil,
+            rotation: rotation,
+            nextTemplateID: next,
+            pinnedRoutineID: pinned?.id,
+            activeRoutineSessionID: checklist?.id
+        ))
+    }
+
+    func reset() {
+        presentation = nil
+        showRoutines = false
+    }
+
+    func notePresentationEnded() {
+        refreshToken += 1
+    }
+
+    private func apply(_ destination: HomeWidgetDestination) {
+        switch destination {
+        case .review(let templateID):
+            showRoutines = false
+            presentation = .review(templateID)
+        case .resume(let sessionID):
+            showRoutines = false
+            presentation = .resume(sessionID)
+        case .checklist(let sessionID):
+            showRoutines = false
+            presentation = .checklist(sessionID)
+        case .routines:
+            presentation = nil
+            showRoutines = true
+        case .none:
+            presentation = nil
+            showRoutines = false
+        }
+    }
+}
+
+struct HomeWidgetSheet: View {
+    let presentation: HomeWidgetRouter.Presentation
+    @ObservedObject var router: HomeWidgetRouter
+    @EnvironmentObject private var routines: RoutinesViewModel
+    @StateObject private var workouts = WorkoutTemplatesViewModel()
+
+    var body: some View {
+        NavigationStack {
+            switch presentation {
+            case .review(let templateID):
+                if let template = storedTemplate(templateID) {
+                    WorkoutPreview(
+                        template: template,
+                        canStart: workouts.activeSession == nil,
+                        allowsEditing: false
+                    ) {
+                        Task {
+                            guard let session = await workouts.startWorkout(template: template) else { return }
+                            router.presentation = .resume(session.id)
+                        }
+                    } edit: {}
+                } else {
+                    unavailable("That workout is no longer next.")
+                }
+            case .resume(let sessionID):
+                if let state = try? ActiveWorkoutStore.live.loadActive(),
+                   state.session.status == .active, state.session.id == sessionID {
+                    ActiveWorkoutView(session: state.session, workoutTemplate: state.workoutTemplate)
+                } else {
+                    unavailable("That workout is no longer in progress.")
+                }
+            case .checklist(let sessionID):
+                if routines.activeSessions.contains(where: { $0.id == sessionID }) {
+                    ActiveRoutineView(viewModel: routines, sessionID: sessionID)
+                } else {
+                    unavailable("That checklist is no longer in progress.")
+                }
+            }
+        }
+        .task { workouts.refreshActiveSession() }
+    }
+
+    private func storedTemplate(_ id: UUID) -> WorkoutTemplate? {
+        (try? WorkoutConfigurationStore.live.load())?.templates.first { $0.id == id }
+    }
+
+    private func unavailable(_ message: String) -> some View {
+        ContentUnavailableView {
+            Label("Open Today", systemImage: "house")
+        } description: {
+            Text(message)
+        }
+        .background(FitnessPalette.canvas)
+    }
+}

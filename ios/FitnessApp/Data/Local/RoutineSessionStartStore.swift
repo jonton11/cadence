@@ -57,8 +57,12 @@ struct RoutineJournalStore {
     let database: FitnessLocalDatabase
     let key: String
 
+    static func storageKey(server: URL?) -> String {
+        "routine_journal:" + (server?.absoluteString ?? "local")
+    }
+
     static var live: Self {
-        Self(database: .shared, key: "routine_journal:" + (APICredentialsStorage.rememberedServer?.absoluteString ?? "local"))
+        Self(database: .shared, key: storageKey(server: APICredentialsStorage.rememberedServer))
     }
 
     func load() throws -> RoutineJournal {

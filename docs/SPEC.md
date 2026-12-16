@@ -974,7 +974,10 @@ nutrition** when Health Sync is on. Request read access for dietary energy
 (kcal), protein, carbohydrates and total fat (g). Today shows the totals
 for the entire local calendar day directly from HealthKit, including offline.
 Count food logged for later today and exclude tomorrow. The web uses the
-same date boundary. Body measurements stop at the current time. Keep
+same date boundary. Body measurements stop at the current time. On iPhone
+Today, keep the newest of those weights and its date. A muted arrow compares
+today's latest reading with the previous local day's latest reading only when
+both exist and differ at the tenth of a kilogram shown on screen. Keep
 calories consumed separate from active energy. Show a dash for a missing
 reading and retain a recorded zero. When all four are missing, explain that
 food may be unlogged or read access may be off.
@@ -1097,10 +1100,24 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
   active energy in **Health**. When available, add the latest weight in kg
-  and its measurement date on a separate line below the three readings. Give this card and **Nutrition**
-  matching labels, values and spacing. Show calories consumed in smaller,
-  muted text at the top right of **Nutrition**. Align protein, carbs and fat
-  with the three readings above. Stack readings when space is tight.
+  and its measurement date on a separate line below the three readings.
+  That weight is the newest body-mass sample at or before now, even when it
+  is older than today. Beside the value, show a small muted `arrow.up.right`
+  or `arrow.down.right` when today's latest sample through now is higher or
+  lower than the latest sample on the previous local calendar day after both
+  are rounded to the displayed tenth of a kilogram. Yesterday ends at local
+  midnight, exclusive, so a midnight sample belongs to the new day. Use the
+  phone's calendar so daylight-saving and time-zone changes stay on local
+  dates. Samples from the same day do not compare with each other. Show no
+  arrow when either day is missing, unreadable, or equal at that precision,
+  including when the only weight is older than today. Keep that date and
+  value. VoiceOver adds “up from yesterday” or “down from yesterday” only
+  with the arrow, and does not speak the symbol. Compare on device from
+  HealthKit, with no new permission, upload, or card. Give this card and
+  **Nutrition** matching labels, values and spacing. Show calories consumed
+  in smaller, muted text at the top right of **Nutrition**. Align protein,
+  carbs and fat with the three readings above. Stack readings when space is
+  tight.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
 - Keep the workout as the primary action. Group Rest day, Basketball,

@@ -3,6 +3,7 @@ import SwiftUI
 struct RoutinesView: View {
     @ObservedObject var viewModel: RoutinesViewModel
     @State private var presentedSession: RoutineSession?
+    @State private var editing: Routine?
 
     private var isEmpty: Bool {
         viewModel.routines.isEmpty && viewModel.activeSessions.isEmpty
@@ -41,7 +42,7 @@ struct RoutinesView: View {
                                 presentedSession = session
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(session.routineName)
+                                    Text(viewModel.routines.first { $0.id == session.routineID }?.name ?? session.routineName)
                                         .font(.headline)
                                         .foregroundStyle(FitnessPalette.ink)
                                     Text("\(session.completedItemCount) of \(session.items.count) complete")
@@ -53,6 +54,7 @@ struct RoutinesView: View {
                             }
                             .buttonStyle(.plain)
                             if let routine = viewModel.routines.first(where: { $0.id == session.routineID }) {
+                                renameButton(routine)
                                 pinButton(routine)
                             }
                             Button("Resume") { presentedSession = session }
@@ -83,6 +85,7 @@ struct RoutinesView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            renameButton(routine)
                             pinButton(routine)
                             Button("Start") { presentedSession = viewModel.start(routine: routine) }
                                 .font(.subheadline.weight(.semibold))
@@ -125,6 +128,10 @@ struct RoutinesView: View {
         .task {
             await viewModel.load()
         }
+        .sheet(item: $editing) { routine in
+            RenameRoutine(viewModel: viewModel, routine: routine, name: routine.name)
+                .presentationDetents([.medium, .large])
+        }
         .sheet(item: $presentedSession) { session in
             NavigationStack {
                 ActiveRoutineView(
@@ -133,6 +140,14 @@ struct RoutinesView: View {
                 )
             }
         }
+    }
+
+    private func renameButton(_ routine: Routine) -> some View {
+        Button { editing = routine } label: {
+            Image(systemName: "pencil").frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Rename \(routine.name)")
     }
 
     private func pinButton(_ routine: Routine) -> some View {
@@ -146,6 +161,51 @@ struct RoutinesView: View {
         }
         .accessibilityLabel(pinned ? "Unpin \(routine.name) from Home" : "Pin \(routine.name) to Home")
         .buttonStyle(.borderless)
+    }
+}
+
+private struct RenameRoutine: View {
+    @Environment(\.dismiss) private var dismiss
+    let viewModel: RoutinesViewModel
+    let routine: Routine
+    @State var name: String
+    @State private var saving = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Routine name", text: $name)
+                        .focused($focused)
+                        .disabled(saving)
+                } footer: {
+                    Text(error ?? "Connect to your Mac to save. Past sessions keep their original name.")
+                }
+            }
+            .fitnessChrome()
+            .navigationTitle("Rename routine")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { focused = true }
+            .interactiveDismissDisabled(saving)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving…" : "Save") {
+                        saving = true
+                        Task {
+                            error = await viewModel.rename(routine, to: name)
+                            saving = false
+                            if error == nil { dismiss() }
+                        }
+                    }
+                    .disabled(saving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
     }
 }
 

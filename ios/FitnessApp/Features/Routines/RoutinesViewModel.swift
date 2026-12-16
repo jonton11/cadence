@@ -17,9 +17,11 @@ final class RoutinesViewModel: ObservableObject {
     func isPending(_ id: UUID) -> Bool { journal.pending[id] != nil }
 
     private var refreshID: UUID?
+    private var libraryRevision = 0
     private var sessionRevision = 0
     private var syncTask: Task<Void, Never>?
     private var readFailed = false
+    private let renameRoutine: (Routine, String) async throws -> Routine
     private let listRoutines: () async throws -> [Routine]
     private let listActiveSessions: () async throws -> RoutineSessionPage
     private let startRoutineSession: (RoutineSessionStartPayload) async throws -> RoutineSession
@@ -40,6 +42,7 @@ final class RoutinesViewModel: ObservableObject {
             completeRoutineSession: { try await apiClient.completeRoutineSession(id: $0, payload: $1) },
             routineSessionStartStore: .live,
             store: .live,
+            renameRoutine: { try await apiClient.rename($0, to: $1) },
             fetchSession: { try await apiClient.routineSession(id: $0) }
         )
     }
@@ -52,10 +55,12 @@ final class RoutinesViewModel: ObservableObject {
         completeRoutineSession: @escaping (UUID, RoutineSessionCompletionPayload) async throws -> RoutineSession,
         routineSessionStartStore: RoutineSessionStartStore,
         store: RoutineJournalStore? = nil,
+        renameRoutine: @escaping (Routine, String) async throws -> Routine = { _, _ in throw RoutineAPIError.invalidResponse },
         fetchSession: @escaping (UUID) async throws -> RoutineSession = { _ in throw RoutineAPIError.invalidResponse },
         now: @escaping () -> Date = Date.init,
         makeID: @escaping () -> UUID = UUID.init
     ) {
+        self.renameRoutine = renameRoutine
         self.listRoutines = listRoutines
         self.listActiveSessions = listActiveSessions
         self.startRoutineSession = startRoutineSession
@@ -94,6 +99,29 @@ final class RoutinesViewModel: ObservableObject {
         }
     }
 
+    func rename(_ routine: Routine, to draft: String) async -> String? {
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return "Enter a routine name." }
+        guard name != routine.name else { return nil }
+        do {
+            let saved = try await renameRoutine(routine, name)
+            guard !Task.isCancelled, let index = routines.firstIndex(where: { $0.id == saved.id }),
+                  routines[index].lockVersion <= saved.lockVersion else {
+                return "The routine changed. Reopen it to see the latest version."
+            }
+            libraryRevision += 1
+            guard commit({ state in
+                state.library[index] = saved
+                state.library.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }) else { return "Name saved on the Mac. Pull down to refresh your iPhone." }
+            return nil
+        } catch RoutineAPIError.requestFailed(statusCode: 409) {
+            return "The routine changed. Cancel and pull down to refresh before renaming."
+        } catch {
+            return "Couldn’t confirm the change. Check your Mac connection and try again."
+        }
+    }
+
     func togglePin(_ routine: Routine) {
         commit { $0.pin = $0.pin == routine.id ? nil : routine.id }
     }
@@ -125,7 +153,9 @@ final class RoutinesViewModel: ObservableObject {
 
     private func refreshRoutines(_ id: UUID) async -> Bool {
         do {
+            let revision = libraryRevision
             let available = try await listRoutines()
+            guard revision == libraryRevision else { return true }
             guard id == refreshID, !Task.isCancelled else { return false }
             return commit { state in
                 state.library = available

@@ -3988,6 +3988,39 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testRenameUpdatesPinnedRoutineWithoutReplacingItemsOrHistory() async throws {
+        let routine = routineFixture()
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "rename")
+        let session = routineSessionFixture(routineID: routine.id)
+        try store.save(RoutineJournal(library: [routine], pin: routine.id, recent: [session]))
+        let model = RoutinesViewModel(
+            listRoutines: { [routine] },
+            listActiveSessions: { throw RoutineAPIError.invalidResponse },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: .live, store: store,
+            renameRoutine: { source, name in
+                if name == "Conflict" { throw RoutineAPIError.requestFailed(statusCode: 409) }
+                var updated = source
+                updated.name = name
+                updated.lockVersion += 1
+                return updated
+            }
+        )
+        let blank = await model.rename(routine, to: "  ")
+        XCTAssertNotNil(blank)
+        let conflict = await model.rename(routine, to: "Conflict")
+        XCTAssertNotNil(conflict)
+        XCTAssertEqual(model.pinned, routine)
+        let result = await model.rename(routine, to: "  Mobility  ")
+        XCTAssertNil(result)
+        XCTAssertEqual(model.pinned?.name, "Mobility")
+        XCTAssertEqual(try store.load().library.first?.items, routine.items)
+        XCTAssertEqual(try store.load().recent, [session])
+    }
+
+    @MainActor
     func testRoutinesShowActiveSessionWhileAvailableListIsStillLoading() async throws {
         let routine = routineFixture()
         let active = routineSessionFixture(routineID: routine.id)

@@ -964,6 +964,20 @@ and in-bed-only intervals. Omit active energy if unavailable. Show missing
 steps and sleep as unavailable. Rendering Today and starting a workout
 never require a completed server import.
 
+Nutrition is a separate opt-in under **Settings → Apple Health → Include
+nutrition** when Health Sync is on. Request read access for dietary energy
+(kcal), protein, carbohydrates and total fat (g). Today shows the totals
+since local midnight directly from HealthKit, including offline. Keep
+calories consumed separate from active energy. Show a dash for a missing
+reading and retain a recorded zero. When all four are missing, explain that
+food may be unlogged or read access may be off.
+
+Start the nutrition import at local midnight 29 days before its own first
+query, independent of an older activity import. Use the same per-kind
+checkpoints and correction handling as other Health metrics. Turning off
+Include nutrition hides the card and stops nutrition sync. It preserves the
+server history and checkpoints. Signing out resets consent and checkpoints.
+
 Import all available body weight and body fat history. For steps, sleep,
 active energy and resting heart rate, begin at local midnight 29 days before
 the first bounded import. Keep this boundary across restarts and extend
@@ -993,6 +1007,16 @@ overlapping sleep intervals using the same window as Today. The web
 totals can include multiple devices because uploaded samples lack Apple
 Health source priorities. A missing day is different from a recorded zero.
 Weight, body fat and resting heart rate continue to show individual readings.
+
+**Health → Nutrition** shows daily intake, seven-day averages and a
+30-day chart for the selected nutrient alongside either weight or body fat.
+The nutrition endpoint returns 30 local dates, newest first including today.
+Sum each distinct sample by start date, even when multiple meals share a
+timestamp. Use the latest body measurement per day and return null for
+unrecorded values. Average each nutrient over its recorded days in the
+last seven calendar days, including today. A failed connection leaves
+the currently open dashboard usable with a stale-data notice. Loading it
+again requires the server. Keep readings out of persistent browser storage.
 
 Architecture:
 
@@ -1201,6 +1225,7 @@ GET    /api/v1/health_metrics
 POST   /api/v1/health_metrics
 POST   /api/v1/health_metrics/changes
 GET    /api/v1/health_metrics/daily?kind=steps&time_zone=America%2FVancouver
+GET    /api/v1/health_metrics/nutrition?time_zone=America%2FVancouver
 ```
 
 Archive/restore should preferably be represented as ordinary state changes (e.g. `archived_at`) through PATCH rather than unnecessary RPC-style endpoints.

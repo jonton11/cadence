@@ -327,7 +327,7 @@ describe('App', () => {
   it('opens the health overview from primary navigation', async () => {
     mockJsonResponse({ workout_templates: [], meta: {} })
     mockJsonResponse({ exercises: [], meta: {} })
-    for (let index = 0; index < 6; index += 1) {
+    for (let index = 0; index < 7; index += 1) {
       mockJsonResponse({
         health_metrics: [],
         days: [],

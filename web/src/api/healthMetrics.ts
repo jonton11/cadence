@@ -11,9 +11,9 @@ export type HealthMetricKind = (typeof healthMetricKinds)[number]
 
 export type HealthMetric = {
   id: string
-  kind: HealthMetricKind
+  kind: HealthMetricKind | NutritionKind
   value: number
-  unit: 'kg' | 'percent' | 'count' | 'kcal' | 'minutes' | 'bpm'
+  unit: 'kg' | 'percent' | 'count' | 'kcal' | 'minutes' | 'bpm' | 'g'
   started_at: string
   ended_at: string
   source: 'healthkit'
@@ -37,6 +37,14 @@ type HealthMetricListResponse = {
   }
 }
 
+export class HealthRequestError extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super('Health request failed')
+    this.status = status
+  }
+}
+
 export async function listHealthMetrics(
   kind: HealthMetricKind,
   limit = 7,
@@ -47,7 +55,7 @@ export async function listHealthMetrics(
   })
 
   if (!response.ok) {
-    throw new Error(`Health metric request failed with ${response.status}`)
+    throw new HealthRequestError(response.status)
   }
 
   const body = (await response.json()) as HealthMetricListResponse
@@ -80,7 +88,36 @@ export async function listDailyMetrics(
       headers: { Accept: 'application/json' },
     },
   )
-  if (!response.ok) throw new Error('Daily health request failed')
+  if (!response.ok) throw new HealthRequestError(response.status)
   const body: { days: DailyReading[] } = await response.json()
+  return body.days
+}
+
+export const nutritionKinds = [
+  'dietary_energy',
+  'protein',
+  'carbohydrates',
+  'total_fat',
+] as const
+export type NutritionKind = (typeof nutritionKinds)[number]
+export type NutritionDay = { date: string } & Record<
+  NutritionKind | 'body_weight' | 'body_fat_percentage',
+  number | null
+>
+
+export async function listNutritionDays(): Promise<NutritionDay[] | null> {
+  const params = new URLSearchParams({
+    time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  })
+  const response = await fetch(
+    '/api/v1/health_metrics/nutrition?' + params.toString(),
+    {
+      headers: { Accept: 'application/json' },
+    },
+  )
+  if (response.status === 401 || response.status === 403)
+    throw new HealthRequestError(response.status)
+  if (!response.ok) return null
+  const body: { days: NutritionDay[] } = await response.json()
   return body.days
 }

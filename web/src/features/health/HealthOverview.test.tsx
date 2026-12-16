@@ -93,6 +93,7 @@ describe('HealthOverview', () => {
           : healthMetricResponse([]),
       )
     }
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ days: [] }))
     render(<HealthOverview />)
     fireEvent.click(await screen.findByRole('button', { name: /Steps/ }))
     expect(screen.getByRole('button', { name: /Steps/ })).toHaveTextContent(
@@ -124,6 +125,78 @@ describe('HealthOverview', () => {
     expect(await screen.findAllByText('82.4 kg')).toHaveLength(2)
   })
 
+  it('compares intake with body readings and keeps the loaded days offline', async () => {
+    const days = Array.from({ length: 30 }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 11, 15 - index)).toISOString().slice(0, 10),
+      dietary_energy: index === 1 ? 1600 : null,
+      protein: [100.5, null, 0, 50.1, null, null, null, 200][index] ?? null,
+      carbohydrates: null,
+      total_fat: null,
+      body_weight: null,
+      body_fat_percentage: 18.2,
+    }))
+    mockHealthMetricPages({}, Response.json({ days }))
+    render(<HealthOverview />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Nutrition' }))
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/health_metrics/nutrition?time_zone='),
+      expect.anything(),
+    )
+    expect(screen.getByRole('button', { name: /Calories/ })).toHaveTextContent(
+      'Calories—7-day avg · 1,600 kcal',
+    )
+    const protein = screen.getByRole('button', { name: /Protein/ })
+    expect(protein).toHaveTextContent('100.5 g7-day avg · 50.2 g')
+    fireEvent.click(protein)
+    fireEvent.click(screen.getByRole('button', { name: 'Body fat' }))
+    expect(
+      screen.getByRole('heading', { name: 'Protein trend' }),
+    ).toBeInTheDocument()
+    const chart = screen.getByRole('slider', { name: 'Inspect a day' })
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(chart).toHaveAttribute('aria-valuenow', '29')
+    fireEvent.keyDown(chart, { key: 'End' })
+    expect(chart).toHaveAttribute('aria-valuenow', '30')
+    expect(screen.getAllByRole('row')).toHaveLength(8)
+    expect(screen.getByRole('cell', { name: '0 g' })).toBeInTheDocument()
+    expect(screen.getAllByRole('cell', { name: '18.2%' })).toHaveLength(7)
+    vi.mocked(fetch).mockImplementation(
+      async () => new Response(null, { status: 502 }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Refresh failed',
+    )
+    vi.mocked(fetch).mockRejectedValue(new TypeError('Offline'))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Refresh failed',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 30 days' }))
+    expect(screen.getAllByRole('row')).toHaveLength(31)
+    expect(screen.getByRole('cell', { name: '200 g' })).toBeInTheDocument()
+    vi.mocked(fetch).mockImplementation(
+      async () => new Response(null, { status: 401 }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'could not be loaded',
+    )
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it('explains how to enable nutrition without mistaking a failed request for no data', async () => {
+    mockHealthMetricPages({}, new Response(null, { status: 503 }))
+    render(<HealthOverview />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Nutrition' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Nutrition could not be loaded',
+    )
+    mockHealthMetricPages({})
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByText(/Include nutrition/)).toBeInTheDocument()
+  })
+
   it('keeps the current dashboard visible while refreshing', async () => {
     mockHealthMetricPages({ body_weight: [bodyWeight] })
     render(<HealthOverview />)
@@ -141,7 +214,7 @@ describe('HealthOverview', () => {
     expect(screen.getAllByText('82.4 kg')).toHaveLength(2)
     expect(screen.getByRole('button', { name: 'Refreshing...' })).toBeDisabled()
 
-    await waitFor(() => expect(resolveRequests).toHaveLength(6))
+    await waitFor(() => expect(resolveRequests).toHaveLength(7))
     resolveRequests.forEach((resolve) => resolve(healthMetricResponse([])))
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled(),
@@ -151,12 +224,14 @@ describe('HealthOverview', () => {
 
 function mockHealthMetricPages(
   overrides: Partial<Record<HealthMetricKind, HealthMetric[]>>,
+  nutrition = Response.json({ days: [] }),
 ) {
   healthMetricKinds.forEach((kind) => {
     vi.mocked(fetch).mockResolvedValueOnce(
       healthMetricResponse(overrides[kind] ?? []),
     )
   })
+  vi.mocked(fetch).mockResolvedValueOnce(nutrition)
 }
 
 function healthMetricResponse(metrics: HealthMetric[]) {

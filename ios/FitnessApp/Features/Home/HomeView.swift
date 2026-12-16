@@ -15,6 +15,8 @@ struct HomeView: View {
     @State private var presentedRoutine: RoutineSession?
     @State private var health = TodayHealth()
     @State private var date = Date.now
+    @State private var nutrition: TodayNutrition?
+    private let nutritionEnabled: Bool
     private let healthEnabled: Bool
     private let onShowWorkouts: () -> Void
 
@@ -23,12 +25,14 @@ struct HomeView: View {
         workoutViewModel: WorkoutTemplatesViewModel = WorkoutTemplatesViewModel(),
         suggestionViewModel: WorkoutSuggestionViewModel = WorkoutSuggestionViewModel(),
         healthEnabled: Bool = false,
+        nutritionEnabled: Bool = false,
         onShowWorkouts: @escaping () -> Void = {}
     ) {
         _activityViewModel = StateObject(wrappedValue: activityViewModel)
         _workoutViewModel = StateObject(wrappedValue: workoutViewModel)
         _suggestionViewModel = StateObject(wrappedValue: suggestionViewModel)
         self.healthEnabled = healthEnabled
+        self.nutritionEnabled = nutritionEnabled
         self.onShowWorkouts = onShowWorkouts
     }
 
@@ -49,6 +53,9 @@ struct HomeView: View {
                         }
                     }
                     if healthEnabled { TodayHealthTiles(health: health) }
+                    if healthEnabled, nutritionEnabled, let nutrition {
+                        NutritionCard(nutrition: nutrition)
+                    }
                     journalActions
                 }
                 .padding(.horizontal, 20)
@@ -70,6 +77,15 @@ struct HomeView: View {
                 guard healthEnabled, scenePhase == .active else { return }
                 let snapshot = await TodayHealth.read()
                 if !Task.isCancelled { health = snapshot }
+            }
+            .task(id: healthEnabled && nutritionEnabled && scenePhase == .active ? date : nil) {
+                guard healthEnabled, nutritionEnabled else {
+                    nutrition = nil
+                    return
+                }
+                guard scenePhase == .active else { return }
+                let snapshot = await TodayNutrition.read()
+                if !Task.isCancelled { nutrition = snapshot }
             }
             .onChange(of: healthEnabled) { _, enabled in
                 if !enabled { health = TodayHealth() }

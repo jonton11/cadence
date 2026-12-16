@@ -26,6 +26,19 @@ and opt back into Health Sync if desired. Signing out keeps local workout data.
 To change the server address, finish active workouts and sync pending changes
 on the original server first. Do not uninstall the app while changes are pending.
 
+## Nutrition on Today
+
+After upgrading Rails and applying its migrations, go to **Settings →
+Apple Health**. Turn on **Health Sync**, enable **Include nutrition** and
+allow read access to dietary energy, protein, carbohydrates and total fat.
+Existing Health Sync users can enable nutrition without resetting sync.
+
+Today reads the current day's totals directly from Apple Health even if
+the server is asleep. Pull down to refresh after logging food. On the web,
+open **Health → Nutrition** after the phone syncs. The first nutrition sync
+covers 30 days. Later syncs pick up from each metric's last confirmed page.
+Turning off nutrition leaves previously synced data on the server.
+
 ## First workout
 
 Connect to the server and choose **Create workout** on Home or Workouts.

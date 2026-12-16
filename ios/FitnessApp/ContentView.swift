@@ -53,7 +53,8 @@ private struct SignedInTabs: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            HomeView(healthEnabled: healthSync.isEnabled, onShowWorkouts: { selectedTab = .workouts })
+            HomeView(healthEnabled: healthSync.isEnabled, nutritionEnabled: healthSync.nutritionEnabled,
+                     onShowWorkouts: { selectedTab = .workouts })
                 .tag(FitnessTab.home)
                 .tabItem {
                     Label("Home", systemImage: "house")

@@ -8,6 +8,14 @@ enum HealthMetricKind: String, Codable, CaseIterable, Sendable {
     case sleepDuration = "sleep_duration"
     case restingHeartRate = "resting_heart_rate"
 
+    case dietaryEnergy = "dietary_energy"
+    case protein
+    case carbohydrates
+    case totalFat = "total_fat"
+
+    static let nutrition: [Self] = [.dietaryEnergy, .protein, .carbohydrates, .totalFat]
+    static let standard = allCases.filter { !nutrition.contains($0) }
+
     var title: String {
         switch self {
         case .bodyWeight: "Body weight"
@@ -16,6 +24,10 @@ enum HealthMetricKind: String, Codable, CaseIterable, Sendable {
         case .activeEnergy: "Active energy"
         case .sleepDuration: "Sleep"
         case .restingHeartRate: "Resting heart rate"
+        case .dietaryEnergy: "Calories consumed"
+        case .protein: "Protein"
+        case .carbohydrates: "Carbohydrates"
+        case .totalFat: "Total fat"
         }
     }
 
@@ -27,7 +39,9 @@ enum HealthMetricKind: String, Codable, CaseIterable, Sendable {
             "percent"
         case .steps:
             "count"
-        case .activeEnergy:
+        case .protein, .carbohydrates, .totalFat:
+            "g"
+        case .activeEnergy, .dietaryEnergy:
             "kcal"
         case .sleepDuration:
             "minutes"

@@ -53,7 +53,11 @@ final class HealthSyncTests: XCTestCase {
         XCTAssertNil(store.anchor(for: .dietaryEnergy))
         await offline.setNutritionEnabled(true)
         XCTAssertTrue(offline.nutritionEnabled)
-        XCTAssertNotNil(offline.errorMessage)
+        XCTAssertNil(offline.errorMessage)
+        XCTAssertTrue(offline.waitingForServer)
+        XCTAssertEqual(offline.statusText, "Waiting for Mac")
+        offline.pause()
+        XCTAssertFalse(offline.waitingForServer)
         XCTAssertEqual(store.anchor(for: .dietaryEnergy), Data([1]))
         XCTAssertNil(store.anchor(for: .protein))
 
@@ -332,7 +336,7 @@ final class HealthSyncTests: XCTestCase {
             throw HealthMetricAPIError.requestFailed(statusCode: 404)
         }
         await model.setSyncEnabled(true)
-        XCTAssertEqual(model.errorMessage, "Update the Fitness server to resume Health sync.")
+        XCTAssertEqual(model.errorMessage, "Update the Cadence server to resume Health sync.")
         XCTAssertEqual(store.anchor(for: .steps), Data([1]))
         XCTAssertNil(store.lastSyncedAt)
     }

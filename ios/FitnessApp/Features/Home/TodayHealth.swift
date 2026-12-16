@@ -5,16 +5,32 @@ struct TodayHealth: Equatable, Sendable {
     var steps: Int?
     var sleepMinutes: Int?
     var activeCalories: Int?
+    struct Weight: Equatable, Sendable {
+        let kilograms: Double
+        let date: Date
+    }
+    var weight: Weight?
+
+    private static func lastWeight(_ store: HKHealthStore, now: Date) async -> Weight? {
+        let predicate = HKQuery.predicateForSamples(withStart: nil, end: now, options: .strictEndDate)
+        let query = HKSampleQueryDescriptor(
+            predicates: [.quantitySample(type: HKQuantityType(.bodyMass), predicate: predicate)],
+            sortDescriptors: [SortDescriptor(\HKQuantitySample.endDate, order: .reverse)], limit: 1
+        )
+        guard let sample = try? await query.result(for: store).first else { return nil }
+        return Weight(kilograms: sample.quantity.doubleValue(for: .gramUnit(with: .kilo)), date: sample.endDate)
+    }
 
     static func read(now: Date = .now, calendar: Calendar = .current) async -> Self {
         guard HKHealthStore.isHealthDataAvailable() else { return Self() }
         let store = HKHealthStore()
         let start = calendar.startOfDay(for: now)
+        async let weight = lastWeight(store, now: now)
         async let count = total(store, .stepCount, .count(), from: start, to: now)
         async let energy = total(store, .activeEnergyBurned, .kilocalorie(), from: start, to: now)
         async let minutes = sleep(store, window: sleepWindow(now: now, calendar: calendar))
         return await Self(steps: count.map { Int($0.rounded()) }, sleepMinutes: minutes,
-                          activeCalories: energy.map { Int($0.rounded()) })
+                          activeCalories: energy.map { Int($0.rounded()) }, weight: weight)
     }
 
     static func total(
@@ -70,10 +86,22 @@ struct TodayHealthTiles: View {
     let health: TodayHealth
 
     var body: some View {
-        ReadingsCard(title: "Activity & sleep", icon: "heart.fill") {
+        ReadingsCard(title: "Health", icon: "heart.fill") {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) { readings }
                 VStack(alignment: .leading, spacing: 12) { readings }
+            }
+            if let weight = health.weight {
+                Divider()
+                LabeledContent {
+                    Text("\(weight.kilograms.formatted(.number.precision(.fractionLength(1)))) kg")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                } label: {
+                    Text("Weight · \(weight.date.formatted(.dateTime.month(.abbreviated).day().year()))")
+                        .foregroundStyle(FitnessPalette.muted)
+                }
+                .font(.subheadline)
             }
         }
     }

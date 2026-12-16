@@ -342,6 +342,36 @@ final class HealthSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testWaitingUploadResumesFromSameAnchorWhenMacReturns() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        store.setEnabled(true)
+        let metric = healthMetricUpload()
+        let recorder = RetryAttempts()
+        let client = HealthKitClient(isAvailable: { true }, requestAuthorization: {}, changes: { kind, anchor, _ in
+            if kind == .bodyWeight { XCTAssertNil(anchor) }
+            return HealthSampleBatch(metrics: kind == .bodyWeight ? [metric] : [], deletedMetricIDs: [],
+                                     nextAnchor: Data([7]), hasMore: false)
+        })
+        let model = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store, ingestMetrics: { rows, _, _, _ in
+            XCTAssertEqual(rows, [metric])
+            if await recorder.next() == 1 { throw URLError(.timedOut) }
+            return HealthMetricIngestionResult(metrics: [], createdCount: 1, replayedCount: 0, deletedCount: 0)
+        })
+        await model.syncIfEnabled()
+        XCTAssertTrue(model.waitingForServer)
+        XCTAssertNil(store.anchor(for: .bodyWeight))
+        await model.retryWhileWaiting { delay in
+            XCTAssertEqual(delay, .seconds(30))
+            if delay != .seconds(30) { throw CancellationError() }
+        }
+        XCTAssertFalse(model.waitingForServer)
+        XCTAssertEqual(store.anchor(for: .bodyWeight), Data([7]))
+        XCTAssertNotNil(model.lastSyncedAt)
+    }
+
+    @MainActor
     func testHealthSyncKeepsAnchorWhenUploadFails() async throws {
         let defaults = try makeDefaults()
         defer {
@@ -654,5 +684,13 @@ private extension InputStream {
             }
         }
         return data
+    }
+}
+
+private actor RetryAttempts {
+    private var count = 0
+    func next() -> Int {
+        count += 1
+        return count
     }
 }

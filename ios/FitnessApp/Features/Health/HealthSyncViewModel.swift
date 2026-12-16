@@ -121,10 +121,12 @@ final class HealthSyncViewModel: ObservableObject {
         await performSync(requestAuthorization: false)
     }
 
-    func retryWhileWaiting() async {
+    func retryWhileWaiting(
+        wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async {
         var seconds = 30
         while waitingForServer && isEnabled && !manuallyPaused {
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            do { try await wait(.seconds(seconds)) } catch { return }
             guard !Task.isCancelled, waitingForServer else { return }
             await syncIfEnabled()
             seconds = min(seconds * 2, 300)
@@ -132,7 +134,10 @@ final class HealthSyncViewModel: ObservableObject {
     }
 
     func pause(manual: Bool = true) {
-        if manual { manuallyPaused = true; waitingForServer = false }
+        if manual {
+            manuallyPaused = true
+            waitingForServer = false
+        }
         syncGeneration += 1
         transfer?.cancel()
         transfer = nil

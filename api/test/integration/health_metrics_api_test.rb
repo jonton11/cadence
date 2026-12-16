@@ -260,6 +260,56 @@ class HealthMetricsApiTest < AuthenticatedApiTest
     assert_response :unprocessable_content
   end
 
+  test "nutrition totals include distinct same-time samples and the last daily body measurements" do
+    travel_to Time.utc(2026, 3, 9, 2) do
+      start = Time.utc(2026, 3, 8, 8)
+      other = User.create!(email_address: "nutrition@example.com", password: "password-long-enough")
+      create_health_metric(user: other, kind: "protein", unit: "g", ended_at: start + 1.hour)
+      create_health_metric(kind: "active_energy", unit: "kcal", ended_at: start + 1.hour)
+      create_health_metric(kind: "body_weight", unit: "kg", ended_at: start + 1.hour)
+      create_health_metric(kind: "body_weight", unit: "kg", ended_at: start + 2.hours).update!(value: 78.2)
+      create_health_metric(kind: "body_fat_percentage", unit: "percent", ended_at: start + 1.hour).update!(value: 18)
+      create_health_metric(kind: "protein", unit: "g", ended_at: start).update!(value: 0)
+      create_health_metric(kind: "protein", unit: "g", ended_at: start + 24.hours)
+      create_health_metric(kind: "total_fat", unit: "g", ended_at: start - 31.days)
+
+      %w[dietary_energy protein carbohydrates total_fat].zip([ 525, 31.25, 56, 18 ]).each do |kind, value|
+        unit = kind == "dietary_energy" ? "kcal" : "g"
+        create_health_metric(kind:, unit:, ended_at: start + 1.hour).update!(value:)
+      end
+      create_health_metric(kind: "protein", unit: "g", ended_at: start + 1.hour).update!(value: 31.25)
+      get "/api/v1/health_metrics/nutrition", params: { time_zone: "America/Vancouver" }
+      assert_response :ok
+      days = response.parsed_body.fetch("days")
+      assert_equal 30, days.size
+      assert_equal "2026-02-07", days.last.fetch("date")
+      assert_equal({ "date" => "2026-03-08", "dietary_energy" => 525, "protein" => 62.5,
+                     "carbohydrates" => 56, "total_fat" => 18, "body_weight" => 78.2,
+                     "body_fat_percentage" => 18 }, days.first)
+      assert_equal 0, days.second.fetch("protein")
+      assert_nil days.third.fetch("protein")
+      assert_nil days.last.fetch("total_fat")
+    end
+  end
+
+  test "scoped nutrition changes replay and replace a corrected sample" do
+    sample = health_metric_payload(kind: "protein", unit: "g", value: 12.5)
+    changes = { kind: "protein", import_start: "2026-10-01T00:00:00Z", health_metrics: [ sample ] }
+    2.times { post "/api/v1/health_metrics/changes", params: changes }
+    assert_response :ok
+    assert_equal 1, response.parsed_body.dig("meta", "replayed")
+    replacement = sample.merge(id: SecureRandom.uuid, value: 13.2)
+    post "/api/v1/health_metrics/changes", params: changes.merge(
+      health_metrics: [ replacement ], deleted_health_metric_ids: [ sample.fetch(:id) ]
+    )
+    assert_response :created
+    assert_equal [ 13.2 ], users(:primary).health_metrics.where(kind: "protein").pluck(:value).map(&:to_f)
+    post "/api/v1/health_metrics/changes", params: changes.merge(health_metrics: [ sample.merge(unit: "kcal") ])
+    assert_response :unprocessable_content
+    get "/api/v1/health_metrics/nutrition", params: { time_zone: "Invalid" }
+    assert_response :unprocessable_content
+  end
+
   private
 
   def health_metrics_payload

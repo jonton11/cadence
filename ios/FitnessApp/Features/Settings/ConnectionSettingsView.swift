@@ -159,12 +159,23 @@ struct ConnectionSettingsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 
+            if healthSyncViewModel.isEnabled {
+                Toggle("Include nutrition", isOn: Binding(
+                    get: { healthSyncViewModel.nutritionEnabled },
+                    set: { enabled in Task { await healthSyncViewModel.setNutritionEnabled(enabled) } }
+                ))
+                .disabled(healthSyncViewModel.isSyncing)
+                Text("Show calories, protein, carbs and fat on Today and sync them to your server. Starts with the last 30 days.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             if let progress = healthSyncViewModel.progress {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(progress.kind.title).font(.headline)
                         Spacer()
-                        Text("\(progress.step) of \(HealthMetricKind.allCases.count)")
+                        Text("\(progress.step) of \(healthSyncViewModel.syncKinds.count)")
                             .foregroundStyle(.secondary)
                     }
                     if healthSyncViewModel.isSyncing {

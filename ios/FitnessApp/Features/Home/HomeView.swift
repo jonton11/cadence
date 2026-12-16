@@ -15,6 +15,8 @@ struct HomeView: View {
     @State private var presentedRoutine: RoutineSession?
     @State private var health = TodayHealth()
     @State private var date = Date.now
+    @State private var nutrition: TodayNutrition?
+    private let nutritionEnabled: Bool
     private let healthEnabled: Bool
     private let onShowWorkouts: () -> Void
 
@@ -23,12 +25,14 @@ struct HomeView: View {
         workoutViewModel: WorkoutTemplatesViewModel = WorkoutTemplatesViewModel(),
         suggestionViewModel: WorkoutSuggestionViewModel = WorkoutSuggestionViewModel(),
         healthEnabled: Bool = false,
+        nutritionEnabled: Bool = false,
         onShowWorkouts: @escaping () -> Void = {}
     ) {
         _activityViewModel = StateObject(wrappedValue: activityViewModel)
         _workoutViewModel = StateObject(wrappedValue: workoutViewModel)
         _suggestionViewModel = StateObject(wrappedValue: suggestionViewModel)
         self.healthEnabled = healthEnabled
+        self.nutritionEnabled = nutritionEnabled
         self.onShowWorkouts = onShowWorkouts
     }
 
@@ -49,6 +53,9 @@ struct HomeView: View {
                         }
                     }
                     if healthEnabled { TodayHealthTiles(health: health) }
+                    if healthEnabled, nutritionEnabled, let nutrition {
+                        NutritionCard(nutrition: nutrition)
+                    }
                     journalActions
                 }
                 .padding(.horizontal, 20)
@@ -70,6 +77,15 @@ struct HomeView: View {
                 guard healthEnabled, scenePhase == .active else { return }
                 let snapshot = await TodayHealth.read()
                 if !Task.isCancelled { health = snapshot }
+            }
+            .task(id: healthEnabled && nutritionEnabled && scenePhase == .active ? date : nil) {
+                guard healthEnabled, nutritionEnabled else {
+                    nutrition = nil
+                    return
+                }
+                guard scenePhase == .active else { return }
+                let snapshot = await TodayNutrition.read()
+                if !Task.isCancelled { nutrition = snapshot }
             }
             .onChange(of: healthEnabled) { _, enabled in
                 if !enabled { health = TodayHealth() }
@@ -149,7 +165,7 @@ struct HomeView: View {
         if let active = workoutViewModel.activeSession {
             trainingCard(
                 heading: "In progress", title: active.workoutTemplateName,
-                detail: "Continue where you left off.", actionTitle: "Resume workout"
+                detail: nil, actionTitle: "Resume workout", shortTitle: "Resume"
             ) {
                 activeWorkoutSession = active
             }
@@ -168,7 +184,7 @@ struct HomeView: View {
         } else if let template = nextWorkout {
             trainingCard(
                 heading: workoutHeading,
-                title: template.name, detail: template.summary, actionTitle: "Start workout"
+                title: template.name, detail: template.summary, actionTitle: "Start workout", shortTitle: "Start"
             ) {
                 Task { activeWorkoutSession = await workoutViewModel.startWorkout(template: template) }
             }
@@ -212,42 +228,73 @@ struct HomeView: View {
     }
 
     private func trainingCard(
-        heading: String, title: String, detail: String, actionTitle: String,
-        icon: String = "play.fill", action: @escaping () -> Void
+        heading: String, title: String, detail: String?, actionTitle: String,
+        shortTitle: String? = nil, icon: String = "play.fill", action: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(heading)
-                Spacer()
+        let headingLabel = Text(heading)
+        let choose = Button(action: onShowWorkouts) {
+            Text("Choose another")
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        let description = VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.title3.bold())
+                .foregroundStyle(FitnessPalette.ink)
+            if let detail {
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
+        }
+        let button = Button(action: action) {
+            Label(shortTitle ?? actionTitle, systemImage: icon)
+                .font(.headline)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(FitnessFilledButtonStyle())
+        .accessibilityLabel(actionTitle)
+        .accessibilityHint(title)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            Group {
                 if workoutViewModel.activeSession == nil && !ready.isEmpty {
-                    Button("Choose another", action: onShowWorkouts)
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, -12)
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            headingLabel
+                            Spacer(minLength: 12)
+                            choose
+                        }
+                        .padding(.top, -9)
+                        .padding(.bottom, -3)
+                        VStack(alignment: .leading, spacing: 0) {
+                            headingLabel
+                            choose
+                        }
+                    }
+                } else {
+                    headingLabel
                 }
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(FitnessPalette.accent)
-            Text(title)
-                .font(.title.bold())
-                .foregroundStyle(FitnessPalette.ink)
-            Text(detail)
-                .foregroundStyle(FitnessPalette.muted)
-            Button(action: action) {
-                Label(actionTitle, systemImage: icon)
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .contentShape(Rectangle())
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    description
+                    Spacer(minLength: 12)
+                    button
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    description
+                    button
+                }
             }
-            .buttonStyle(FitnessFilledButtonStyle())
-            .padding(.top, 8)
         }
-        .padding(20)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 20))
-        .overlay {
-            RoundedRectangle(cornerRadius: 20).stroke(FitnessPalette.line, lineWidth: 1)
-        }
+        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var journalActions: some View {

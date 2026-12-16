@@ -3,6 +3,70 @@ import XCTest
 @testable import FitnessApp
 
 final class HealthSyncTests: XCTestCase {
+    func testNutritionDistinguishesPartialAndZeroReadingsFromNoFoodData() {
+        XCTAssertFalse(TodayNutrition().hasData)
+        XCTAssertTrue(TodayNutrition(calories: 0).hasData)
+        XCTAssertTrue(TodayNutrition(protein: 22.4).hasData)
+        XCTAssertEqual(HealthMetricKind.nutrition.map { $0.unit }, ["kcal", "g", "g", "g"])
+    }
+
+    @MainActor
+    func testNutritionOptInRetriesUnconfirmedSamplesAfterOfflineRelaunch() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        store.setEnabled(true)
+        let now = Date()
+        let oldStart = store.importStart(for: .steps, now: now.addingTimeInterval(-90 * 86400))
+        let expected = Calendar.current.date(byAdding: .day, value: -29, to: Calendar.current.startOfDay(for: now))
+        let meal = HealthMetricUpload(id: UUID(), kind: .protein, value: 24.5, unit: "g",
+                                     startedAt: "2026-12-10T14:00:00Z", endedAt: "2026-12-10T14:00:00Z")
+        let client = HealthKitClient(
+            isAvailable: { true },
+            requestAuthorization: { XCTFail("Already authorized for the standard types") },
+            changes: { kind, anchor, start in
+                if HealthMetricKind.nutrition.contains(kind) {
+                    XCTAssertTrue(store.nutritionEnabled)
+                    XCTAssertEqual(start, expected)
+                }
+                if kind == .steps { XCTAssertEqual(start, oldStart) }
+                let meals = kind == .protein && anchor == nil ? [meal] : []
+                return HealthSampleBatch(metrics: meals, deletedMetricIDs: [], nextAnchor: Data([1]), hasMore: false)
+            },
+            requestNutrition: { XCTAssertFalse(store.nutritionEnabled) }
+        )
+        let offline = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store, ingestMetrics: { _, _, _, _ in
+            throw URLError(.notConnectedToInternet)
+        }, now: { now })
+        await offline.syncIfEnabled()
+        XCTAssertFalse(offline.nutritionEnabled)
+        XCTAssertNil(store.anchor(for: .dietaryEnergy))
+        await offline.setNutritionEnabled(true)
+        XCTAssertTrue(offline.nutritionEnabled)
+        XCTAssertNotNil(offline.errorMessage)
+        XCTAssertEqual(store.anchor(for: .dietaryEnergy), Data([1]))
+        XCTAssertNil(store.anchor(for: .protein))
+
+        let resumed = HealthSyncViewModel(healthKitClient: client, healthSyncStore: HealthSyncStore(defaults: defaults),
+            ingestMetrics: { metrics, _, kind, start in
+                XCTAssertEqual(kind, .protein)
+                XCTAssertEqual(metrics, [meal])
+                XCTAssertEqual(start, expected)
+                XCTAssertNil(store.anchor(for: .protein))
+                return HealthMetricIngestionResult(metrics: [], createdCount: 1, replayedCount: 0, deletedCount: 0)
+            }, now: { now.addingTimeInterval(10 * 86400) })
+        await resumed.syncIfEnabled()
+        XCTAssertEqual(store.anchor(for: .protein), Data([1]))
+        await resumed.syncNow()
+        XCTAssertNil(resumed.errorMessage)
+        await resumed.setNutritionEnabled(false)
+        XCTAssertEqual(resumed.syncKinds, HealthMetricKind.standard)
+        XCTAssertEqual(store.anchor(for: .protein), Data([1]))
+        resumed.resetForCredentialChange()
+        XCTAssertNil(store.anchor(for: .protein))
+        XCTAssertFalse(store.nutritionEnabled)
+    }
+
     func testLastNightCountsOnlyUniqueAsleepTimeWithinLocalWindow() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Vancouver"))
@@ -213,7 +277,7 @@ final class HealthSyncTests: XCTestCase {
         XCTAssertTrue(didRequestAuthorization)
         XCTAssertEqual(uploadedMetrics, [metric])
         XCTAssertEqual(uploadedDeletedMetricIDs, [deletedMetricID])
-        XCTAssertEqual(Set(queriedKinds), Set(HealthMetricKind.allCases))
+        XCTAssertEqual(Set(queriedKinds), Set(HealthMetricKind.standard))
     }
 
     @MainActor

@@ -330,6 +330,8 @@ False-positive traps:
 - Do not require screenshots for Rails-only or non-visual refactors.
 - Do not block on screenshot formatting when a readable screenshot is already
   attached.
+- A PR showing the chosen layout in context needs no rejected alternatives.
+  The comparison preference applies when exploring an open design question.
 
 Pass bar:
 

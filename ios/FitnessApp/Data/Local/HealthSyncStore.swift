@@ -7,6 +7,8 @@ final class HealthSyncStore: @unchecked Sendable {
         static let enabled = "fitness.health-sync.enabled"
         static let lastSyncedAt = "fitness.health-sync.last-synced-at"
 
+        static let nutritionEnabled = "fitness.health-sync.nutrition-enabled"
+        static let nutritionStart = "fitness.health-sync.nutrition-start"
         static let recentStart = "fitness.health-sync.recent-start"
         static func checkpoint(for kind: HealthMetricKind) -> String {
             switch kind {
@@ -30,6 +32,11 @@ final class HealthSyncStore: @unchecked Sendable {
         defaults.bool(forKey: Key.enabled)
     }
 
+    var nutritionEnabled: Bool {
+        get { defaults.bool(forKey: Key.nutritionEnabled) }
+        set { defaults.set(newValue, forKey: Key.nutritionEnabled) }
+    }
+
     var lastSyncedAt: Date? {
         defaults.object(forKey: Key.lastSyncedAt) as? Date
     }
@@ -43,11 +50,12 @@ final class HealthSyncStore: @unchecked Sendable {
     func importStart(for kind: HealthMetricKind, now: Date, calendar: Calendar = .current) -> Date? {
         switch kind {
         case .bodyWeight, .bodyFatPercentage: return nil
-        case .steps, .activeEnergy, .sleepDuration, .restingHeartRate:
-            if let saved = defaults.object(forKey: Key.recentStart) as? Date { return saved }
+        default:
+            let key = HealthMetricKind.nutrition.contains(kind) ? Key.nutritionStart : Key.recentStart
+            if let saved = defaults.object(forKey: key) as? Date { return saved }
             let today = calendar.startOfDay(for: now)
             let start = calendar.date(byAdding: .day, value: -29, to: today) ?? today
-            defaults.set(start, forKey: Key.recentStart)
+            defaults.set(start, forKey: key)
             return start
         }
     }
@@ -68,6 +76,8 @@ final class HealthSyncStore: @unchecked Sendable {
         defaults.removeObject(forKey: Key.enabled)
         defaults.removeObject(forKey: Key.lastSyncedAt)
         defaults.removeObject(forKey: Key.recentStart)
+        defaults.removeObject(forKey: Key.nutritionStart)
+        defaults.removeObject(forKey: Key.nutritionEnabled)
         HealthMetricKind.allCases.forEach { kind in
             defaults.removeObject(forKey: Key.anchor(for: kind))
             defaults.removeObject(forKey: Key.checkpoint(for: kind))

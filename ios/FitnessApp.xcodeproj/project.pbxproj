@@ -652,7 +652,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Fitness;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Fitness reads selected health metrics to show your health history.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Fitness reads the health data you choose, including optional calories and macros, for Today and your private server’s history.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -682,7 +682,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Fitness;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Fitness reads selected health metrics to show your health history.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Fitness reads the health data you choose, including optional calories and macros, for Today and your private server’s history.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

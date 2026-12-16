@@ -2,12 +2,17 @@ import { useEffect, useState } from 'react'
 
 import {
   healthMetricKinds,
+  HealthRequestError,
   listHealthMetrics,
   isDailyMetric,
   listDailyMetrics,
+  listNutritionDays,
+  type NutritionDay,
   type DailyReading,
 } from '../../api/healthMetrics'
 import type { HealthMetric, HealthMetricKind } from '../../api/healthMetrics'
+
+import { Nutrition } from './Nutrition'
 
 type Reading = HealthMetric | DailyReading
 type HealthMetricsByKind = Record<HealthMetricKind, Reading[]>
@@ -18,6 +23,8 @@ type HealthOverviewState =
   | {
       status: 'loaded'
       metricsByKind: HealthMetricsByKind
+      nutrition: NutritionDay[] | null
+      stale?: boolean
       refreshedAt: Date
     }
 
@@ -62,6 +69,7 @@ export function HealthOverview() {
   const [state, setState] = useState<HealthOverviewState>({
     status: 'loading',
   })
+  const [showNutrition, setShowNutrition] = useState(false)
   const [selectedKind, setSelectedKind] =
     useState<HealthMetricKind>('body_weight')
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -69,12 +77,12 @@ export function HealthOverview() {
   useEffect(() => {
     let isCurrent = true
 
-    loadMetricsByKind()
-      .then((metricsByKind) => {
+    loadDashboard()
+      .then((dashboard) => {
         if (isCurrent) {
           setState({
             status: 'loaded',
-            metricsByKind,
+            ...dashboard,
             refreshedAt: new Date(),
           })
         }
@@ -94,10 +102,24 @@ export function HealthOverview() {
     setIsRefreshing(true)
 
     try {
-      const metricsByKind = await loadMetricsByKind()
-      setState({ status: 'loaded', metricsByKind, refreshedAt: new Date() })
-    } catch {
-      setState({ status: 'error' })
+      const dashboard = await loadDashboard()
+      if (
+        state.status === 'loaded' &&
+        state.nutrition &&
+        !dashboard.nutrition
+      ) {
+        setState({ ...state, stale: true })
+      } else {
+        setState({ status: 'loaded', ...dashboard, refreshedAt: new Date() })
+      }
+    } catch (error) {
+      setState(
+        state.status === 'loaded' &&
+          (error instanceof TypeError ||
+            (error instanceof HealthRequestError && error.status >= 500))
+          ? { ...state, stale: true }
+          : { status: 'error' },
+      )
     } finally {
       setIsRefreshing(false)
     }
@@ -153,100 +175,142 @@ export function HealthOverview() {
         aria-labelledby="health-title"
       >
         <HealthHeader
+          showNutrition={showNutrition}
           refreshedAt={state.refreshedAt}
           isRefreshing={isRefreshing}
           onRefresh={() => void refreshHealthMetrics()}
         />
 
-        <div className="health-metric-grid" aria-label="Latest health metrics">
-          {healthMetricKinds.map((kind) => {
-            const latestMetric = state.metricsByKind[kind][0]
-            const details = metricDetails[kind]
-
-            return (
-              <button
-                aria-pressed={selectedKind === kind}
-                className={`health-metric-card${selectedKind === kind ? ' selected' : ''}`}
-                key={kind}
-                type="button"
-                onClick={() => setSelectedKind(kind)}
-              >
-                <span>{details.label}</span>
-                <strong>
-                  {formatMetricValue(kind, latestMetric?.value ?? null)}
-                </strong>
-                <small>
-                  {isDailyMetric(kind)
-                    ? kind === 'sleep_duration'
-                      ? 'Last night'
-                      : 'Today · Synced total'
-                    : latestMetric
-                      ? readingDate(latestMetric)
-                      : 'No synced readings'}
-                </small>
-              </button>
-            )
-          })}
+        <div className="health-sections" role="group" aria-label="Health views">
+          <button
+            type="button"
+            aria-pressed={!showNutrition}
+            onClick={() => setShowNutrition(false)}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            aria-pressed={showNutrition}
+            onClick={() => setShowNutrition(true)}
+          >
+            Nutrition
+          </button>
         </div>
-
-        <section className="health-readings" aria-labelledby="readings-title">
-          <div className="health-readings-heading">
-            <div>
-              <p className="eyebrow">{metricDetails[selectedKind].label}</p>
-              <h2 id="readings-title">
-                {daily
-                  ? selectedKind === 'sleep_duration'
-                    ? 'Last 7 nights'
-                    : 'Last 7 days'
-                  : 'Recent Readings'}
-              </h2>
-            </div>
-            <span>{metricDetails[selectedKind].description}</span>
+        {state.stale && (
+          <div role="status">
+            Refresh failed. Showing the last loaded readings.
           </div>
+        )}
+        {showNutrition ? (
+          <Nutrition days={state.nutrition} />
+        ) : (
+          <>
+            <div
+              className="health-metric-grid"
+              aria-label="Latest health metrics"
+            >
+              {healthMetricKinds.map((kind) => {
+                const latestMetric = state.metricsByKind[kind][0]
+                const details = metricDetails[kind]
 
-          {!selectedMetrics.some((row) => row.value !== null) ? (
-            <p className="empty-state health-empty-state">
-              No {metricDetails[selectedKind].label.toLowerCase()} readings have
-              synced yet.
-            </p>
-          ) : (
-            <div className="health-reading-list">
-              {selectedMetrics.map((metric) =>
-                'date' in metric ? (
-                  <article
-                    className="health-reading-row daily-reading"
-                    key={metric.date}
+                return (
+                  <button
+                    aria-pressed={selectedKind === kind}
+                    className={`health-metric-card${selectedKind === kind ? ' selected' : ''}`}
+                    key={kind}
+                    type="button"
+                    onClick={() => setSelectedKind(kind)}
                   >
-                    <span>{readingDate(metric)}</span>
-                    <div aria-hidden="true" className="daily-track">
-                      <div
-                        style={{
-                          width: ((metric.value ?? 0) / peak) * 100 + '%',
-                        }}
-                      />
-                    </div>
+                    <span>{details.label}</span>
                     <strong>
-                      {formatMetricValue(selectedKind, metric.value)}
+                      {formatMetricValue(kind, latestMetric?.value ?? null)}
                     </strong>
-                  </article>
-                ) : (
-                  <article className="health-reading-row" key={metric.id}>
-                    <div>
-                      <strong>
-                        {formatMetricValue(selectedKind, metric.value)}
-                      </strong>
-                      <span>{readingDate(metric)}</span>
-                    </div>
-                    <small>Apple Health</small>
-                  </article>
-                ),
-              )}
+                    <small>
+                      {isDailyMetric(kind)
+                        ? kind === 'sleep_duration'
+                          ? 'Last night'
+                          : 'Today · Synced total'
+                        : latestMetric
+                          ? readingDate(latestMetric)
+                          : 'No synced readings'}
+                    </small>
+                  </button>
+                )
+              })}
             </div>
-          )}
-        </section>
+
+            <section
+              className="health-readings"
+              aria-labelledby="readings-title"
+            >
+              <div className="health-readings-heading">
+                <div>
+                  <p className="eyebrow">{metricDetails[selectedKind].label}</p>
+                  <h2 id="readings-title">
+                    {daily
+                      ? selectedKind === 'sleep_duration'
+                        ? 'Last 7 nights'
+                        : 'Last 7 days'
+                      : 'Recent Readings'}
+                  </h2>
+                </div>
+                <span>{metricDetails[selectedKind].description}</span>
+              </div>
+
+              {!selectedMetrics.some((row) => row.value !== null) ? (
+                <p className="empty-state health-empty-state">
+                  No {metricDetails[selectedKind].label.toLowerCase()} readings
+                  have synced yet.
+                </p>
+              ) : (
+                <div className="health-reading-list">
+                  {selectedMetrics.map((metric) =>
+                    'date' in metric ? (
+                      <article
+                        className="health-reading-row daily-reading"
+                        key={metric.date}
+                      >
+                        <span>{readingDate(metric)}</span>
+                        <div aria-hidden="true" className="daily-track">
+                          <div
+                            style={{
+                              width: ((metric.value ?? 0) / peak) * 100 + '%',
+                            }}
+                          />
+                        </div>
+                        <strong>
+                          {formatMetricValue(selectedKind, metric.value)}
+                        </strong>
+                      </article>
+                    ) : (
+                      <article className="health-reading-row" key={metric.id}>
+                        <div>
+                          <strong>
+                            {formatMetricValue(selectedKind, metric.value)}
+                          </strong>
+                          <span>{readingDate(metric)}</span>
+                        </div>
+                        <small>Apple Health</small>
+                      </article>
+                    ),
+                  )}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </section>
     </main>
   )
+}
+
+async function loadDashboard() {
+  const [metricsByKind, nutrition] = await Promise.all([
+    loadMetricsByKind(),
+    listNutritionDays(),
+  ])
+  return { metricsByKind, nutrition }
 }
 
 async function loadMetricsByKind(): Promise<HealthMetricsByKind> {
@@ -271,10 +335,12 @@ async function loadMetricsByKind(): Promise<HealthMetricsByKind> {
 }
 
 function HealthHeader({
+  showNutrition,
   refreshedAt,
   isRefreshing = false,
   onRefresh,
 }: {
+  showNutrition?: boolean
   refreshedAt?: Date
   isRefreshing?: boolean
   onRefresh?: () => void
@@ -285,8 +351,9 @@ function HealthHeader({
         <p className="eyebrow">Apple Health</p>
         <h1 id="health-title">Health</h1>
         <p className="health-intro">
-          Synced from your iPhone. Steps and energy may include overlapping
-          readings from multiple devices.
+          {showNutrition
+            ? 'Daily intake synced from Apple Health on your iPhone.'
+            : 'Synced from your iPhone. Steps and energy may include overlapping readings from multiple devices.'}
         </p>
       </div>
       {refreshedAt && onRefresh ? (

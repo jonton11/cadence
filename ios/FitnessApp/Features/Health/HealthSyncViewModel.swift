@@ -3,6 +3,9 @@ import Foundation
 @MainActor
 final class HealthSyncViewModel: ObservableObject {
     @Published private(set) var isEnabled: Bool
+    @Published private(set) var nutritionEnabled: Bool
+    var syncKinds: [HealthMetricKind] { nutritionEnabled ? HealthMetricKind.allCases : HealthMetricKind.standard }
+
     @Published private(set) var isSyncing = false
     @Published private(set) var lastSyncedAt: Date?
     @Published private(set) var errorMessage: String?
@@ -60,6 +63,7 @@ final class HealthSyncViewModel: ObservableObject {
         self.ingestMetrics = ingestMetrics
         self.now = now
         isEnabled = healthSyncStore.isEnabled
+        nutritionEnabled = healthSyncStore.nutritionEnabled
         lastSyncedAt = healthSyncStore.lastSyncedAt
     }
 
@@ -91,6 +95,19 @@ final class HealthSyncViewModel: ObservableObject {
         await performSync(requestAuthorization: true)
     }
 
+    func setNutritionEnabled(_ enabled: Bool) async {
+        guard isEnabled, !isSyncing else { return }
+        if !enabled {
+            healthSyncStore.nutritionEnabled = false
+            nutritionEnabled = false
+            progress = nil
+            confirmationMessage = nil
+            errorMessage = nil
+            return
+        }
+        await performSync(requestAuthorization: false, requestNutrition: true)
+    }
+
     func syncNow() async {
         await performSync(requestAuthorization: false)
     }
@@ -114,6 +131,7 @@ final class HealthSyncViewModel: ObservableObject {
         pause()
         progress = nil
         healthSyncStore.reset()
+        nutritionEnabled = false
         isEnabled = false
         isSyncing = false
         lastSyncedAt = nil
@@ -121,7 +139,7 @@ final class HealthSyncViewModel: ObservableObject {
         confirmationMessage = nil
     }
 
-    private func performSync(requestAuthorization: Bool) async {
+    private func performSync(requestAuthorization: Bool, requestNutrition: Bool = false) async {
         guard isAvailable, !isSyncing else {
             return
         }
@@ -131,12 +149,12 @@ final class HealthSyncViewModel: ObservableObject {
         manuallyPaused = false
         isSyncing = true
         progress = nil
-        let task = Task { await runSync(requestAuthorization: requestAuthorization, generation: generation) }
+        let task = Task { await runSync(requestAuthorization: requestAuthorization, requestNutrition: requestNutrition, generation: generation) }
         transfer = task
         await task.value
     }
 
-    private func runSync(requestAuthorization: Bool, generation: Int) async {
+    private func runSync(requestAuthorization: Bool, requestNutrition: Bool, generation: Int) async {
         guard generation == syncGeneration else { return }
         errorMessage = nil
         confirmationMessage = nil
@@ -155,6 +173,12 @@ final class HealthSyncViewModel: ObservableObject {
                 isEnabled = true
             }
 
+            if requestNutrition {
+                try await healthKitClient.requestNutrition()
+                try ensureCurrentSync(generation)
+                healthSyncStore.nutritionEnabled = true
+                nutritionEnabled = true
+            }
             try await syncChanges(generation: generation)
             try ensureCurrentSync(generation)
             let firstRead = lastSyncedAt == nil
@@ -189,7 +213,7 @@ final class HealthSyncViewModel: ObservableObject {
 
     private func syncChanges(generation: Int) async throws {
 
-        for kind in HealthMetricKind.allCases {
+        for kind in syncKinds {
             progress = Progress(kind: kind, counts: progress?.counts ?? Counts())
             let start = healthSyncStore.importStart(for: kind, now: now())
             var anchor = healthSyncStore.anchor(for: kind)

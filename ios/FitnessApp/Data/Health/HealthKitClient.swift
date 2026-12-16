@@ -13,14 +13,17 @@ struct HealthKitClient: Sendable {
     var requestAuthorization: @Sendable () async throws -> Void
     var changes: @Sendable (HealthMetricKind, Data?, Date?) async throws -> HealthSampleBatch
 
+    var requestNutrition: @Sendable () async throws -> Void = {}
+
     static let live: HealthKitClient = {
         let reader = HealthKitReader()
         return HealthKitClient(
             isAvailable: { HKHealthStore.isHealthDataAvailable() },
-            requestAuthorization: { try await reader.requestAuthorization() },
+            requestAuthorization: { try await reader.requestAuthorization(for: HealthMetricKind.standard) },
             changes: { kind, anchor, start in
                 try await reader.changes(for: kind, anchorData: anchor, start: start)
-            }
+            },
+            requestNutrition: { try await reader.requestAuthorization(for: HealthMetricKind.nutrition) }
         )
     }()
 }
@@ -30,8 +33,8 @@ private final class HealthKitReader: @unchecked Sendable {
 
     private let healthStore = HKHealthStore()
 
-    func requestAuthorization() async throws {
-        let readTypes = Set(HealthMetricKind.allCases.map(sampleType))
+    func requestAuthorization(for kinds: [HealthMetricKind]) async throws {
+        let readTypes = Set(kinds.map(sampleType))
         try await healthStore.requestAuthorization(toShare: [], read: readTypes)
     }
 
@@ -68,6 +71,10 @@ private final class HealthKitReader: @unchecked Sendable {
             HKObjectType.quantityType(forIdentifier: .stepCount)!
         case .activeEnergy:
             HKObjectType.quantityType(forIdentifier: .activeEnergyBurned)!
+        case .dietaryEnergy: HKQuantityType(.dietaryEnergyConsumed)
+        case .protein: HKQuantityType(.dietaryProtein)
+        case .carbohydrates: HKQuantityType(.dietaryCarbohydrates)
+        case .totalFat: HKQuantityType(.dietaryFatTotal)
         case .sleepDuration:
             HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
         case .restingHeartRate:
@@ -110,7 +117,9 @@ private final class HealthKitReader: @unchecked Sendable {
             sample.quantity.doubleValue(for: .percent()) * 100
         case .steps:
             sample.quantity.doubleValue(for: .count())
-        case .activeEnergy:
+        case .protein, .carbohydrates, .totalFat:
+            sample.quantity.doubleValue(for: .gram())
+        case .activeEnergy, .dietaryEnergy:
             sample.quantity.doubleValue(for: .kilocalorie())
         case .restingHeartRate:
             sample.quantity.doubleValue(for: .count().unitDivided(by: .minute()))

@@ -13,12 +13,13 @@ struct TodayHealth: Equatable, Sendable {
         async let count = total(store, .stepCount, .count(), from: start, to: now)
         async let energy = total(store, .activeEnergyBurned, .kilocalorie(), from: start, to: now)
         async let minutes = sleep(store, window: sleepWindow(now: now, calendar: calendar))
-        return await Self(steps: count, sleepMinutes: minutes, activeCalories: energy)
+        return await Self(steps: count.map { Int($0.rounded()) }, sleepMinutes: minutes,
+                          activeCalories: energy.map { Int($0.rounded()) })
     }
 
-    private static func total(
+    static func total(
         _ store: HKHealthStore, _ type: HKQuantityTypeIdentifier, _ unit: HKUnit, from start: Date, to end: Date
-    ) async -> Int? {
+    ) async -> Double? {
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
         let query = HKStatisticsQueryDescriptor(
             predicate: .quantitySample(type: HKQuantityType(type), predicate: predicate),
@@ -26,7 +27,7 @@ struct TodayHealth: Equatable, Sendable {
         )
         guard let result = try? await query.result(for: store),
               let value = result.sumQuantity()?.doubleValue(for: unit) else { return nil }
-        return Int(value.rounded())
+        return value
     }
 
     static func sleepWindow(now: Date, calendar: Calendar) -> DateInterval? {
@@ -67,49 +68,133 @@ struct TodayHealth: Equatable, Sendable {
 
 struct TodayHealthTiles: View {
     let health: TodayHealth
-    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            if !size.isAccessibilitySize {
-                HStack(spacing: 0) {
-                    readings
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity)
+        ReadingsCard(title: "Activity & sleep", icon: "heart.fill") {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) { readings }
+                VStack(alignment: .leading, spacing: 12) { readings }
             }
-            VStack(alignment: .leading, spacing: 16) {
-                readings
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 8)
-        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
     @ViewBuilder
     private var readings: some View {
-        tile("Steps", icon: "figure.walk", value: health.steps?.formatted())
-        tile("Last night", icon: "bed.double.fill", value: health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
+        reading("Steps", health.steps?.formatted())
+        reading("Last night", health.sleepMinutes.map { "\($0 / 60)h \($0 % 60)m" })
         if let calories = health.activeCalories {
-            tile("Active", icon: "flame.fill", value: "\(calories.formatted()) kcal")
+            reading("Active kcal", calories.formatted())
+        }
+    }
+}
+
+struct TodayNutrition: Equatable, Sendable {
+    var calories: Double?
+    var protein: Double?
+    var carbs: Double?
+    var fat: Double?
+
+    var hasData: Bool { [calories, protein, carbs, fat].contains { $0 != nil } }
+
+    static func read(now: Date = .now, calendar: Calendar = .current) async -> Self {
+        guard HKHealthStore.isHealthDataAvailable() else { return Self() }
+        let store = HKHealthStore()
+        let start = calendar.startOfDay(for: now)
+        async let calories = TodayHealth.total(store, .dietaryEnergyConsumed, .kilocalorie(), from: start, to: now)
+        async let protein = TodayHealth.total(store, .dietaryProtein, .gram(), from: start, to: now)
+        async let carbs = TodayHealth.total(store, .dietaryCarbohydrates, .gram(), from: start, to: now)
+        async let fat = TodayHealth.total(store, .dietaryFatTotal, .gram(), from: start, to: now)
+        return await Self(calories: calories, protein: protein, carbs: carbs, fat: fat)
+    }
+}
+
+struct NutritionCard: View {
+    let nutrition: TodayNutrition
+
+    var body: some View {
+        ReadingsCard(title: "Nutrition", icon: "fork.knife", summary: calorieSummary) {
+            if nutrition.hasData {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) { macros }
+                    VStack(alignment: .leading, spacing: 12) { macros }
+                }
+            } else {
+                Text("No food logged in Apple Health today, or read access is off.")
+                    .font(.subheadline)
+                    .foregroundStyle(FitnessPalette.muted)
+            }
         }
     }
 
-    private func tile(_ title: String, icon: String, value: String?) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 4) {
-                Image(systemName: icon).accessibilityHidden(true)
-                Text(title)
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(FitnessPalette.accent)
-            Text(value ?? "No data")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(value == nil ? FitnessPalette.muted : FitnessPalette.ink)
-        }
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .combine)
+    private var calorieSummary: Text? {
+        guard nutrition.hasData else { return nil }
+        let value = nutrition.calories.map { Int($0.rounded()).formatted() }
+        return Text("\(value ?? "—") kcal")
+            .accessibilityLabel("Calories consumed, \(value ?? "No data")")
     }
+
+    @ViewBuilder
+    private var macros: some View {
+        reading("Protein", grams(nutrition.protein))
+        reading("Carbs", grams(nutrition.carbs))
+        reading("Fat", grams(nutrition.fat))
+    }
+
+    private func grams(_ value: Double?) -> String? {
+        value.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) g" }
+    }
+}
+
+private struct ReadingsCard<Content: View>: View {
+    let title: String
+    let icon: String
+    var summary: Text? = nil
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let summary {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        heading
+                        Spacer(minLength: 12)
+                        summary
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        heading
+                        summary
+                    }
+                }
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(FitnessPalette.muted)
+            } else {
+                heading
+            }
+            content()
+        }
+        .foregroundStyle(FitnessPalette.ink)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var heading: some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(FitnessPalette.accent)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private func reading(_ label: String, _ value: String?) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+        Text(label).font(.subheadline).foregroundStyle(FitnessPalette.muted)
+        Text(value ?? "—")
+            .font(.title3.weight(.semibold).monospacedDigit())
+            .foregroundStyle(value == nil ? FitnessPalette.muted : FitnessPalette.ink)
+            .accessibilityLabel(value ?? "No data")
+    }
+    .fixedSize(horizontal: true, vertical: false)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
 }

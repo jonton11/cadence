@@ -1,4 +1,7 @@
-# Fitness Web
+# Cadence Web
+
+Today opens after sign-in. Refresh to see the last synced workout, daily
+Health readings and nutrition. The phone manages the next rotation step.
 
 React and TypeScript web client for the personal fitness app.
 

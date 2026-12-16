@@ -34,6 +34,20 @@ struct RoutineAPIClient {
         return envelope.routines
     }
 
+    func rename(_ routine: Routine, to name: String) async throws -> Routine {
+        struct Rename: Encodable {
+            let name: String
+            let lock_version: Int
+        }
+        struct Response: Decodable { let routine: Routine }
+        let result: Response = try await request(
+            path: "/api/v1/routines/\(routine.id.uuidString)", method: "PATCH",
+            body: ["routine": Rename(name: name, lock_version: routine.lockVersion)]
+        )
+        guard result.routine.id == routine.id else { throw RoutineAPIError.invalidResponse }
+        return result.routine
+    }
+
     func listRoutineSessions(
         status: RoutineSessionStatus,
         limit: Int = 50,

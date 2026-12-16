@@ -1,4 +1,4 @@
-# Personal Fitness App — Codex Handoff Specification
+# Cadence — Product specification
 
 This specification is the source of truth for a single-user fitness journal.
 Mockups provide visual references.
@@ -113,7 +113,7 @@ Do not independently reimplement progression rules in React and Swift.
 
 ### Infrastructure
 
-Fitness must run on operator-chosen infrastructure without changes to the
+Cadence must run on operator-chosen infrastructure without changes to the
 application source. Provide a Rails runtime, persistent PostgreSQL, static web
 hosting, private HTTPS access and independently recoverable backups. Keep
 provider-specific configuration and tools in the deployment layer.
@@ -955,6 +955,11 @@ sleep duration
 heart rate
 ```
 
+On the web, Today is the signed-in landing page. Show the last synced
+completed workout, steps, sleep, active energy, latest weight in the last
+30 days and today’s nutrition. Link to History, Workouts and Health.
+The rotation stays on the phone, including repeated workouts.
+
 The iPhone reads HealthKit and uploads normalized records to Rails.
 
 With Health Sync enabled, Today reads steps and active energy (kcal)
@@ -967,7 +972,9 @@ never require a completed server import.
 Nutrition is a separate opt-in under **Settings → Apple Health → Include
 nutrition** when Health Sync is on. Request read access for dietary energy
 (kcal), protein, carbohydrates and total fat (g). Today shows the totals
-since local midnight directly from HealthKit, including offline. Keep
+for the entire local calendar day directly from HealthKit, including offline.
+Count food logged for later today and exclude tomorrow. The web uses the
+same date boundary. Body measurements stop at the current time. Keep
 calories consumed separate from active energy. Show a dash for a missing
 reading and retain a recorded zero. When all four are missing, explain that
 food may be unlogged or read access may be off.
@@ -987,7 +994,9 @@ Replaying recent samples uses their original HealthKit IDs.
 
 Settings shows the current metric, read or upload phase, confirmed changes
 and last full sync. Resume interrupted uploads from the last acknowledged
-page when Fitness returns to the foreground. The owner can pause and resume.
+page when Cadence returns to the foreground. When the Mac cannot be reached,
+show Waiting for Mac and retry in the foreground after 30 seconds, doubling
+the delay up to five minutes. Use HealthKit as the durable source while offline. The owner can pause and resume.
 Count new samples, existing samples, actual removals and skipped removal
 requests separately. A replay of a sample ID leaves its stored value alone.
 HealthKit can represent a correction as a removal and a new sample.
@@ -1087,7 +1096,8 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   Offer **Start** or **Resume** with checklist progress. Long-press to unpin.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
-  active energy in **Activity & sleep**. Give this card and **Nutrition**
+  active energy in **Health**. When available, add the latest weight in kg
+  and its measurement date on a separate line below the three readings. Give this card and **Nutrition**
   matching labels, values and spacing. Show calories consumed in smaller,
   muted text at the top right of **Nutrition**. Align protein, carbs and fat
   with the three readings above. Stack readings when space is tight.
@@ -1121,6 +1131,8 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   finishes, including repeats of the same routine, without advancing the
   workout rotation. Retry in order per session on foreground or refresh.
   Retain conflicts on the phone and never transfer checks to a changed plan.
+- Rename a routine from the pencil on its row. Save its name and lock version
+  while connected. Preserve pending checklists, pinned IDs and past session names.
 - Include pending and up to 25 recent local finishes in Routine History,
   deduplicated by session ID against server results.
 

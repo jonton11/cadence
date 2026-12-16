@@ -1,4 +1,4 @@
-# Fitness iOS
+# Cadence iOS
 
 SwiftUI iPhone client for the personal fitness app.
 
@@ -25,6 +25,14 @@ Sync turns off. Sign in again with the original account to resume queued workout
 and opt back into Health Sync if desired. Signing out keeps local workout data.
 To change the server address, finish active workouts and sync pending changes
 on the original server first. Do not uninstall the app while changes are pending.
+
+## Today and offline Health
+
+The Health card includes the latest weight and date when available.
+You can check Today while the Mac sleeps. If an upload times out, leave
+Cadence open or return to it once the Mac wakes. Cadence retries changes
+since the last confirmed upload. Meals logged for later today count
+immediately. Tomorrow’s meals appear tomorrow.
 
 ## Nutrition on Today
 
@@ -80,7 +88,10 @@ Both lists work from the phone's cache while offline.
 
 ## Routines
 
-Open Fitness once while signed in and connected to download your routines.
+To rename a routine, tap its pencil while connected to your Mac.
+Past sessions keep their original name.
+
+Open Cadence once while signed in and connected to download your routines.
 In **Workouts → Routines**, tap the pin beside a routine to put it on Home.
 One routine can be pinned on this iPhone. Tap its pin again to remove it,
 or pin another routine to replace it.
@@ -91,7 +102,7 @@ place. Routines are independent of workout rotation.
 
 The checklist works while the Mac sleeps. You can finish several routines
 offline. **History → Routine History** shows pending finishes and the last
-25 finishes on this phone. Reopen Fitness or pull down on Routines when the
+25 finishes on this phone. Reopen Cadence or pull down on Routines when the
 Mac is reachable to retry uploads. If the server rejects a change, the
 phone retains the pending session. Check the routine on the Mac before
 retrying if the exercise or its targets changed.

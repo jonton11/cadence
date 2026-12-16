@@ -94,8 +94,10 @@ type ErrorResponse = {
 
 export async function listWorkoutSessions(
   status: WorkoutSessionStatus | 'all' = 'completed',
+  limit?: number,
 ): Promise<WorkoutSession[]> {
   const params = new URLSearchParams({ status })
+  if (limit) params.set('limit', String(limit))
   const response = await fetchJson<WorkoutSessionListResponse>(
     `/api/v1/workout_sessions?${params.toString()}`,
   )

@@ -36,6 +36,7 @@ final class HealthSyncViewModel: ObservableObject {
     }
 
     @Published private(set) var progress: Progress?
+    @Published private(set) var waitingForServer = false
     private var manuallyPaused = false
     private var transfer: Task<Void, Never>?
     private let healthKitClient: HealthKitClient
@@ -78,6 +79,7 @@ final class HealthSyncViewModel: ObservableObject {
         if isSyncing {
             return progress == nil ? "Connecting" : "Syncing"
         }
+        if waitingForServer { return "Waiting for Mac" }
         return isEnabled ? "Enabled" : "Off"
     }
 
@@ -119,8 +121,23 @@ final class HealthSyncViewModel: ObservableObject {
         await performSync(requestAuthorization: false)
     }
 
+    func retryWhileWaiting(
+        wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async {
+        var seconds = 30
+        while waitingForServer && isEnabled && !manuallyPaused {
+            do { try await wait(.seconds(seconds)) } catch { return }
+            guard !Task.isCancelled, waitingForServer else { return }
+            await syncIfEnabled()
+            seconds = min(seconds * 2, 300)
+        }
+    }
+
     func pause(manual: Bool = true) {
-        if manual { manuallyPaused = true }
+        if manual {
+            manuallyPaused = true
+            waitingForServer = false
+        }
         syncGeneration += 1
         transfer?.cancel()
         transfer = nil
@@ -181,6 +198,7 @@ final class HealthSyncViewModel: ObservableObject {
             }
             try await syncChanges(generation: generation)
             try ensureCurrentSync(generation)
+            waitingForServer = false
             let firstRead = lastSyncedAt == nil
             let summary = progress?.counts.summary
             let confirmed = progress?.confirmed ?? 0
@@ -197,10 +215,17 @@ final class HealthSyncViewModel: ObservableObject {
             guard generation == syncGeneration else {
                 return
             }
-            if case HealthMetricAPIError.requestFailed(statusCode: 401) = error {
+            waitingForServer = false
+            if let network = error as? URLError, progress?.uploading == true,
+               [.timedOut, .cannotConnectToHost, .cannotFindHost, .notConnectedToInternet,
+                .networkConnectionLost, .dnsLookupFailed].contains(network.code) {
+                waitingForServer = true
+                progress = nil
+                confirmationMessage = "Today reads Apple Health on this iPhone. Uploads retry while Cadence is open."
+            } else if case HealthMetricAPIError.requestFailed(statusCode: 401) = error {
                 errorMessage = "Check your sign-in to resume Health sync."
             } else if case HealthMetricAPIError.requestFailed(statusCode: 404) = error {
-                errorMessage = "Update the Fitness server to resume Health sync."
+                errorMessage = "Update the Cadence server to resume Health sync."
             } else if error is URLError || error is HealthMetricAPIError {
                 errorMessage = "Upload interrupted. Check your server connection and try again."
             } else if progress?.uploading == false {

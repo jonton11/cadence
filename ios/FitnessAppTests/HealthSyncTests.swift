@@ -3,6 +3,16 @@ import XCTest
 @testable import FitnessApp
 
 final class HealthSyncTests: XCTestCase {
+    func testNutritionIncludesLaterMealsButExcludesNextMidnightOnShortDay() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Vancouver"))
+        let now = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 8)))
+        let day = try XCTUnwrap(TodayNutrition.day(now: now, calendar: cal))
+        XCTAssertEqual(day.duration, 23 * 3600)
+        XCTAssertTrue((day.start..<day.end).contains(now.addingTimeInterval(9 * 3600)))
+        XCTAssertEqual(day.end, cal.date(from: DateComponents(year: 2026, month: 3, day: 9)))
+    }
+
     func testNutritionDistinguishesPartialAndZeroReadingsFromNoFoodData() {
         XCTAssertFalse(TodayNutrition().hasData)
         XCTAssertTrue(TodayNutrition(calories: 0).hasData)
@@ -43,7 +53,11 @@ final class HealthSyncTests: XCTestCase {
         XCTAssertNil(store.anchor(for: .dietaryEnergy))
         await offline.setNutritionEnabled(true)
         XCTAssertTrue(offline.nutritionEnabled)
-        XCTAssertNotNil(offline.errorMessage)
+        XCTAssertNil(offline.errorMessage)
+        XCTAssertTrue(offline.waitingForServer)
+        XCTAssertEqual(offline.statusText, "Waiting for Mac")
+        offline.pause()
+        XCTAssertFalse(offline.waitingForServer)
         XCTAssertEqual(store.anchor(for: .dietaryEnergy), Data([1]))
         XCTAssertNil(store.anchor(for: .protein))
 
@@ -322,9 +336,39 @@ final class HealthSyncTests: XCTestCase {
             throw HealthMetricAPIError.requestFailed(statusCode: 404)
         }
         await model.setSyncEnabled(true)
-        XCTAssertEqual(model.errorMessage, "Update the Fitness server to resume Health sync.")
+        XCTAssertEqual(model.errorMessage, "Update the Cadence server to resume Health sync.")
         XCTAssertEqual(store.anchor(for: .steps), Data([1]))
         XCTAssertNil(store.lastSyncedAt)
+    }
+
+    @MainActor
+    func testWaitingUploadResumesFromSameAnchorWhenMacReturns() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        store.setEnabled(true)
+        let metric = healthMetricUpload()
+        let recorder = RetryAttempts()
+        let client = HealthKitClient(isAvailable: { true }, requestAuthorization: {}, changes: { kind, anchor, _ in
+            if kind == .bodyWeight { XCTAssertNil(anchor) }
+            return HealthSampleBatch(metrics: kind == .bodyWeight ? [metric] : [], deletedMetricIDs: [],
+                                     nextAnchor: Data([7]), hasMore: false)
+        })
+        let model = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store, ingestMetrics: { rows, _, _, _ in
+            XCTAssertEqual(rows, [metric])
+            if await recorder.next() == 1 { throw URLError(.timedOut) }
+            return HealthMetricIngestionResult(metrics: [], createdCount: 1, replayedCount: 0, deletedCount: 0)
+        })
+        await model.syncIfEnabled()
+        XCTAssertTrue(model.waitingForServer)
+        XCTAssertNil(store.anchor(for: .bodyWeight))
+        await model.retryWhileWaiting { delay in
+            XCTAssertEqual(delay, .seconds(30))
+            if delay != .seconds(30) { throw CancellationError() }
+        }
+        XCTAssertFalse(model.waitingForServer)
+        XCTAssertEqual(store.anchor(for: .bodyWeight), Data([7]))
+        XCTAssertNotNil(model.lastSyncedAt)
     }
 
     @MainActor
@@ -640,5 +684,13 @@ private extension InputStream {
             }
         }
         return data
+    }
+}
+
+private actor RetryAttempts {
+    private var count = 0
+    func next() -> Int {
+        count += 1
+        return count
     }
 }

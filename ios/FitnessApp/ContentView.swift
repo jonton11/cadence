@@ -104,6 +104,10 @@ private struct SignedInTabs: View {
         .task {
             await healthSync.syncIfEnabled()
         }
+        .task(id: healthSync.waitingForServer && scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            await healthSync.retryWhileWaiting()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { healthSync.pause(manual: false) }
             guard phase == .active else { return }

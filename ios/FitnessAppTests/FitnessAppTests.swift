@@ -1828,7 +1828,7 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(saved.actualLoadValue, 65)
         XCTAssertEqual(saved.completionState, .attemptedButTargetNotMet)
         XCTAssertTrue(resumed.record(set: saved, exerciseID: exercise.id, reps: 6, load: 62.5))
-        XCTAssertNil(resumed.restEndsAt)
+        XCTAssertEqual(resumed.restEndsAt, workout.restEndsAt)
         let queue = try XCTUnwrap(reopened.loadActive()).pendingSetUpdates
         XCTAssertEqual(queue.count, 1)
         XCTAssertEqual(queue.first?.payload.completedAt, saved.completedAt)

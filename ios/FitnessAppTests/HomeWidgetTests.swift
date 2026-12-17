@@ -102,6 +102,57 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertEqual(face.total, 3)
     }
 
+    func testActivityReconciliationHandlesDuplicateResumeDismissalAndStop() {
+        typealias Plan = WorkoutActivityController.Plan
+        let id = UUID()
+        let existing = [(id: "old", session: UUID()), ("active", id), ("duplicate", id)]
+        XCTAssertTrue(Plan(sessionID: id, existing: [], lastRequested: nil).start)
+        let resumed = Plan(sessionID: id, existing: existing, lastRequested: id)
+        XCTAssertEqual(resumed.keep, "active")
+        XCTAssertEqual(resumed.end, ["old", "duplicate"])
+        XCTAssertFalse(resumed.start)
+        XCTAssertFalse(Plan(sessionID: id, existing: [], lastRequested: id).start)
+        let stopped = Plan(sessionID: nil, existing: existing, lastRequested: id)
+        XCTAssertNil(stopped.keep)
+        XCTAssertFalse(stopped.start)
+        XCTAssertEqual(stopped.end, ["old", "active", "duplicate"])
+        XCTAssertTrue(Plan(sessionID: UUID(), existing: existing, lastRequested: id).start)
+    }
+
+    @MainActor
+    func testOfflineActivityRestSurvivesResumeButNotClearDismissalOrExpiry() throws {
+        typealias Content = WorkoutActivityAttributes.ContentState
+        let store = ActiveWorkoutStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), legacyFileURL: nil)
+        let draft = session(template: template(name: "Upper", exercises: 1), status: .active, totalSets: 2)
+        let move = draft.exercises[0]
+        let now = Date(timeIntervalSince1970: 1000)
+        let model = ActiveWorkoutViewModel(session: draft, store: store, now: { now })
+        XCTAssertTrue(model.record(set: move.workoutSessionSets[1], exerciseID: move.id, reps: 7, load: 45))
+        let saved = try XCTUnwrap(store.loadActive())
+        let content = Content(session: saved.session, store: store, now: now)
+        XCTAssertEqual(content.completed, 1)
+        XCTAssertEqual(content.target?.label, "Set 1")
+        XCTAssertEqual(content.restEnd, now.addingTimeInterval(90))
+        XCTAssertNil(Content(session: saved.session, store: store, now: now.addingTimeInterval(90)).restEnd)
+        XCTAssertNil(Content(session: draft, store: store, now: now).restEnd)
+        let old = try XCTUnwrap(store.rest(for: saved.session, at: now))
+        try store.save(saved)
+        let resumed = ActiveWorkoutViewModel(session: saved.session, store: store, now: { now.addingTimeInterval(10) })
+        XCTAssertEqual(resumed.restEndsAt, content.restEnd)
+        XCTAssertTrue(resumed.clearSet(saved.session.exercises[0].workoutSessionSets[1], exerciseID: move.id))
+        XCTAssertNil(store.rest(for: saved.session, at: now))
+        XCTAssertTrue(resumed.record(set: move.workoutSessionSets[0], exerciseID: move.id, reps: 8, load: 45))
+        try store.dismissRest(old)
+        XCTAssertEqual(store.rest(for: resumed.session, at: now)?.endsAt, now.addingTimeInterval(100))
+        resumed.dismissRest()
+        XCTAssertNil(store.rest(for: resumed.session, at: now))
+        XCTAssertTrue(resumed.record(set: move.workoutSessionSets[1], exerciseID: move.id, reps: 6, load: 45))
+        let ready = Content(session: resumed.session, store: store, now: now)
+        XCTAssertNil(ready.target)
+        XCTAssertNil(ready.restEnd)
+        XCTAssertEqual(ready.completed, 2)
+    }
+
     func testNextSetFollowsTrainingOrderAndClearedWarmupsOffline() {
         let workout = template(name: "Upper", exercises: 2)
         var active = session(template: workout, status: .active, totalSets: 3)

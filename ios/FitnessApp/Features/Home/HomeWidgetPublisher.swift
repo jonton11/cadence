@@ -16,7 +16,11 @@ enum HomeWidgetPublisher {
     }
 
     static func noteLocalCommit(database: FitnessLocalDatabase, keys: some Sequence<String>) {
-        guard database === FitnessLocalDatabase.shared, keys.contains(where: affectsWidget) else { return }
+        guard database === FitnessLocalDatabase.shared else { return }
+        if keys.contains(where: { $0.hasPrefix(ActiveWorkoutStore.prefix) || $0 == WorkoutRest.key || $0 == ActiveWorkoutStore.historyKey }) {
+            Task { @MainActor in WorkoutActivityController.shared.refresh() }
+        }
+        guard keys.contains(where: affectsWidget) else { return }
         // Run after the transaction. Re-read credentials and current state on the same
         // actor as sign-out so a late publication cannot restore a cleared snapshot.
         Task { @MainActor in refreshShared() }
@@ -29,6 +33,7 @@ enum HomeWidgetPublisher {
 
     @MainActor
     static func clearShared() {
+        WorkoutActivityController.shared.stop()
         HomeWidgetStore.live.clear()
         reload()
     }

@@ -32,7 +32,7 @@ struct HomeWidgetSnapshot: Codable, Equatable {
     var workout: Workout
     var routine: Routine
 
-    struct NextSet: Codable, Equatable {
+    struct NextSet: Codable, Hashable {
         var exercise: String
         var label: String
         var reps: String

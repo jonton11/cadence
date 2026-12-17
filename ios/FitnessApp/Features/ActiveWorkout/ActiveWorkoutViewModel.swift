@@ -6,7 +6,8 @@ final class ActiveWorkoutViewModel: ObservableObject {
     @Published private(set) var workoutTemplate: WorkoutTemplate?
     @Published private(set) var selectedExerciseID: UUID?
     @Published var errorMessage: String?
-    @Published private(set) var restEndsAt: Date?
+    @Published private var rest: WorkoutRest?
+    var restEndsAt: Date? { rest?.endsAt }
     @Published private(set) var pendingSyncCount = 0
     @Published private(set) var syncIssueCount = 0
 
@@ -14,7 +15,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
     private static var syncingSessionIDs = Set<UUID>()
     private var connectionFailed = false
     private var uploadingSet: PendingWorkoutSessionSetUpdate?
-    private var restingSetID: UUID?
     private let store: ActiveWorkoutStore
     private let createWorkoutSession: (WorkoutSessionCreatePayload) async throws -> WorkoutSession
     private let getWorkoutSession: (UUID) async throws -> WorkoutSession
@@ -96,6 +96,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
             self.session = session
         }
 
+        rest = store.rest(for: self.session, at: now())
         selectedExerciseID = self.session.exercises.sortedByPosition.first?.id
     }
 
@@ -161,8 +162,13 @@ final class ActiveWorkoutViewModel: ObservableObject {
     }
 
     func dismissRest() {
-        restingSetID = nil
-        restEndsAt = nil
+        guard let rest else { return }
+        do {
+            try store.dismissRest(rest)
+            self.rest = nil
+        } catch {
+            errorMessage = "Could not end rest. Try again."
+        }
     }
 
     func record(set: WorkoutSessionSet, exerciseID: UUID, reps actualReps: Int, load actualLoad: Double?) -> Bool {
@@ -217,8 +223,17 @@ final class ActiveWorkoutViewModel: ObservableObject {
         let updatedPendingSetUpdates = pendingSetUpdates.upserting(queuedResult(for: updatedSet))
         let updatedSyncIssues = syncIssues.removing(setID: set.id)
 
+        var nextRest = rest
+        if set.completionState == .pending {
+            let seconds = updatedSession.exercises[exerciseIndex].restSeconds
+            nextRest = seconds > 0 ? WorkoutRest(sessionID: session.id, setID: set.id,
+                endsAt: loggedAt.addingTimeInterval(TimeInterval(seconds))) : nil
+        } else if reps == nil, rest?.setID == set.id {
+            nextRest = nil
+        }
+
         do {
-            try store.save(
+            try store.saveResult(
                 ActiveWorkoutState(
                     session: updatedSession,
                     workoutTemplate: workoutTemplate,
@@ -227,7 +242,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
                     pendingSetUpdates: updatedPendingSetUpdates,
                     pendingSessionUpdate: pendingSessionUpdate,
                     syncIssues: updatedSyncIssues
-                )
+                ), rest: nextRest
             )
         } catch {
             errorMessage = "Could not save set."
@@ -238,13 +253,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         pendingSetUpdates = updatedPendingSetUpdates
         syncIssues = updatedSyncIssues
         selectedExerciseID = exerciseID
-        if set.completionState == .pending {
-            let rest = updatedSession.exercises[exerciseIndex].restSeconds
-            restingSetID = rest > 0 ? set.id : nil
-            restEndsAt = rest > 0 ? loggedAt.addingTimeInterval(TimeInterval(rest)) : nil
-        } else if reps == nil, restingSetID == set.id {
-            dismissRest()
-        }
+        rest = nextRest
         return true
     }
 
@@ -344,7 +353,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
             .contains { $0.completionState.isPerformed } ? .completed : .skipped
 
         do {
-            try store.save(
+            try store.saveResult(
                 ActiveWorkoutState(
                     session: updatedSession,
                     workoutTemplate: workoutTemplate,
@@ -353,7 +362,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
                     pendingSetUpdates: updatedPendingSetUpdates,
                     pendingSessionUpdate: pendingSessionUpdate,
                     syncIssues: updatedSyncIssues
-                )
+                ), rest: nil
             )
         } catch {
             errorMessage = "Could not skip exercise."
@@ -363,7 +372,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         session = updatedSession
         pendingSetUpdates = updatedPendingSetUpdates
         syncIssues = updatedSyncIssues
-        dismissRest()
+        rest = nil
         await retryPendingSync()
         return true
     }

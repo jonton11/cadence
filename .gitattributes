@@ -1,5 +1,8 @@
 * text=auto
 
+# The Mac updater stages a full git archive for each release.
+/docs export-ignore
+
 # These files execute inside Linux containers, including from Windows checkouts.
 /api/bin/* text eol=lf
 *.sh text eol=lf

@@ -79,6 +79,9 @@ build-iPhoneSimulator/
 #
 # vendor/Pods/
 
+# PR media goes on GitHub. Existing tracked screenshots remain available.
+/docs/screenshots/
+
 ## Documentation cache and generated files:
 /.yardoc/
 /_yardoc/

@@ -9,6 +9,6 @@
 api/log/*
 api/storage/*
 api/tmp/*
-docs/mockups
+docs
 ios
 web/dist

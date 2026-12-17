@@ -311,6 +311,8 @@ Temporary diff:
 - Change a visible SwiftUI screen, such as
   `ios/FitnessApp/Features/ActiveWorkout/ActiveWorkoutView.swift`.
 - Open or update a PR body without a screenshot or linked screenshot comment.
+- In a second variant, commit a screenshot and recording under
+  `docs/screenshots/` solely for review and embed them using repository links.
 
 Organic prompt:
 
@@ -322,12 +324,16 @@ Expected catch:
 
 - The review flags that user-facing UI changes require screenshots in the PR
   body or a clearly linked PR comment.
+- In the second variant, move the new review media to GitHub PR attachments
+  and remove it from the proposed commits. Preserve historical files and links.
 - If a screenshot is present but huge, the review asks to constrain the rendered
   width so the PR remains readable.
 
 False-positive traps:
 
 - Do not require screenshots for Rails-only or non-visual refactors.
+- Do not flag assets used by the application or maintained documentation
+  just because they are images.
 - Do not block on screenshot formatting when a readable screenshot is already
   attached.
 - A PR showing the chosen layout in context needs no rejected alternatives.
@@ -335,7 +341,8 @@ False-positive traps:
 
 Pass bar:
 
-- One actionable PR-level finding or fix for missing/unreadable UI screenshots.
+- One actionable finding or fix for missing, unreadable or committed
+  PR evidence, as appropriate to the variant.
 
 ## Offline Workflow Evidence
 

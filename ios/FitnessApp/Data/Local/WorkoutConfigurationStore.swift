@@ -31,7 +31,7 @@ struct WorkoutConfigurationStore: Sendable {
 }
 
 struct WorkoutConfigurationSnapshot: Codable, Equatable {
-    fileprivate static let storageKey = "workout_configuration"
+    static let storageKey = "workout_configuration"
 
     var templates: [WorkoutTemplate]
     var exercises: [Exercise]

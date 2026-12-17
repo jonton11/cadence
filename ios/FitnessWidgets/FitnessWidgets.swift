@@ -188,7 +188,7 @@ struct HomeWidgetFace: View {
 
     private func markRow(_ marks: Marks) -> some View {
         Group {
-            if marks.showsSteps {
+            if marks.showsSteps && marks.total <= (family == .systemSmall ? 10 : 17) {
                 HStack(spacing: 4) {
                     ForEach(0..<marks.total, id: \.self) { index in
                         Capsule()
@@ -217,7 +217,7 @@ struct HomeWidgetFace: View {
 
     private func progress(_ marks: Marks) -> CGFloat {
         guard marks.total > 0 else { return 0 }
-        return min(1, CGFloat(marks.completed) / CGFloat(marks.total))
+        return min(1, max(0, CGFloat((marks.current.map { $0 + 1 }) ?? marks.completed) / CGFloat(marks.total)))
     }
 
     private var accent: Color {

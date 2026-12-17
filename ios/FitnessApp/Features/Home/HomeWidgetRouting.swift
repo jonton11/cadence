@@ -21,7 +21,7 @@ final class HomeWidgetRouter: ObservableObject {
     @Published private(set) var refreshToken = 0
 
     func open(_ url: URL) {
-        let signedIn = (try? APICredentialsStorage.load()) != nil
+        guard HomeWidgetLink(url) != nil, (try? APICredentialsStorage.load()) != nil else { return }
         let active = try? ActiveWorkoutStore.live.loadActive()
         let rotation = try? WorkoutRotation.load()
         let templates = (try? WorkoutConfigurationStore.live.load())?.templates ?? []
@@ -42,7 +42,7 @@ final class HomeWidgetRouter: ObservableObject {
         )
         apply(HomeWidgetPlan.destination(
             for: url,
-            signedIn: signedIn,
+            signedIn: true,
             activeSessionID: active?.session.status == .active ? active?.session.id : nil,
             rotation: rotation,
             nextTemplateID: next,
@@ -121,6 +121,10 @@ struct HomeWidgetSheet: View {
             }
         }
         .task { workouts.refreshActiveSession() }
+        .alert("Couldn’t start workout", isPresented: Binding(
+            get: { workouts.errorMessage != nil },
+            set: { if !$0 { workouts.errorMessage = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(workouts.errorMessage ?? "") }
     }
 
     private func storedTemplate(_ id: UUID) -> WorkoutTemplate? {

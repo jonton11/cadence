@@ -174,3 +174,23 @@ Re-enable it if previously enabled and verify the readings after replay.
 If verification fails before new writes, switch back to the preserved source.
 After new writes, freeze the destination and transfer its verified data back
 before reopening the original server. See the [Mac recovery example](../deployment/README.md#manual-mac-failover).
+
+## Signing the iPhone widgets
+
+Keep the existing app identifier. For widget builds set
+`CADENCE_APP_BUNDLE_IDENTIFIER` to that value. A global
+`PRODUCT_BUNDLE_IDENTIFIER` override would give the app and widget the same
+identifier. The widget uses the app identifier with a `.widgets` suffix.
+Apply the same build number and marketing version to both targets.
+
+Verify both signatures and embedded provisioning profiles before installing.
+Check the team, exact identifiers, device eligibility and expiry. Each target's
+first Keychain access group must remain its own application identifier. Both
+must also have the same dedicated `.widget-data` group with the App ID prefix.
+Keep HealthKit and the session cookie private to the app.
+
+For an in-place upgrade, use an updater that checks the embedded extension.
+Record both expiries after installation and use the earlier one for renewal.
+A signing-only renewal should use the installed revision and replace it only
+when the earliest expiry advances without shortening any target's validity.
+Do not uninstall the app to troubleshoot signing.

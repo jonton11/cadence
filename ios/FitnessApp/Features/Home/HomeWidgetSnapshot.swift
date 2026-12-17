@@ -1,18 +1,9 @@
 import Foundation
+import Security
 
 enum HomeWidgetKind {
     static let workout = "cadence.home.workout"
     static let routine = "cadence.home.routine"
-}
-
-enum HomeWidgetAppGroup {
-    static let widgetSuffix = ".widgets"
-
-    static var identifier: String {
-        let bundle = Bundle.main.bundleIdentifier ?? "com.jonton11.fitnessapp"
-        let application = bundle.hasSuffix(widgetSuffix) ? String(bundle.dropLast(widgetSuffix.count)) : bundle
-        return "group." + application
-    }
 }
 
 enum HomeWidgetCoding {
@@ -32,7 +23,6 @@ enum HomeWidgetCoding {
 
 struct HomeWidgetSnapshot: Codable, Equatable {
     static let version = 1
-    static let filename = "home-widget.json"
 
     var version: Int
     var accountID: UUID
@@ -204,40 +194,58 @@ enum HomeWidgetLink: Equatable {
     }
 }
 
+// One device-only item. The app's session remains in its own default access group.
 struct HomeWidgetStore {
-    var directory: URL?
+    let accessGroup: String?
+    var account = "current"
 
     static var live: Self {
-        Self(directory: FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: HomeWidgetAppGroup.identifier))
+        Self(accessGroup: Bundle.main.object(forInfoDictionaryKey: "WidgetAccessGroup") as? String)
+    }
+
+    private var query: [String: Any]? {
+        guard let accessGroup, !accessGroup.isEmpty else { return nil }
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: accessGroup,
+            kSecAttrService as String: "cadence.home.snapshot",
+            kSecAttrAccount as String: account
+        ]
     }
 
     func read(at date: Date) -> HomeWidgetSnapshot? {
-        guard let url = fileURL, let data = try? Data(contentsOf: url),
-              let snapshot = try? HomeWidgetCoding.decoder.decode(HomeWidgetSnapshot.self, from: data),
+        guard var query else { return nil }
+        query[kSecReturnData as String] = true
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data else { return nil }
+        return Self.decode(data, at: date)
+    }
+
+    static func decode(_ data: Data, at date: Date) -> HomeWidgetSnapshot? {
+        guard let snapshot = try? HomeWidgetCoding.decoder.decode(HomeWidgetSnapshot.self, from: data),
               snapshot.isReadable(at: date) else { return nil }
         return snapshot
     }
 
     func write(_ snapshot: HomeWidgetSnapshot) throws {
-        guard let directory else { throw CocoaError(.fileNoSuchFile) }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let data = try HomeWidgetCoding.encoder.encode(snapshot)
-        let temporary = directory.appendingPathComponent(".\(UUID().uuidString).\(HomeWidgetSnapshot.filename)")
-        try data.write(to: temporary, options: .atomic)
-        guard let destination = fileURL else { throw CocoaError(.fileNoSuchFile) }
-        if FileManager.default.fileExists(atPath: destination.path) {
-            _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
-        } else {
-            try FileManager.default.moveItem(at: temporary, to: destination)
+        guard var query else { throw CocoaError(.fileWriteNoPermission) }
+        let attributes: [String: Any] = [
+            kSecValueData as String: try HomeWidgetCoding.encoder.encode(snapshot),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            query.merge(attributes) { _, value in value }
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }
     }
 
     func clear() {
-        guard let url = fileURL else { return }
-        try? FileManager.default.removeItem(at: url)
-    }
-
-    private var fileURL: URL? {
-        directory?.appendingPathComponent(HomeWidgetSnapshot.filename)
+        guard let query else { return }
+        SecItemDelete(query as CFDictionary)
     }
 }

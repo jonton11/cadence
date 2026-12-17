@@ -95,6 +95,7 @@ struct HomeView: View {
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 date = .now
+                HomeWidgetPublisher.refreshShared()
                 reloadLocal()
                 await ActiveWorkoutStore.live.refreshRecentWorkouts()
                 reloadLocal()
@@ -124,6 +125,7 @@ struct HomeView: View {
                 NavigationStack {
                     ActivityFormView(kind: kind, viewModel: activityViewModel) {
                         await suggestionViewModel.load()
+                        publishWidgetCue()
                     }
                 }
             }
@@ -139,6 +141,7 @@ struct HomeView: View {
                     workoutViewModel.refreshActiveSession()
                     Task {
                         await suggestionViewModel.load()
+                        publishWidgetCue()
                     }
                 }
             }
@@ -405,6 +408,7 @@ struct HomeView: View {
         await routines.load()
         await workoutViewModel.load()
         await suggestionViewModel.load()
+        publishWidgetCue()
     }
 }
 

@@ -91,7 +91,7 @@ struct ActiveWorkoutStore: Sendable {
             .sorted { $0.session.startedAt < $1.session.startedAt }
     }
 
-    private static let prefix = "workout_session."
+    static let prefix = "workout_session."
 
     private static func key(_ id: UUID) -> String {
         prefix + id.uuidString

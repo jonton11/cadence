@@ -1131,7 +1131,10 @@ extension. Each can be added on its own. Live Activities, Health, and
 nutrition stay off the Home Screen.
 
 When a local workout or routine change commits, the app writes one small
-versioned snapshot into an App Group shared with the extension. The snapshot
+versioned, device-only Keychain item in a dedicated widget access group.
+The app and extension each keep their own private default access group.
+Only the snapshot is shared. Unrelated writes, including Health checkpoints,
+do not trigger widget work. The snapshot
 names the signed-in account, the workout card, and the pinned routine. It
 does not include credentials, the server address, or Health samples. The
 database and the sync queue stay in the app. Signing out deletes the

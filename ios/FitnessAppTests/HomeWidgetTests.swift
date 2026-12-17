@@ -135,7 +135,9 @@ final class HomeWidgetTests: XCTestCase {
     }
 
     func testSnapshotStaysReadableAcrossARestDayAndExpiresAfterTheSecondMidnight() throws {
-        let store = HomeWidgetStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var store = HomeWidgetStore.live
+        store.account = UUID().uuidString
+        defer { store.clear() }
         let now = date()
         let snapshot = HomeWidgetPlan.make(
             accountID: UUID(), active: nil, rotation: nil, templates: [], libraryReady: true,
@@ -152,8 +154,9 @@ final class HomeWidgetTests: XCTestCase {
     }
 
     func testStoreReplacesAtomicallyAndDropsCorruptExpiredAndUnknownVersions() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let store = HomeWidgetStore(directory: directory)
+        var store = HomeWidgetStore.live
+        store.account = UUID().uuidString
+        defer { store.clear() }
         let account = UUID()
         var snapshot = sampleSnapshot(accountID: account)
         try store.write(snapshot)
@@ -162,22 +165,14 @@ final class HomeWidgetTests: XCTestCase {
         try store.write(snapshot)
         XCTAssertEqual(store.read(at: snapshot.writtenAt)?.accountID, snapshot.accountID)
         XCTAssertEqual(store.read(at: snapshot.writtenAt)?.workout.title, "Lower B")
-        let leftovers = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        XCTAssertEqual(leftovers.map(\.lastPathComponent), [HomeWidgetSnapshot.filename])
-
-        let url = directory.appendingPathComponent(HomeWidgetSnapshot.filename)
-        try Data("not json".utf8).write(to: url)
-        XCTAssertNil(store.read(at: snapshot.writtenAt))
-
+        XCTAssertNil(HomeWidgetStore.decode(Data("not json".utf8), at: snapshot.writtenAt))
         var object = try JSONSerialization.jsonObject(with: HomeWidgetCoding.encoder.encode(snapshot)) as! [String: Any]
         object["version"] = 2
-        try JSONSerialization.data(withJSONObject: object).write(to: url)
-        XCTAssertNil(store.read(at: snapshot.writtenAt))
+        XCTAssertNil(HomeWidgetStore.decode(try JSONSerialization.data(withJSONObject: object), at: snapshot.writtenAt))
 
         object["version"] = 1
         object["expiresAt"] = snapshot.writtenAt.timeIntervalSince1970 - 10
-        try JSONSerialization.data(withJSONObject: object).write(to: url)
-        XCTAssertNil(store.read(at: snapshot.writtenAt))
+        XCTAssertNil(HomeWidgetStore.decode(try JSONSerialization.data(withJSONObject: object), at: snapshot.writtenAt))
 
         store.clear()
         XCTAssertNil(store.read(at: snapshot.writtenAt))
@@ -224,6 +219,17 @@ final class HomeWidgetTests: XCTestCase {
         )
         XCTAssertEqual(destination(HomeWidgetLink.picker.url, signedIn: true, active: nil, rotation: nil, next: nil, pin: nil, checklist: nil), .routines)
         XCTAssertEqual(destination(URL(string: "cadence://widget/nope")!, signedIn: true, active: nil, rotation: nil, next: nil), .none)
+    }
+
+    func testOnlyWidgetInputsTriggerPublication() {
+        for key in [WorkoutConfigurationSnapshot.storageKey, WorkoutRotation.key,
+                    HomeWidgetPublisher.cueKey, ActiveWorkoutStore.prefix + UUID().uuidString,
+                    RoutineJournalStore.storageKey(server: nil)] {
+            XCTAssertTrue(HomeWidgetPublisher.affectsWidget(key))
+        }
+        for key in ["health_sync", "recent_workout_results", "unrelated"] {
+            XCTAssertFalse(HomeWidgetPublisher.affectsWidget(key))
+        }
     }
 
     func testSeparateDatabaseSavesDoNotPublishTheSharedSnapshot() throws {

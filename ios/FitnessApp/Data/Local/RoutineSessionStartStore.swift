@@ -57,8 +57,10 @@ struct RoutineJournalStore {
     let database: FitnessLocalDatabase
     let key: String
 
+    static let prefix = "routine_journal:"
+
     static func storageKey(server: URL?) -> String {
-        "routine_journal:" + (server?.absoluteString ?? "local")
+        prefix + (server?.absoluteString ?? "local")
     }
 
     static var live: Self {

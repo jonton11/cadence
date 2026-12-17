@@ -9,15 +9,25 @@ struct HomeWidgetLibraryCue: Codable, Equatable {
 enum HomeWidgetPublisher {
     static let cueKey = "home_widget_library_cue"
 
-    static func noteLocalCommit(database: FitnessLocalDatabase) {
-        guard database === FitnessLocalDatabase.shared else { return }
-        publish(database: database, store: .live)
+    static func affectsWidget(_ key: String) -> Bool {
+        key == cueKey || key == WorkoutConfigurationSnapshot.storageKey ||
+            key == WorkoutRotation.key || key.hasPrefix(ActiveWorkoutStore.prefix) ||
+            key.hasPrefix(RoutineJournalStore.prefix)
     }
 
+    static func noteLocalCommit(database: FitnessLocalDatabase, keys: some Sequence<String>) {
+        guard database === FitnessLocalDatabase.shared, keys.contains(where: affectsWidget) else { return }
+        // Run after the transaction. Re-read credentials and current state on the same
+        // actor as sign-out so a late publication cannot restore a cleared snapshot.
+        Task { @MainActor in refreshShared() }
+    }
+
+    @MainActor
     static func refreshShared() {
-        noteLocalCommit(database: .shared)
+        publish(database: .shared, store: .live)
     }
 
+    @MainActor
     static func clearShared() {
         HomeWidgetStore.live.clear()
         reload()
@@ -60,6 +70,7 @@ enum HomeWidgetPublisher {
         )
     }
 
+    @MainActor
     private static func publish(database: FitnessLocalDatabase, store: HomeWidgetStore) {
         do {
             guard (try APICredentialsStorage.load()) != nil,
@@ -75,6 +86,11 @@ enum HomeWidgetPublisher {
                 now: .now,
                 calendar: .current
             )
+            if let previous = store.read(at: snapshot.writtenAt),
+               previous.accountID == snapshot.accountID,
+               previous.workout == snapshot.workout,
+               previous.routine == snapshot.routine,
+               previous.expiresAt == snapshot.expiresAt { return }
             try store.write(snapshot)
             reload()
         } catch {

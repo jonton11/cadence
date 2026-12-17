@@ -69,6 +69,7 @@ final class FitnessLocalDatabase: @unchecked Sendable {
             document.key = newKey
             try context.save()
         }
+        HomeWidgetPublisher.noteLocalCommit(database: self, keys: [oldKey, newKey])
     }
 
     func save(_ data: Data, forKey key: String) throws {
@@ -94,6 +95,7 @@ final class FitnessLocalDatabase: @unchecked Sendable {
             }
             try context.save()
         }
+        HomeWidgetPublisher.noteLocalCommit(database: self, keys: documents.keys)
     }
 
     func deleteValue(forKey key: String) throws {
@@ -104,6 +106,7 @@ final class FitnessLocalDatabase: @unchecked Sendable {
             })
             try context.save()
         }
+        HomeWidgetPublisher.noteLocalCommit(database: self, keys: [key])
     }
 
     private func withLock<Result>(_ operation: () throws -> Result) rethrows -> Result {

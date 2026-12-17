@@ -10,7 +10,7 @@ struct ActiveWorkoutStore: Sendable {
 
     // Completed results are a disposable cache, separate from the durable sync queue.
     private var historyDatabase: FitnessLocalDatabase?
-    private static let historyKey = "recent_workout_results"
+    static let historyKey = "recent_workout_results"
 
     @MainActor
     func rememberCompleted(_ sessions: [WorkoutSession]) throws {
@@ -91,7 +91,7 @@ struct ActiveWorkoutStore: Sendable {
             .sorted { $0.session.startedAt < $1.session.startedAt }
     }
 
-    private static let prefix = "workout_session."
+    static let prefix = "workout_session."
 
     private static func key(_ id: UUID) -> String {
         prefix + id.uuidString

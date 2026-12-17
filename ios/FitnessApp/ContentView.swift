@@ -23,23 +23,32 @@ private enum FitnessTab: Hashable {
 struct ContentView: View {
     @StateObject private var connectionSettings: ConnectionSettingsViewModel
     @StateObject private var healthSync: HealthSyncViewModel
+    @ObservedObject var widgetRouter: HomeWidgetRouter
 
     init(
         connectionSettings: ConnectionSettingsViewModel = ConnectionSettingsViewModel(),
-        healthSync: HealthSyncViewModel = HealthSyncViewModel()
+        healthSync: HealthSyncViewModel = HealthSyncViewModel(),
+        widgetRouter: HomeWidgetRouter = HomeWidgetRouter()
     ) {
         connectionSettings.onCredentialsChange = {
             healthSync.resetForCredentialChange()
         }
         _connectionSettings = StateObject(wrappedValue: connectionSettings)
         _healthSync = StateObject(wrappedValue: healthSync)
+        _widgetRouter = ObservedObject(wrappedValue: widgetRouter)
     }
 
     var body: some View {
         if connectionSettings.hasCredentials {
-            SignedInTabs(connectionSettings: connectionSettings, healthSync: healthSync)
+            SignedInTabs(
+                connectionSettings: connectionSettings,
+                healthSync: healthSync,
+                widgetRouter: widgetRouter
+            )
+            .environmentObject(widgetRouter)
         } else {
             SignInView(viewModel: connectionSettings)
+                .onAppear { widgetRouter.reset() }
         }
     }
 }
@@ -51,6 +60,7 @@ private struct SignedInTabs: View {
     @StateObject private var routines = RoutinesViewModel()
     @ObservedObject var connectionSettings: ConnectionSettingsViewModel
     @ObservedObject var healthSync: HealthSyncViewModel
+    @ObservedObject var widgetRouter: HomeWidgetRouter
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -91,6 +101,18 @@ private struct SignedInTabs: View {
             }
         }
         .environmentObject(routines)
+        .sheet(item: $widgetRouter.presentation) { presentation in
+            HomeWidgetSheet(presentation: presentation, router: widgetRouter)
+                .onDisappear { widgetRouter.notePresentationEnded() }
+        }
+        .sheet(isPresented: $widgetRouter.showRoutines) {
+            NavigationStack {
+                RoutinesView(viewModel: routines)
+            }
+        }
+        .onChange(of: widgetRouter.showRoutines) { _, show in
+            if show { selectedTab = .workouts }
+        }
         .onDisappear {
             if !connectionSettings.hasCredentials { routines.stopSync() }
         }

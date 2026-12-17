@@ -1136,6 +1136,60 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   Recovery and Other movement under **Log rest or other movement**.
   Keep recent entries off Home. Review completed workouts in History.
 
+### Home Screen widgets
+
+Cadence adds two Home Screen widgets, small and medium, in one WidgetKit
+extension. Each can be added on its own. Live Activities, Health, and
+nutrition stay off the Home Screen.
+
+When a local workout or routine change commits, the app writes one small
+versioned, device-only Keychain item in a dedicated widget access group.
+The app and extension each keep their own private default access group.
+Only the snapshot is shared. Unrelated writes, including Health checkpoints,
+do not trigger widget work. The snapshot
+names the signed-in account, the workout card, and the pinned routine. It
+does not include credentials, the server address, or Health samples. The
+database and the sync queue stay in the app. Signing out deletes the
+snapshot. Switching accounts replaces it instead of leaving the previous
+plan on the Home Screen.
+
+The workout card uses the same local choice as Today. An active session
+shows the next pending set in training order, including warm-ups. Show
+the selected exercise, set number, rep target and load when available,
+with overall progress secondary. Use the workout sheet’s load fallback
+from matching local history. A swap, skip or cleared set changes the target.
+With no pending sets, offer to review and finish. Otherwise, when there
+is no active workout, show the next rotation step, the suggestion, or
+the first ready saved workout. A repeated
+template stays tied to its rotation step. Rest, cancellation, and any other
+workout leave the position alone. After a finish on this phone, the card
+shows the new next step while that completion is still queued. A queued
+completion never hides a newer active session.
+
+The routine card shows the pinned routine and, when a checklist is open,
+how many items are complete. Rename, unpin, archive, and completion follow
+the journal on the phone. With nothing pinned, the card says so.
+
+A tap never starts, completes, or otherwise changes a session by itself.
+**Up next**, **Suggested**, and **Saved workout** open that workout for
+review, and **Start** stays on the review screen. Tapping an active
+workout opens the reps sheet directly for the current pending set. Resolve
+the target again on the phone in case the widget is behind. Never overwrite
+an open entry. With no pending sets, open the workout for review and leave
+the final confirmation to the user. An in-progress pin opens that checklist. Any other routine
+tap opens the routine list. On a cold launch and in the foreground, Cadence
+checks the ids against the current local journal. A stale, signed-out, or
+unknown link does not open a workout or checklist. Closing that screen
+reloads Today from the phone, so a finish or a new session shows without
+leaving the app.
+
+The snapshot stays readable until the second local midnight after it was
+written. A rest day does not advance the rotation, so the same step remains
+through the next day. Cadence asks WidgetKit to reload at the next local
+midnight and after a local commit. iOS decides when the Home Screen catches
+up. If the snapshot is missing, unreadable, or past that second midnight,
+both widgets say to open Cadence.
+
 ### Workouts
 
 - Create a workout from Home or Workouts. Load the current exercise

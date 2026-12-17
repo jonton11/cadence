@@ -4,5 +4,10 @@
 <dict>
 	<key>com.apple.developer.healthkit</key>
 	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<string>$(AppIdentifierPrefix)$(CADENCE_APP_BUNDLE_IDENTIFIER).widget-data</string>
+	</array>
 </dict>
 </plist>

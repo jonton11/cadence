@@ -3,6 +3,7 @@ import SwiftUI
 struct ActiveWorkoutView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var widgetRouter: HomeWidgetRouter
     @StateObject private var viewModel: ActiveWorkoutViewModel
     @State private var isConfirmingCancel = false
     @State private var isConfirmingSkip = false
@@ -100,6 +101,20 @@ struct ActiveWorkoutView: View {
         }
         .onChange(of: viewModel.session.status) { _, status in
             if status != .active { dismiss() }
+        }
+        .onAppear { widgetRouter.visibleWorkout = viewModel.session.id }
+        .onDisappear {
+            if widgetRouter.visibleWorkout == viewModel.session.id { widgetRouter.visibleWorkout = nil }
+        }
+        .onChange(of: widgetRouter.repsRequestedFor, initial: true) { _, request in
+            guard request == viewModel.session.id else { return }
+            widgetRouter.repsRequestedFor = nil
+            // Never replace an open edit or present a second workout over this one.
+            guard entry == nil, !isShowingExerciseSwap, !isShowingNewExercise,
+                  !isConfirmingSkip, !isConfirmingCancel,
+                  let next = SetEntry.next(in: viewModel.session, history: store.recentWorkouts()) else { return }
+            sessionDuringEntry = viewModel.session
+            entry = next
         }
         .sheet(item: $entry, onDismiss: { sessionDuringEntry = nil }) { selection in
             RepEntryView(entry: selection, viewModel: viewModel)
@@ -232,6 +247,7 @@ private struct RestBar: View {
 struct WorkoutPreview: View {
     let template: WorkoutTemplate
     let canStart: Bool
+    var allowsEditing = true
     let start: () -> Void
     let edit: () -> Void
     @State private var preview: WorkoutSession?
@@ -261,7 +277,9 @@ struct WorkoutPreview: View {
         }
         .navigationTitle(template.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Edit", action: edit) }
+        .toolbar {
+            if allowsEditing { Button("Edit", action: edit) }
+        }
         .task(id: template) {
             preview = try? WorkoutSessionDraft(template: template).session
         }
@@ -422,9 +440,10 @@ private struct ExerciseTable<Actions: View>: View {
     private func setRow(_ set: WorkoutSessionSet) -> some View {
         let index = exercise.setNumber(for: set)
         let warm = set.setType == .warmup
-        let label = warm ? "Warm-up \(index)" : "Set \(index)"
         let last = previous.first?.result(for: set, in: exercise)
-        let load = set.completionState.isPerformed ? set.actualLoadValue : set.plannedLoadValue ?? last?.actualLoadValue
+        let selection = SetEntry(exercise: exercise, set: set, last: last)
+        let label = selection.label
+        let load = selection.weight
         let skipped = set.completionState == .notPerformed
         let complete = set.completionState.isPerformed
         let next = isCurrent && sets.first { $0.completionState == .pending }?.id == set.id
@@ -448,7 +467,7 @@ private struct ExerciseTable<Actions: View>: View {
                     Text("Skip").font(.caption).foregroundStyle(FitnessPalette.muted)
                 } else {
                     Button {
-                        onEntry(SetEntry(exercise: exercise, set: set, label: label, weight: load, editLoad: false))
+                        onEntry(selection)
                     } label: {
                         Text(set.actualReps.map(String.init) ?? "—")
                             .font(.body.weight(.semibold))
@@ -466,7 +485,7 @@ private struct ExerciseTable<Actions: View>: View {
             if hasWeight {
                 if let onEntry, !skipped {
                     Button {
-                        onEntry(SetEntry(exercise: exercise, set: set, label: label, weight: load, editLoad: true))
+                        onEntry(SetEntry(exercise: exercise, set: set, last: last, editLoad: true))
                     } label: {
                         Text(weight).frame(minWidth: 44, minHeight: 46).contentShape(Rectangle())
                     }
@@ -482,13 +501,43 @@ private struct ExerciseTable<Actions: View>: View {
     }
 }
 
-private struct SetEntry: Identifiable {
+struct SetEntry: Identifiable {
     let exercise: WorkoutSessionExercise
     let set: WorkoutSessionSet
     let label: String
     let weight: Double?
     let editLoad: Bool
     var id: UUID { self.set.id }
+
+    init(exercise: WorkoutSessionExercise, set: WorkoutSessionSet, last: WorkoutSessionSet?, editLoad: Bool = false) {
+        self.exercise = exercise
+        self.set = set
+        self.editLoad = editLoad
+        let index = exercise.setNumber(for: set)
+        label = set.setType == .warmup ? "Warm-up \(index)" : "Set \(index)"
+        weight = set.completionState.isPerformed ? set.actualLoadValue : set.plannedLoadValue ?? last?.actualLoadValue
+    }
+
+    static func next(in session: WorkoutSession, history: @autoclosure () -> RecentWorkouts) -> SetEntry? {
+        guard session.status == .active,
+              let exercise = session.trainingOrder.first(where: \.hasRemainingSets),
+              let set = exercise.workoutSessionSets.filter({ $0.completionState == .pending })
+                .min(by: { $0.position < $1.position }) else { return nil }
+        let last = set.plannedLoadValue == nil && exercise.selectedExercise.loadType.hasLoad
+            ? history().performances(for: exercise, before: session).first?.result(for: set, in: exercise)
+            : nil
+        return SetEntry(exercise: exercise, set: set, last: last)
+    }
+
+    var widgetTarget: HomeWidgetSnapshot.NextSet {
+        let type = exercise.selectedExercise.loadType
+        return .init(
+            exercise: exercise.selectedExercise.name,
+            label: label,
+            reps: prescribedRepsText(min: set.targetRepMin, max: set.targetRepMax),
+            load: type.hasLoad ? weight.map { "\(formatLoad($0)) \(type.shortLabel)" } : nil
+        )
+    }
 }
 
 private struct RepEntryView: View {

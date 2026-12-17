@@ -21,6 +21,20 @@
                ReferencedContainer = "container:FitnessApp.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "0B0000050000000000000001"
+               BuildableName = "FitnessWidgets.appex"
+               BlueprintName = "FitnessWidgets"
+               ReferencedContainer = "container:FitnessApp.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction

@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var editingRotation = false
     @State private var previousWorkoutID: UUID?
     @EnvironmentObject private var routines: RoutinesViewModel
+    @EnvironmentObject private var widgetRouter: HomeWidgetRouter
     @State private var presentedRoutine: RoutineSession?
     @State private var health = TodayHealth()
     @EnvironmentObject private var restDays: RestDayJournal
@@ -94,6 +95,7 @@ struct HomeView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 date = .now
+                publishWidgetCue()
             }
             .task(id: healthEnabled && scenePhase == .active ? date : nil) {
                 guard healthEnabled, scenePhase == .active else { return }
@@ -115,6 +117,7 @@ struct HomeView: View {
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 date = .now
+                HomeWidgetPublisher.refreshShared()
                 reloadLocal()
                 await ActiveWorkoutStore.live.refreshRecentWorkouts()
                 reloadLocal()
@@ -123,6 +126,11 @@ struct HomeView: View {
                 guard scenePhase == .active else { return }
                 await workoutViewModel.load()
                 await suggestionViewModel.load()
+                publishWidgetCue()
+            }
+            .onChange(of: widgetRouter.refreshToken) { _, _ in
+                reloadLocal()
+                workoutViewModel.refreshActiveSession()
             }
             .sheet(item: $presentedRoutine) { session in
                 NavigationStack {
@@ -139,6 +147,7 @@ struct HomeView: View {
                 NavigationStack {
                     ActivityFormView(kind: kind, viewModel: activityViewModel) {
                         await suggestionViewModel.load()
+                        publishWidgetCue()
                     }
                 }
             }
@@ -154,6 +163,7 @@ struct HomeView: View {
                     workoutViewModel.refreshActiveSession()
                     Task {
                         await suggestionViewModel.load()
+                        publishWidgetCue()
                     }
                 }
             }
@@ -248,6 +258,13 @@ struct HomeView: View {
         rotation = try? WorkoutRotation.load()
         completedWorkouts = ActiveWorkoutStore.live.recentWorkouts().sessions
         previousWorkoutID = completedWorkouts.first?.workoutTemplateID
+    }
+
+    private func publishWidgetCue() {
+        HomeWidgetPublisher.noteLibrary(
+            ready: workoutViewModel.libraryStatus == .ready,
+            suggestionID: suggestionViewModel.suggestion?.workoutTemplateID
+        )
     }
 
     private var ready: [WorkoutTemplate] {
@@ -437,6 +454,7 @@ struct HomeView: View {
         await routines.load()
         await workoutViewModel.load()
         await suggestionViewModel.load()
+        publishWidgetCue()
     }
 }
 

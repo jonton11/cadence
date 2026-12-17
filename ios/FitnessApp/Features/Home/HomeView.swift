@@ -14,6 +14,9 @@ struct HomeView: View {
     @EnvironmentObject private var routines: RoutinesViewModel
     @State private var presentedRoutine: RoutineSession?
     @State private var health = TodayHealth()
+    @EnvironmentObject private var restDays: RestDayJournal
+    @State private var backdatedRest: Date?
+    @State private var completedWorkouts: [WorkoutSession] = []
     @State private var date = Date.now
     @State private var nutrition: TodayNutrition?
     private let nutritionEnabled: Bool
@@ -41,6 +44,12 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     dateHeader
+                    completion
+                    if let backdatedRest {
+                        Label("Rest day saved for \(backdatedRest.formatted(date: .abbreviated, time: .omitted))",
+                              systemImage: "checkmark.circle")
+                            .foregroundStyle(FitnessPalette.accent).font(.subheadline)
+                    }
                     training
                     if let message = workoutViewModel.errorMessage {
                         Label(message, systemImage: "exclamationmark.triangle")
@@ -66,9 +75,22 @@ struct HomeView: View {
             .background(FitnessPalette.canvas)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
+            .onChange(of: restDays.entries.map(\.id)) { old, new in
+                guard let day = restDays.entries.first(where: { $0.pending && !old.contains($0.id) }),
+                      !Calendar.current.isDateInToday(day.date) else { return }
+                backdatedRest = day.date
+            }
+            .task(id: backdatedRest) {
+                guard backdatedRest != nil else { return }
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled { backdatedRest = nil }
+            }
             .refreshable {
                 date = .now
+                async let retry: Void = restDays.sync()
+                async let recent: Void = restDays.refreshRecent()
                 await refresh()
+                _ = await (retry, recent)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 date = .now
@@ -138,6 +160,29 @@ struct HomeView: View {
         }
     }
 
+    @ViewBuilder
+    private var completion: some View {
+        if let day = restDays.entry(on: date) {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Day complete · Rest day", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.accent)
+                if day.pending {
+                    Text(restDays.needsAttention ? "Saved on iPhone · Sync needs attention" : "Saved on iPhone · Sync pending")
+                        .font(.caption)
+                        .foregroundStyle(FitnessPalette.muted)
+                }
+            }
+        } else if completedWorkouts.contains(where: {
+            guard let completed = $0.completedAt?.workoutHistoryDate else { return false }
+            return Calendar.current.isDate(completed, inSameDayAs: date)
+        }) {
+            Label("Workout complete", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FitnessPalette.accent)
+        }
+    }
+
     private var dateHeader: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
@@ -201,7 +246,8 @@ struct HomeView: View {
 
     private func reloadLocal() {
         rotation = try? WorkoutRotation.load()
-        previousWorkoutID = ActiveWorkoutStore.live.recentWorkouts().sessions.first?.workoutTemplateID
+        completedWorkouts = ActiveWorkoutStore.live.recentWorkouts().sessions
+        previousWorkoutID = completedWorkouts.first?.workoutTemplateID
     }
 
     private var ready: [WorkoutTemplate] {
@@ -395,6 +441,7 @@ struct HomeView: View {
 }
 
 private struct ActivityFormView: View {
+    @EnvironmentObject private var restDays: RestDayJournal
     @ObservedObject var viewModel: ActivitiesViewModel
     let onSaved: () async -> Void
     @State private var draft: ActivityDraft
@@ -421,7 +468,10 @@ private struct ActivityFormView: View {
 
             Section {
                 if draft.kind == .restDay {
-                    DatePicker("Date", selection: $draft.startedAt, displayedComponents: [.date])
+                    DatePicker("Date", selection: $draft.startedAt, in: ...Date.now, displayedComponents: [.date])
+                    Text("Marks the day complete and keeps your next workout in place.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 } else {
                     DatePicker("Started", selection: $draft.startedAt, displayedComponents: [.date, .hourAndMinute])
                     Toggle("Include end time", isOn: includesEndTime)
@@ -481,6 +531,12 @@ private struct ActivityFormView: View {
 
         if let endedAt = draft.endedAt, endedAt < draft.startedAt {
             validationMessage = "End time must be at or after the start time."
+            return
+        }
+
+        if draft.kind == .restDay {
+            validationMessage = restDays.record(draft)
+            if validationMessage == nil { dismiss() }
             return
         }
 

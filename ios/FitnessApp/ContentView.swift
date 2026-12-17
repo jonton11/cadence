@@ -46,6 +46,7 @@ struct ContentView: View {
 
 private struct SignedInTabs: View {
     @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var restDays = RestDayJournal()
     @State private var selectedTab = FitnessTab.home
     @StateObject private var routines = RoutinesViewModel()
     @ObservedObject var connectionSettings: ConnectionSettingsViewModel
@@ -103,6 +104,14 @@ private struct SignedInTabs: View {
         }
         .task {
             await healthSync.syncIfEnabled()
+        }
+        .environmentObject(restDays)
+        .task(id: scenePhase) {
+            if scenePhase == .active { await restDays.refreshRecent() }
+        }
+        .task(id: scenePhase == .active && restDays.hasPending) {
+            guard scenePhase == .active else { return }
+            await restDays.retryWhilePending()
         }
         .task(id: healthSync.waitingForServer && scenePhase == .active) {
             guard scenePhase == .active else { return }

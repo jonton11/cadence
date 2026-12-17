@@ -58,9 +58,10 @@ keeps the calorie total visible while the macros line up with the row above.
   squash or reword cleanup-only commits when they only correct earlier commits in
   the same branch.
 - Pull requests that change user-facing UI must include screenshots in the PR
-  body or a clearly linked PR comment. Use GitHub-native attachments where
-  possible, and constrain oversized mobile screenshots so the PR remains
-  readable.
+  body or a clearly linked PR comment. Upload screenshots and recordings
+  directly to GitHub as PR attachments. Keep review media out of commits.
+  Use fictional data and constrain oversized mobile screenshots. If attaching
+  files is blocked, keep them locally and report the missing evidence.
 
 ## Code Review Rules
 

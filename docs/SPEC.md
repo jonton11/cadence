@@ -2291,8 +2291,9 @@ For an implementation request:
 3. Implement and test the change, including the user workflow it affects.
 4. Commit using the user's Git identity and open a focused pull request.
 5. Include verification results and any untested behavior in the PR. For UI
-   changes, include readable screenshots. Use a recording when it helps show
-   transitions such as offline use, relaunch and sync.
+   changes, attach readable screenshots to the GitHub PR. Attach a recording
+   when it helps show transitions such as offline use, relaunch and sync.
+   Keep review media out of Git.
 6. Check CI and resolve failures caused by the change. Give the owner the
    evidence and PR link for review and merge.
 

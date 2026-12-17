@@ -853,6 +853,18 @@ Daily Rehab
 
 ## 22. Activities
 
+On iPhone, saving a rest day completes the selected local calendar day.
+Confirm it on Today and under History → Rest days. A completed workout
+also gets a checkmark on Today. Rest creates no workout, sets or progression
+results and never advances the rotation. A workout remains available.
+
+Commit the date, optional notes and stable client ID locally before closing
+the form. Reject duplicates already known for that date. Keep all unsent
+days across restarts, scoped to this server and owner. Retry in the
+foreground and on refresh, using the same activity ID. Reconcile recent
+server activities by ID and keep up to 100 confirmed rest days on the
+phone. Other movement types still require a connection.
+
 Support simple non-set-based activities:
 
 ```text

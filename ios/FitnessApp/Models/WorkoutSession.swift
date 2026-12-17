@@ -187,3 +187,16 @@ extension Date {
         return formatter.string(from: self)
     }
 }
+
+extension String {
+    var workoutHistoryDate: Date? {
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        if let date = fractionalFormatter.date(from: self) {
+            return date
+        }
+
+        return ISO8601DateFormatter().date(from: self)
+    }
+}

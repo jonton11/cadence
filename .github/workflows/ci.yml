@@ -94,6 +94,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Mac release contents
+        run: |
+          set -euo pipefail
+          release=$(mktemp -d)
+          git archive HEAD | tar -x -C "$release"
+          test ! -e "$release/docs"
+          for file in .dockerignore compose.production.yml api/Dockerfile web/package.json deployment/caddy/Dockerfile; do
+            test -f "$release/$file"
+          done
       - name: Verify Windows checkout line endings
         run: |
           set -euo pipefail

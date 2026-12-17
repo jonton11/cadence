@@ -14,6 +14,17 @@ and updated progression targets need the server. When the host returns,
 refresh Workouts to send pending sessions and fetch the latest plans.
 Check the last successful off-host backup after any long period asleep.
 
+## Release contents
+
+The Mac updater stages a full `git archive` of the chosen commit.
+[`.gitattributes`](../.gitattributes) excludes `docs/` from Git archives,
+including release copies kept for rollback. Use a Git checkout for the
+spec, runbooks and screenshots. Existing releases stay intact.
+
+The root [`.dockerignore`](../.dockerignore) also excludes `docs/` when
+building the web image from a checkout. The API builds from `api/`
+and the iPhone updater archives only `ios/`.
+
 ## Build and configure
 
 | Component | What the host supplies |

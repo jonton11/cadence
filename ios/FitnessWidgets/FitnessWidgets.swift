@@ -15,7 +15,7 @@ struct WorkoutHomeWidget: Widget {
             HomeWidgetFace(entry: entry, kind: .workout)
         }
         .configurationDisplayName("Workout")
-        .description("See the next workout, or resume the one in progress.")
+        .description("See your next workout or tap your next set to enter reps.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -110,6 +110,17 @@ struct HomeWidgetFace: View {
                     total: workout.showsStepMarks ? workout.stepCount : 0,
                     showsSteps: workout.showsStepMarks
                 )
+            if let target = workout.nextSet {
+                return AnyView(nextSet(target, workout: workout, marks: marks))
+            }
+            if workout.kind == .resume {
+                return AnyView(layout(
+                    kicker: "Ready to finish",
+                    title: workout.title,
+                    detail: "Review workout",
+                    marks: Marks(completed: 0, current: nil, total: 0, showsSteps: false)
+                ))
+            }
             return AnyView(layout(
                 kicker: workout.kicker,
                 title: workout.title,
@@ -131,6 +142,38 @@ struct HomeWidgetFace: View {
                 )
             ))
         }
+    }
+
+    private func nextSet(_ target: HomeWidgetSnapshot.NextSet, workout: HomeWidgetSnapshot.Workout, marks: Marks) -> some View {
+        let small = family == .systemSmall
+        let prescription = [target.reps, target.load].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Text(small ? target.label : workout.title)
+                    .lineLimit(1)
+                Spacer(minLength: 3)
+                if !small { Text("Log reps") }
+                Image(systemName: "arrow.up.right.circle.fill")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(accent)
+            .widgetAccentable()
+            Spacer(minLength: 0)
+            Text(target.exercise)
+                .font(small ? .headline : .title3.bold())
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
+            Text(small ? prescription : "\(target.label)  ·  \(prescription)")
+                .font(small ? .caption : .subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            markRow(marks)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(workout.title), \(target.exercise), \(target.label), \(prescription), \(workout.detail)")
+        .accessibilityHint("Open Cadence to log reps")
     }
 
     private var link: URL {

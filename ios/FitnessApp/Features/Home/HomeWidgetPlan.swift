@@ -18,7 +18,8 @@ enum HomeWidgetPlan {
         suggestionTemplateID: UUID?,
         journal: RoutineJournal,
         now: Date,
-        calendar: Calendar
+        calendar: Calendar,
+        history: @autoclosure () -> RecentWorkouts = RecentWorkouts()
     ) -> HomeWidgetSnapshot {
         HomeWidgetSnapshot(
             version: HomeWidgetSnapshot.version,
@@ -31,7 +32,8 @@ enum HomeWidgetPlan {
                 rotation: rotation,
                 templates: templates,
                 libraryReady: libraryReady,
-                suggestionTemplateID: suggestionTemplateID
+                suggestionTemplateID: suggestionTemplateID,
+                history: history()
             ),
             routine: routine(journal)
         )
@@ -42,7 +44,8 @@ enum HomeWidgetPlan {
         rotation: WorkoutRotation?,
         templates: [WorkoutTemplate],
         libraryReady: Bool,
-        suggestionTemplateID: UUID?
+        suggestionTemplateID: UUID?,
+        history: @autoclosure () -> RecentWorkouts = RecentWorkouts()
     ) -> HomeWidgetSnapshot.Workout {
         if let active, active.session.status == .active {
             let counts = setCounts(active.session)
@@ -56,7 +59,8 @@ enum HomeWidgetPlan {
                 stepIndex: nil,
                 stepCount: 0,
                 completed: counts.completed,
-                total: counts.total
+                total: counts.total,
+                nextSet: SetEntry.next(in: active.session, history: history())?.widgetTarget
             )
         }
 

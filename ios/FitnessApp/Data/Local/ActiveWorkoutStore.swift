@@ -10,7 +10,7 @@ struct ActiveWorkoutStore: Sendable {
 
     // Completed results are a disposable cache, separate from the durable sync queue.
     private var historyDatabase: FitnessLocalDatabase?
-    private static let historyKey = "recent_workout_results"
+    static let historyKey = "recent_workout_results"
 
     @MainActor
     func rememberCompleted(_ sessions: [WorkoutSession]) throws {

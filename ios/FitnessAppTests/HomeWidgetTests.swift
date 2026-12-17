@@ -102,10 +102,65 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertEqual(face.total, 3)
     }
 
+    func testNextSetFollowsTrainingOrderAndClearedWarmupsOffline() {
+        let workout = template(name: "Upper", exercises: 2)
+        var active = session(template: workout, status: .active, totalSets: 3)
+        active.exercises[0].workoutSessionSets[0].setType = .warmup
+        active.exercises[0].workoutSessionSets[0].plannedLoadValue = 35
+        active.exercises[0].workoutSessionSets[1].plannedLoadValue = 72.5
+        active.exercises[0].workoutSessionSets.reverse()
+        var other = session(template: workout, status: .active, totalSets: 1).exercises[0]
+        other.position = 2
+        other.selectedExercise.name = "Row"
+        active.exercises.insert(other, at: 0)
+
+        func widget() -> HomeWidgetSnapshot.Workout {
+            HomeWidgetPlan.workout(active: state(active), rotation: nil, templates: [],
+                                   libraryReady: false, suggestionTemplateID: nil)
+        }
+        let first = widget()
+        XCTAssertEqual(first.nextSet, .init(exercise: "Move", label: "Warm-up 1", reps: "5–8 reps", load: "35 lb"))
+        XCTAssertEqual(HomeWidgetLink.workout(first), .resume(active.id))
+        active.exercises[1].workoutSessionSets[2].completionState = .completed
+        XCTAssertEqual(widget().nextSet?.label, "Set 1")
+        XCTAssertEqual(widget().nextSet?.load, "72.5 lb")
+        active.exercises[1].workoutSessionSets[1].completionState = .attemptedButTargetNotMet
+        active.exercises[1].workoutSessionSets[0].completionState = .notPerformed
+        XCTAssertEqual(widget().nextSet?.exercise, "Row")
+        active.exercises[0].workoutSessionSets[0].completionState = .completed
+        XCTAssertNil(widget().nextSet)
+        active.exercises[1].workoutSessionSets[2].completionState = .pending
+        XCTAssertEqual(widget().nextSet, first.nextSet)
+        active.status = .canceled
+        XCTAssertNil(widget().nextSet)
+    }
+
+    func testWidgetAndRepSheetUseMatchingHistoryAndSwapTogether() throws {
+        let workout = template(name: "Upper", exercises: 1)
+        var active = session(template: workout, status: .active, totalSets: 1)
+        active.exercises[0].workoutSessionSets[0].targetRepMax = 5
+        var previous = session(template: workout, status: .completed, loggedSets: 1, totalSets: 1)
+        previous.startedAt = "2026-12-15T12:00:00Z"
+        previous.exercises[0].selectedExerciseID = active.exercises[0].selectedExerciseID
+        previous.exercises[0].workoutSessionSets[0].actualLoadValue = 45
+        let history = RecentWorkouts(sessions: [previous])
+        let selection = try XCTUnwrap(SetEntry.next(in: active, history: history))
+        XCTAssertEqual(selection.weight, 45)
+        XCTAssertEqual(selection.widgetTarget.load, "45 lb")
+        XCTAssertEqual(selection.widgetTarget.reps, "5 reps")
+        let replacement = WorkoutSessionExerciseSummary(id: UUID(), name: "Pull-up", loadType: .bodyweight)
+        active.exercises[0].selectedExerciseID = replacement.id
+        active.exercises[0].selectedExercise = replacement
+        let changed = try XCTUnwrap(SetEntry.next(in: active, history: history))
+        XCTAssertEqual(changed.widgetTarget.exercise, "Pull-up")
+        XCTAssertNil(changed.widgetTarget.load)
+        XCTAssertNil(changed.weight)
+    }
+
     func testPinnedRoutineFollowsRenameUnpinArchiveAndCompletion() {
         let routine = routineFixture(name: "Mobility", items: 5)
         var journal = RoutineJournal(library: [routine], pin: routine.id)
-        var open = HomeWidgetPlan.routine(journal)
+        let open = HomeWidgetPlan.routine(journal)
         XCTAssertEqual(open.title, "Mobility")
         XCTAssertEqual(open.detail, "5 items")
         XCTAssertNil(open.sessionID)
@@ -167,10 +222,10 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertEqual(store.read(at: snapshot.writtenAt)?.workout.title, "Lower B")
         XCTAssertNil(HomeWidgetStore.decode(Data("not json".utf8), at: snapshot.writtenAt))
         var object = try JSONSerialization.jsonObject(with: HomeWidgetCoding.encoder.encode(snapshot)) as! [String: Any]
-        object["version"] = 2
+        object["version"] = HomeWidgetSnapshot.version - 1
         XCTAssertNil(HomeWidgetStore.decode(try JSONSerialization.data(withJSONObject: object), at: snapshot.writtenAt))
 
-        object["version"] = 1
+        object["version"] = HomeWidgetSnapshot.version
         object["expiresAt"] = snapshot.writtenAt.timeIntervalSince1970 - 10
         XCTAssertNil(HomeWidgetStore.decode(try JSONSerialization.data(withJSONObject: object), at: snapshot.writtenAt))
 
@@ -222,12 +277,12 @@ final class HomeWidgetTests: XCTestCase {
     }
 
     func testOnlyWidgetInputsTriggerPublication() {
-        for key in [WorkoutConfigurationSnapshot.storageKey, WorkoutRotation.key,
+        for key in [WorkoutConfigurationSnapshot.storageKey, WorkoutRotation.key, ActiveWorkoutStore.historyKey,
                     HomeWidgetPublisher.cueKey, ActiveWorkoutStore.prefix + UUID().uuidString,
                     RoutineJournalStore.storageKey(server: nil)] {
             XCTAssertTrue(HomeWidgetPublisher.affectsWidget(key))
         }
-        for key in ["health_sync", "recent_workout_results", "unrelated"] {
+        for key in ["health_sync", "unrelated"] {
             XCTAssertFalse(HomeWidgetPublisher.affectsWidget(key))
         }
     }

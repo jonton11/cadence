@@ -1142,8 +1142,13 @@ snapshot. Switching accounts replaces it instead of leaving the previous
 plan on the Home Screen.
 
 The workout card uses the same local choice as Today. An active session
-shows **Resume** and how many sets are logged. Otherwise it shows the next
-rotation step, the suggestion, or the first ready saved workout. A repeated
+shows the next pending set in training order, including warm-ups. Show
+the selected exercise, set number, rep target and load when available,
+with overall progress secondary. Use the workout sheet’s load fallback
+from matching local history. A swap, skip or cleared set changes the target.
+With no pending sets, offer to review and finish. Otherwise, when there
+is no active workout, show the next rotation step, the suggestion, or
+the first ready saved workout. A repeated
 template stays tied to its rotation step. Rest, cancellation, and any other
 workout leave the position alone. After a finish on this phone, the card
 shows the new next step while that completion is still queued. A queued
@@ -1155,8 +1160,11 @@ the journal on the phone. With nothing pinned, the card says so.
 
 A tap never starts, completes, or otherwise changes a session by itself.
 **Up next**, **Suggested**, and **Saved workout** open that workout for
-review, and **Start** stays on the review screen. **Resume** opens the
-active workout. An in-progress pin opens that checklist. Any other routine
+review, and **Start** stays on the review screen. Tapping an active
+workout opens the reps sheet directly for the current pending set. Resolve
+the target again on the phone in case the widget is behind. Never overwrite
+an open entry. With no pending sets, open the workout for review and leave
+the final confirmation to the user. An in-progress pin opens that checklist. Any other routine
 tap opens the routine list. On a cold launch and in the foreground, Cadence
 checks the ids against the current local journal. A stale, signed-out, or
 unknown link does not open a workout or checklist. Closing that screen

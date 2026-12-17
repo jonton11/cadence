@@ -16,12 +16,14 @@ final class HomeWidgetRouter: ObservableObject {
         }
     }
 
+    var visibleWorkout: UUID?
+    @Published var repsRequestedFor: UUID?
     @Published var presentation: Presentation?
     @Published var showRoutines = false
     @Published private(set) var refreshToken = 0
 
     func open(_ url: URL) {
-        guard HomeWidgetLink(url) != nil, (try? APICredentialsStorage.load()) != nil else { return }
+        guard let link = HomeWidgetLink(url), (try? APICredentialsStorage.load()) != nil else { return }
         let active = try? ActiveWorkoutStore.live.loadActive()
         let rotation = try? WorkoutRotation.load()
         let templates = (try? WorkoutConfigurationStore.live.load())?.templates ?? []
@@ -40,7 +42,7 @@ final class HomeWidgetRouter: ObservableObject {
             libraryReady: cue?.libraryReady ?? false,
             suggestionTemplateID: cue?.suggestionTemplateID
         )
-        apply(HomeWidgetPlan.destination(
+        let destination = HomeWidgetPlan.destination(
             for: url,
             signedIn: true,
             activeSessionID: active?.session.status == .active ? active?.session.id : nil,
@@ -48,10 +50,18 @@ final class HomeWidgetRouter: ObservableObject {
             nextTemplateID: next,
             pinnedRoutineID: pinned?.id,
             activeRoutineSessionID: checklist?.id
-        ))
+        )
+        if case .resume(let sessionID) = destination, link == .resume(sessionID) {
+            repsRequestedFor = sessionID
+        } else {
+            repsRequestedFor = nil
+        }
+        apply(destination)
     }
 
     func reset() {
+        visibleWorkout = nil
+        repsRequestedFor = nil
         presentation = nil
         showRoutines = false
     }
@@ -67,7 +77,7 @@ final class HomeWidgetRouter: ObservableObject {
             presentation = .review(templateID)
         case .resume(let sessionID):
             showRoutines = false
-            presentation = .resume(sessionID)
+            if visibleWorkout != sessionID { presentation = .resume(sessionID) }
         case .checklist(let sessionID):
             showRoutines = false
             presentation = .checklist(sessionID)

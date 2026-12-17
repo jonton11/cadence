@@ -10,7 +10,7 @@ enum HomeWidgetPublisher {
     static let cueKey = "home_widget_library_cue"
 
     static func affectsWidget(_ key: String) -> Bool {
-        key == cueKey || key == WorkoutConfigurationSnapshot.storageKey ||
+        key == cueKey || key == ActiveWorkoutStore.historyKey || key == WorkoutConfigurationSnapshot.storageKey ||
             key == WorkoutRotation.key || key.hasPrefix(ActiveWorkoutStore.prefix) ||
             key.hasPrefix(RoutineJournalStore.prefix)
     }
@@ -66,7 +66,8 @@ enum HomeWidgetPublisher {
             suggestionTemplateID: cue?.suggestionTemplateID,
             journal: journal,
             now: now,
-            calendar: calendar
+            calendar: calendar,
+            history: ActiveWorkoutStore(database: database, legacyFileURL: nil).recentWorkouts()
         )
     }
 

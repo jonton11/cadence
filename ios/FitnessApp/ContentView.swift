@@ -45,6 +45,7 @@ struct ContentView: View {
                 healthSync: healthSync,
                 widgetRouter: widgetRouter
             )
+            .environmentObject(widgetRouter)
         } else {
             SignInView(viewModel: connectionSettings)
                 .onAppear { widgetRouter.reset() }
@@ -64,7 +65,6 @@ private struct SignedInTabs: View {
         TabView(selection: $selectedTab) {
             HomeView(healthEnabled: healthSync.isEnabled, nutritionEnabled: healthSync.nutritionEnabled,
                      onShowWorkouts: { selectedTab = .workouts })
-                .environmentObject(widgetRouter)
                 .tag(FitnessTab.home)
                 .tabItem {
                     Label("Home", systemImage: "house")

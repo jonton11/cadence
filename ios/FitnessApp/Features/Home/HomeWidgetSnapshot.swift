@@ -22,7 +22,7 @@ enum HomeWidgetCoding {
 }
 
 struct HomeWidgetSnapshot: Codable, Equatable {
-    static let version = 1
+    static let version = 2
 
     var version: Int
     var accountID: UUID
@@ -31,6 +31,13 @@ struct HomeWidgetSnapshot: Codable, Equatable {
     var reloadAt: Date
     var workout: Workout
     var routine: Routine
+
+    struct NextSet: Codable, Equatable {
+        var exercise: String
+        var label: String
+        var reps: String
+        var load: String?
+    }
 
     struct Workout: Codable, Equatable {
         enum Kind: String, Codable {
@@ -54,6 +61,7 @@ struct HomeWidgetSnapshot: Codable, Equatable {
         var stepCount: Int
         var completed: Int
         var total: Int
+        var nextSet: NextSet?
 
         var kicker: String {
             switch kind {

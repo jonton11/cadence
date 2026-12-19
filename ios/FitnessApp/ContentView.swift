@@ -102,7 +102,7 @@ private struct SignedInTabs: View {
         }
         .environmentObject(routines)
         .sheet(item: $widgetRouter.presentation) { presentation in
-            HomeWidgetSheet(presentation: presentation, router: widgetRouter)
+            HomeWidgetSheet(presentation: presentation, router: widgetRouter, routines: routines)
                 .onDisappear { widgetRouter.notePresentationEnded() }
         }
         .sheet(isPresented: $widgetRouter.showRoutines) {

@@ -1130,9 +1130,9 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   with the arrow, and does not speak the symbol. Compare on device from
   HealthKit, with no new permission, upload, or card. Give this card and
   **Nutrition** matching labels, values and spacing. Show calories consumed
-  in smaller, muted text at the top right of **Nutrition**. Align protein,
-  carbs and fat with the three readings above. Stack readings when space is
-  tight.
+  in smaller, muted text at the top right of **Nutrition**. Align carbs,
+  fat and protein with the three readings above, in that order.
+  Stack readings when space is tight.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
 - Keep the workout as the primary action. Group Rest day, Basketball,

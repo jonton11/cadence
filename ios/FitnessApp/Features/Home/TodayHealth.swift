@@ -342,9 +342,9 @@ struct NutritionCard: View {
 
     @ViewBuilder
     private var macros: some View {
-        reading("Protein", grams(nutrition.protein))
         reading("Carbs", grams(nutrition.carbs))
         reading("Fat", grams(nutrition.fat))
+        reading("Protein", grams(nutrition.protein))
     }
 
     private func grams(_ value: Double?) -> String? {

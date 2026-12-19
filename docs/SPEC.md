@@ -1115,10 +1115,17 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 
 ### Home
 
-- Below the date and any completion message, show **Health**, **Nutrition**,
-  the pinned routine and the workout, in that order. Omit unavailable cards
-  without leaving gaps. An active workout replaces the suggestion with
-  **Resume** in the same spot.
+- Below the date and any completion message, default to **Health**,
+  **Nutrition**, the pinned routine and the workout, in that order.
+  **Edit Today** lets the owner drag these sections into any order or
+  hide them individually. **Save** remembers the layout on this iPhone,
+  even offline. **Cancel** discards changes, including **Reset to Default**.
+  Keep the date, completion message, editor and rest or movement shortcut
+  available regardless of layout.
+- Omit unavailable sections without gaps and restore them in their saved
+  positions when available. Hiding a section leaves Health Sync, the pin
+  and workout rotation unchanged. Always show **Resume** in the workout
+  position while a workout is active, even if the suggestion is hidden.
 - When the server confirms there are no workouts, explain how a saved
   workout works and offer **Create workout**. Keep the journal empty until
   the owner adds something.
@@ -1126,7 +1133,7 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   name, exercise and set counts, **Start** and **Choose another**. Keep the
   primary action beside the workout name when it fits.
   If setup is incomplete, link to the workout library.
-- Above the workout, show the routine pinned on this iPhone, if any.
+- The pinned routine section shows the routine pinned on this iPhone, if any.
   Offer **Start** or **Resume** with checklist progress. Long-press to unpin.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
@@ -1151,7 +1158,7 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   HealthKit, with no new permission, upload, or card. Give this card and
   **Nutrition** matching labels, values and spacing. Show calories consumed
   in smaller, muted text at the top right of **Nutrition**. Align carbs,
-  fat and protein with the three readings above, in that order.
+  fat and protein with the three Health readings, in that order.
   Stack readings when space is tight.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.

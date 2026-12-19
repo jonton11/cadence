@@ -52,6 +52,7 @@
 		0A0000010000000000000042 /* WorkoutSuggestionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000042 /* WorkoutSuggestionViewModel.swift */; };
 		0A0000010000000000000043 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000043 /* HomeView.swift */; };
 		0A00000100000000000000A2 /* TodayHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00000200000000000000A2 /* TodayHealth.swift */; };
+		0D0000010000000000000001 /* TodayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0000020000000000000001 /* TodayLayout.swift */; };
 		0A00000100000000000000A1 /* WorkoutRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A00000200000000000000A1 /* WorkoutRotation.swift */; };
 		0A0000010000000000000044 /* HealthMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000044 /* HealthMetric.swift */; };
 		0A0000010000000000000045 /* HealthMetricAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000045 /* HealthMetricAPIClient.swift */; };
@@ -60,6 +61,7 @@
 		0A0000010000000000000048 /* HealthSyncViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000048 /* HealthSyncViewModel.swift */; };
 		0A000001000000000000004A /* HealthSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004A /* HealthSyncTests.swift */; };
 		0A000001000000000000004C /* TodayWeightDirectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004C /* TodayWeightDirectionTests.swift */; };
+		0D0000010000000000000002 /* TodayLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0000020000000000000002 /* TodayLayoutTests.swift */; };
 		0A000001000000000000004B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004B /* Assets.xcassets */; };
 		0B0000010000000000000001 /* HomeWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000001 /* HomeWidgetSnapshot.swift */; };
 		0C0000010000000000000001 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000020000000000000001 /* WorkoutActivityAttributes.swift */; };
@@ -141,6 +143,7 @@
 		0A0000020000000000000042 /* WorkoutSuggestionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSuggestionViewModel.swift; sourceTree = "<group>"; };
 		0A0000020000000000000043 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		0A00000200000000000000A2 /* TodayHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayHealth.swift; sourceTree = "<group>"; };
+		0D0000020000000000000001 /* TodayLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayLayout.swift; sourceTree = "<group>"; };
 		0A00000200000000000000A1 /* WorkoutRotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutRotation.swift; sourceTree = "<group>"; };
 		0A0000020000000000000044 /* HealthMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthMetric.swift; sourceTree = "<group>"; };
 		0A0000020000000000000045 /* HealthMetricAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthMetricAPIClient.swift; sourceTree = "<group>"; };
@@ -150,6 +153,7 @@
 		0A0000020000000000000049 /* FitnessApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FitnessApp.entitlements; sourceTree = "<group>"; };
 		0A000002000000000000004A /* HealthSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncTests.swift; sourceTree = "<group>"; };
 		0A000002000000000000004C /* TodayWeightDirectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWeightDirectionTests.swift; sourceTree = "<group>"; };
+		0D0000020000000000000002 /* TodayLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayLayoutTests.swift; sourceTree = "<group>"; };
 		0B0000020000000000000001 /* HomeWidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetSnapshot.swift; sourceTree = "<group>"; };
 		0C0000020000000000000001 /* WorkoutActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityAttributes.swift; sourceTree = "<group>"; };
 		0B0000020000000000000002 /* HomeWidgetPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetPlan.swift; sourceTree = "<group>"; };
@@ -221,6 +225,7 @@
 				0A0000020000000000000003 /* FitnessAppTests.swift */,
 				0A000002000000000000004A /* HealthSyncTests.swift */,
 				0A000002000000000000004C /* TodayWeightDirectionTests.swift */,
+				0D0000020000000000000002 /* TodayLayoutTests.swift */,
 				0B0000020000000000000006 /* HomeWidgetTests.swift */,
 			);
 			path = FitnessAppTests;
@@ -379,6 +384,7 @@
 			children = (
 				0A0000020000000000000043 /* HomeView.swift */,
 				0A00000200000000000000A2 /* TodayHealth.swift */,
+				0D0000020000000000000001 /* TodayLayout.swift */,
 				0A00000200000000000000A1 /* WorkoutRotation.swift */,
 				0A0000020000000000000042 /* WorkoutSuggestionViewModel.swift */,
 				0B0000020000000000000001 /* HomeWidgetSnapshot.swift */,
@@ -605,6 +611,7 @@
 				0A0000010000000000000042 /* WorkoutSuggestionViewModel.swift in Sources */,
 				0A0000010000000000000043 /* HomeView.swift in Sources */,
 				0A00000100000000000000A2 /* TodayHealth.swift in Sources */,
+				0D0000010000000000000001 /* TodayLayout.swift in Sources */,
 				0A00000100000000000000A1 /* WorkoutRotation.swift in Sources */,
 				0A0000010000000000000044 /* HealthMetric.swift in Sources */,
 				0A0000010000000000000045 /* HealthMetricAPIClient.swift in Sources */,
@@ -627,6 +634,7 @@
 				0A0000010000000000000003 /* FitnessAppTests.swift in Sources */,
 				0A000001000000000000004A /* HealthSyncTests.swift in Sources */,
 				0A000001000000000000004C /* TodayWeightDirectionTests.swift in Sources */,
+				0D0000010000000000000002 /* TodayLayoutTests.swift in Sources */,
 				0B0000010000000000000007 /* HomeWidgetTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

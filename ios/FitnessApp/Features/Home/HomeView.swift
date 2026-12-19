@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var activeWorkoutSession: WorkoutSession?
     @State private var rotation: WorkoutRotation?
     @State private var editingRotation = false
+    @AppStorage("today.layout") private var layoutData = Data()
+    @State private var editingLayout = false
     @State private var previousWorkoutID: UUID?
     @EnvironmentObject private var routines: RoutinesViewModel
     @EnvironmentObject private var widgetRouter: HomeWidgetRouter
@@ -51,20 +53,8 @@ struct HomeView: View {
                               systemImage: "checkmark.circle")
                             .foregroundStyle(FitnessPalette.accent).font(.subheadline)
                     }
-                    if healthEnabled { TodayHealthTiles(health: health, day: date) }
-                    if healthEnabled, nutritionEnabled, let nutrition {
-                        NutritionCard(nutrition: nutrition)
-                    }
-                    if let routine = routines.pinned {
-                        pinnedRoutine(routine)
-                        if let error = routines.errorMessage {
-                            Text(error).font(.footnote).foregroundStyle(FitnessPalette.danger)
-                        }
-                    }
-                    training
-                    if let message = workoutViewModel.errorMessage {
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(FitnessPalette.danger)
+                    ForEach(visibleCards, id: \.self) { card in
+                        todayCard(card)
                     }
                     journalActions
                 }
@@ -137,6 +127,9 @@ struct HomeView: View {
                     ActiveRoutineView(viewModel: routines, sessionID: session.id)
                 }
             }
+            .sheet(isPresented: $editingLayout) {
+                TodayLayoutEditor(data: $layoutData)
+            }
             .sheet(isPresented: $editingRotation, onDismiss: reloadLocal) {
                 RotationEditor(rotation: rotation, templates: ready, previous: previousWorkoutID)
             }
@@ -194,23 +187,59 @@ struct HomeView: View {
     }
 
     private var dateHeader: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
                 Text("Today")
                     .font(.largeTitle.bold())
                     .foregroundStyle(FitnessPalette.ink)
                     .accessibilityAddTraits(.isHeader)
-                Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                    .font(.subheadline)
-                    .foregroundStyle(FitnessPalette.muted)
-            }
-            Spacer()
-            if !ready.isEmpty || rotation != nil {
-                Button { editingRotation = true } label: {
-                    Label("Rotation", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
+                Spacer()
+                if !ready.isEmpty || rotation != nil {
+                    Button { editingRotation = true } label: {
+                        Label("Rotation", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
                 }
+                Button { editingLayout = true } label: {
+                    Label("Edit Today", systemImage: "slider.horizontal.3")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .font(.subheadline)
+                .foregroundStyle(FitnessPalette.muted)
+        }
+    }
+
+    private var visibleCards: [TodayLayout.Card] {
+        TodayLayout(data: layoutData).visibleCards(
+            healthEnabled: healthEnabled, nutritionEnabled: nutritionEnabled,
+            hasPin: routines.pinned != nil, hasActiveWorkout: workoutViewModel.activeSession != nil
+        )
+    }
+
+    @ViewBuilder
+    private func todayCard(_ card: TodayLayout.Card) -> some View {
+        switch card {
+        case .health:
+            TodayHealthTiles(health: health, day: date)
+        case .nutrition:
+            if let nutrition { NutritionCard(nutrition: nutrition) }
+        case .pinnedRoutine:
+            if let routine = routines.pinned {
+                pinnedRoutine(routine)
+                if let error = routines.errorMessage {
+                    Text(error).font(.footnote).foregroundStyle(FitnessPalette.danger)
+                }
+            }
+        case .workout:
+            training
+            if let message = workoutViewModel.errorMessage {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(FitnessPalette.danger)
             }
         }
     }

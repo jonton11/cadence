@@ -989,7 +989,7 @@ Count food logged for later today and exclude tomorrow. The web uses the
 same date boundary. Body measurements stop at the current time. On iPhone
 Today, keep the newest of those weights and its date. A muted arrow compares
 today's latest reading with the previous local day's latest reading only when
-both exist and differ at the tenth of a kilogram shown on screen. Keep
+both exist and differ at the precision shown in the selected unit. Keep
 calories consumed separate from active energy. Show a dash for a missing
 reading and retain a recorded zero. When all four are missing, explain that
 food may be unlogged or read access may be off.
@@ -1112,12 +1112,15 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
   active energy in **Health**. When available, add the latest weight in kg
-  and its measurement date on a separate line below the three readings.
+  by default and its measurement date below the three readings. Tap anywhere
+  on the weight row to switch between kg and lb. Remember the unit on this
+  iPhone. Convert the original reading locally without changing workout
+  loads, HealthKit, or synced data. VoiceOver names the alternate unit.
   That weight is the newest body-mass sample at or before now, even when it
   is older than today. Beside the value, show a small muted `arrow.up.right`
   or `arrow.down.right` when today's latest sample through now is higher or
   lower than the latest sample on the previous local calendar day after both
-  are rounded to the displayed tenth of a kilogram. Yesterday ends at local
+  are rounded to one decimal place in the selected unit. Yesterday ends at local
   midnight, exclusive, so a midnight sample belongs to the new day. Use the
   phone's calendar so daylight-saving and time-zone changes stay on local
   dates. Samples from the same day do not compare with each other. Show no

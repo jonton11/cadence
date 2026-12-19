@@ -5,10 +5,29 @@ struct TodayHealth: Equatable, Sendable {
     var steps: Int?
     var sleepMinutes: Int?
     var activeCalories: Int?
+
+    enum WeightUnit: String, Sendable {
+        case kilograms = "kg"
+        case pounds = "lb"
+
+        var alternate: Self { self == .kilograms ? .pounds : .kilograms }
+
+        func amount(_ kilograms: Double) -> String {
+            let mass = Measurement(value: kilograms, unit: UnitMass.kilograms)
+            let value = self == .pounds ? mass.converted(to: .pounds).value : kilograms
+            return value.formatted(.number.precision(.fractionLength(1)))
+        }
+    }
+
     struct Weight: Equatable, Sendable {
         let kilograms: Double
         let date: Date
-        var direction: Direction?
+        let yesterdayKilograms: Double?
+
+        func direction(in unit: WeightUnit) -> Direction? {
+            guard let yesterdayKilograms, unit.amount(kilograms) != unit.amount(yesterdayKilograms) else { return nil }
+            return kilograms > yesterdayKilograms ? .up : .down
+        }
 
         enum Direction: Equatable, Sendable {
             case up, down
@@ -32,14 +51,14 @@ struct TodayHealth: Equatable, Sendable {
             date.formatted(.dateTime.month(.abbreviated).day().year())
         }
 
-        var valueAccessibilityLabel: String {
-            let amount = TodayHealth.kilogramsText(kilograms)
-            guard let direction else { return "\(amount) kg" }
-            return "\(amount) kg, \(direction.voiceOverPhrase)"
+        func value(in unit: WeightUnit) -> String {
+            "\(unit.amount(kilograms)) \(unit.rawValue)"
         }
 
-        var rowAccessibilityLabel: String {
-            "Weight, \(measurementDateText), \(valueAccessibilityLabel)"
+        func rowAccessibilityLabel(in unit: WeightUnit) -> String {
+            let label = "Weight, \(measurementDateText), \(value(in: unit))"
+            guard let direction = direction(in: unit) else { return label }
+            return "\(label), \(direction.voiceOverPhrase)"
         }
     }
 
@@ -58,15 +77,6 @@ struct TodayHealth: Equatable, Sendable {
     }
 
     var weight: Weight?
-
-    static func kilogramsText(_ kilograms: Double) -> String {
-        kilograms.formatted(.number.precision(.fractionLength(1)))
-    }
-
-    static func direction(today: Double, yesterday: Double) -> Weight.Direction? {
-        guard kilogramsText(today) != kilogramsText(yesterday) else { return nil }
-        return today > yesterday ? .up : .down
-    }
 
     /// HealthKit's strict end is exclusive. The next representable instant includes
     /// a reading at `now` and excludes every later one.
@@ -95,18 +105,13 @@ struct TodayHealth: Equatable, Sendable {
         if latestUnreadable { return nil }
         let visible = samples.filter { $0.end <= now }
         guard let latest = visible.max(by: { $0.end < $1.end }) else { return nil }
-        let direction = yesterdayUnreadable ? nil : direction(among: visible, latest: latest, now: now, calendar: calendar)
-        return Weight(kilograms: latest.kilograms, date: latest.end, direction: direction)
-    }
-
-    private static func direction(
-        among samples: [BodyMassSample], latest: BodyMassSample, now: Date, calendar: Calendar
-    ) -> Weight.Direction? {
-        guard let bounds = dayBounds(now: now, calendar: calendar), latest.end >= bounds.todayStart else { return nil }
-        guard let yesterday = samples
-            .filter({ $0.end >= bounds.yesterdayStart && $0.end < bounds.yesterdayEnd })
-            .max(by: { $0.end < $1.end }) else { return nil }
-        return direction(today: latest.kilograms, yesterday: yesterday.kilograms)
+        var yesterday: BodyMassSample?
+        if !yesterdayUnreadable, let bounds = dayBounds(now: now, calendar: calendar), latest.end >= bounds.todayStart {
+            yesterday = visible
+                .filter { $0.end >= bounds.yesterdayStart && $0.end < bounds.yesterdayEnd }
+                .max(by: { $0.end < $1.end })
+        }
+        return Weight(kilograms: latest.kilograms, date: latest.end, yesterdayKilograms: yesterday?.kilograms)
     }
 
     private struct FetchedSample {
@@ -216,6 +221,7 @@ struct TodayHealth: Equatable, Sendable {
 
 struct TodayHealthTiles: View {
     let health: TodayHealth
+    @AppStorage("today.weightUnit") private var weightUnit: TodayHealth.WeightUnit = .kilograms
 
     var body: some View {
         ReadingsCard(title: "Health", icon: "heart.fill") {
@@ -225,7 +231,16 @@ struct TodayHealthTiles: View {
             }
             if let weight = health.weight {
                 Divider()
-                weightRow(weight)
+                Button {
+                    weightUnit = weightUnit.alternate
+                } label: {
+                    weightRow(weight)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(weight.rowAccessibilityLabel(in: weightUnit))
+                .accessibilityHint(weightUnit == .kilograms ? "Show in pounds" : "Show in kilograms")
             }
         }
     }
@@ -243,8 +258,6 @@ struct TodayHealthTiles: View {
             }
         }
         .font(.subheadline)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(weight.rowAccessibilityLabel)
     }
 
     private func weightLabel(_ weight: TodayHealth.Weight) -> some View {
@@ -255,10 +268,10 @@ struct TodayHealthTiles: View {
 
     private func weightValue(_ weight: TodayHealth.Weight) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text("\(TodayHealth.kilogramsText(weight.kilograms)) kg")
+            Text(weight.value(in: weightUnit))
                 .fontWeight(.semibold)
                 .monospacedDigit()
-            if let direction = weight.direction {
+            if let direction = weight.direction(in: weightUnit) {
                 Image(systemName: direction.symbolName)
                     .font(.caption)
                     .foregroundStyle(FitnessPalette.muted)

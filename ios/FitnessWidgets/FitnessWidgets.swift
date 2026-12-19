@@ -4,6 +4,7 @@ import WidgetKit
 @main
 struct FitnessWidgets: WidgetBundle {
     var body: some Widget {
+        WorkoutLiveActivity()
         WorkoutHomeWidget()
         PinnedRoutineWidget()
     }

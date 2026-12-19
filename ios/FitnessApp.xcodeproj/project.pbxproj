@@ -62,11 +62,15 @@
 		0A000001000000000000004C /* TodayWeightDirectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004C /* TodayWeightDirectionTests.swift */; };
 		0A000001000000000000004B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004B /* Assets.xcassets */; };
 		0B0000010000000000000001 /* HomeWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000001 /* HomeWidgetSnapshot.swift */; };
+		0C0000010000000000000001 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000020000000000000001 /* WorkoutActivityAttributes.swift */; };
 		0B0000010000000000000002 /* HomeWidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000001 /* HomeWidgetSnapshot.swift */; };
+		0C0000010000000000000002 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000020000000000000001 /* WorkoutActivityAttributes.swift */; };
 		0B0000010000000000000003 /* HomeWidgetPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000002 /* HomeWidgetPlan.swift */; };
 		0B0000010000000000000004 /* HomeWidgetPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000003 /* HomeWidgetPublisher.swift */; };
+		0C0000010000000000000004 /* WorkoutActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000020000000000000003 /* WorkoutActivityController.swift */; };
 		0B0000010000000000000005 /* HomeWidgetRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000004 /* HomeWidgetRouting.swift */; };
 		0B0000010000000000000006 /* FitnessWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000005 /* FitnessWidgets.swift */; };
+		0C0000010000000000000006 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C0000020000000000000005 /* WorkoutLiveActivity.swift */; };
 		0B0000010000000000000007 /* HomeWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000006 /* HomeWidgetTests.swift */; };
 		0B0000010000000000000008 /* FitnessWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0B0000020000000000000007 /* FitnessWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -147,10 +151,13 @@
 		0A000002000000000000004A /* HealthSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncTests.swift; sourceTree = "<group>"; };
 		0A000002000000000000004C /* TodayWeightDirectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWeightDirectionTests.swift; sourceTree = "<group>"; };
 		0B0000020000000000000001 /* HomeWidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetSnapshot.swift; sourceTree = "<group>"; };
+		0C0000020000000000000001 /* WorkoutActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityAttributes.swift; sourceTree = "<group>"; };
 		0B0000020000000000000002 /* HomeWidgetPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetPlan.swift; sourceTree = "<group>"; };
 		0B0000020000000000000003 /* HomeWidgetPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetPublisher.swift; sourceTree = "<group>"; };
+		0C0000020000000000000003 /* WorkoutActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityController.swift; sourceTree = "<group>"; };
 		0B0000020000000000000004 /* HomeWidgetRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetRouting.swift; sourceTree = "<group>"; };
 		0B0000020000000000000005 /* FitnessWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FitnessWidgets.swift; sourceTree = "<group>"; };
+		0C0000020000000000000005 /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivity.swift; sourceTree = "<group>"; };
 		0B0000020000000000000006 /* HomeWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgetTests.swift; sourceTree = "<group>"; };
 		0B0000020000000000000007 /* FitnessWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FitnessWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0B0000020000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -375,8 +382,10 @@
 				0A00000200000000000000A1 /* WorkoutRotation.swift */,
 				0A0000020000000000000042 /* WorkoutSuggestionViewModel.swift */,
 				0B0000020000000000000001 /* HomeWidgetSnapshot.swift */,
+				0C0000020000000000000001 /* WorkoutActivityAttributes.swift */,
 				0B0000020000000000000002 /* HomeWidgetPlan.swift */,
 				0B0000020000000000000003 /* HomeWidgetPublisher.swift */,
+				0C0000020000000000000003 /* WorkoutActivityController.swift */,
 				0B0000020000000000000004 /* HomeWidgetRouting.swift */,
 			);
 			path = Home;
@@ -402,6 +411,7 @@
 			isa = PBXGroup;
 			children = (
 				0B0000020000000000000005 /* FitnessWidgets.swift */,
+				0C0000020000000000000005 /* WorkoutLiveActivity.swift */,
 				0B0000020000000000000009 /* Info.plist */,
 				0B000002000000000000000A /* FitnessWidgets.entitlements */,
 			);
@@ -602,8 +612,10 @@
 				0A0000010000000000000047 /* HealthSyncStore.swift in Sources */,
 				0A0000010000000000000048 /* HealthSyncViewModel.swift in Sources */,
 				0B0000010000000000000001 /* HomeWidgetSnapshot.swift in Sources */,
+				0C0000010000000000000001 /* WorkoutActivityAttributes.swift in Sources */,
 				0B0000010000000000000003 /* HomeWidgetPlan.swift in Sources */,
 				0B0000010000000000000004 /* HomeWidgetPublisher.swift in Sources */,
+				0C0000010000000000000004 /* WorkoutActivityController.swift in Sources */,
 				0B0000010000000000000005 /* HomeWidgetRouting.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -624,7 +636,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				0B0000010000000000000006 /* FitnessWidgets.swift in Sources */,
+				0C0000010000000000000006 /* WorkoutLiveActivity.swift in Sources */,
 				0B0000010000000000000002 /* HomeWidgetSnapshot.swift in Sources */,
+				0C0000010000000000000002 /* WorkoutActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

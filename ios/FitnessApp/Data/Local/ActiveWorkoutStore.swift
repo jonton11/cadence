@@ -1,5 +1,14 @@
 import Foundation
 
+// A single deadline belongs to the locally active workout. Keep it out of
+// server payloads and separate from snapshots rewritten by sync responses.
+struct WorkoutRest: Codable, Equatable {
+    static let key = "active_rest"
+    let sessionID: UUID
+    let setID: UUID
+    let endsAt: Date
+}
+
 struct ActiveWorkoutStore: Sendable {
     private var loadAll: @Sendable () throws -> [ActiveWorkoutState]
     var loadByID: @Sendable (UUID) throws -> ActiveWorkoutState?
@@ -66,6 +75,32 @@ struct ActiveWorkoutStore: Sendable {
         remove = { id in
             try database.deleteValue(forKey: Self.key(id))
         }
+    }
+
+    func rest(for session: WorkoutSession, at now: Date) -> WorkoutRest? {
+        guard session.status == .active,
+              let data = try? historyDatabase?.data(forKey: WorkoutRest.key),
+              let rest = try? JSONDecoder().decode(WorkoutRest.self, from: data),
+              rest.sessionID == session.id, rest.endsAt > now,
+              session.exercises.contains(where: { exercise in
+                  exercise.workoutSessionSets.contains { $0.id == rest.setID && $0.completionState.isPerformed }
+              }) else { return nil }
+        return rest
+    }
+
+    func saveResult(_ state: ActiveWorkoutState, rest: WorkoutRest?) throws {
+        guard let database = historyDatabase else { return try save(state) }
+        try database.save([
+            Self.key(state.session.id): JSONEncoder().encode(state),
+            WorkoutRest.key: JSONEncoder().encode(rest)
+        ])
+    }
+
+    func dismissRest(_ rest: WorkoutRest) throws {
+        guard let database = historyDatabase,
+              let data = try database.data(forKey: WorkoutRest.key),
+              try JSONDecoder().decode(WorkoutRest?.self, from: data) == rest else { return }
+        try database.deleteValue(forKey: WorkoutRest.key)
     }
 
     // Only the local finish action advances the rotation. Uploads and retries use save.

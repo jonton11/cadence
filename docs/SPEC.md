@@ -589,6 +589,22 @@ do not restart the timer. When all rows are logged or skipped, show
 **Finish workout**. The workout menu also allows finishing early.
 
 Logging and finishing must succeed without a network connection.
+Save the local rest deadline with the set. Restore it only for that session
+while the set is still logged and time remains. Ending rest clears it.
+
+### Workout Live Activity
+
+When enabled, show one Live Activity per active local workout. The Lock
+Screen and expanded Dynamic Island use the same next set as the workout
+widget, including swaps and corrections. Show progress and a system rest
+countdown. While suspended, the timer can reach zero before iOS redraws the
+layout. Keep the next target visible. Once no sets remain, show a prompt
+to finish. Tapping returns to the workout for logging or review.
+
+Closing the sheet leaves the activity running. Respect manual dismissal,
+reconcile on foreground, and end on local finish, cancellation or sign-out
+without waiting for sync. No Health data, push notifications or polling
+are needed. Logging works unchanged if Live Activities are unavailable.
 
 ---
 
@@ -1139,8 +1155,8 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 ### Home Screen widgets
 
 Cadence adds two Home Screen widgets, small and medium, in one WidgetKit
-extension. Each can be added on its own. Live Activities, Health, and
-nutrition stay off the Home Screen.
+extension. Each can be added on its own. Health and nutrition stay
+off these widgets.
 
 When a local workout or routine change commits, the app writes one small
 versioned, device-only Keychain item in a dedicated widget access group.

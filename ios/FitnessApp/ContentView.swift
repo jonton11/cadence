@@ -127,6 +127,9 @@ private struct SignedInTabs: View {
         .task {
             await healthSync.syncIfEnabled()
         }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { WorkoutActivityController.shared.refresh() }
+        }
         .environmentObject(restDays)
         .task(id: scenePhase) {
             if scenePhase == .active { await restDays.refreshRecent() }

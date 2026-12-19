@@ -1099,7 +1099,10 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 
 ### Home
 
-- Show **Resume** first when a workout is active.
+- Below the date and any completion message, show **Health**, **Nutrition**,
+  the pinned routine and the workout, in that order. Omit unavailable cards
+  without leaving gaps. An active workout replaces the suggestion with
+  **Resume** in the same spot.
 - When the server confirms there are no workouts, explain how a saved
   workout works and offer **Create workout**. Keep the journal empty until
   the owner adds something.
@@ -1107,7 +1110,7 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   name, exercise and set counts, **Start** and **Choose another**. Keep the
   primary action beside the workout name when it fits.
   If setup is incomplete, link to the workout library.
-- Below the workout, show the routine pinned on this iPhone, if any.
+- Above the workout, show the routine pinned on this iPhone, if any.
   Offer **Start** or **Resume** with checklist progress. Long-press to unpin.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available

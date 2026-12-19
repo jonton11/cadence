@@ -51,7 +51,7 @@ struct HomeView: View {
                               systemImage: "checkmark.circle")
                             .foregroundStyle(FitnessPalette.accent).font(.subheadline)
                     }
-                    if healthEnabled { TodayHealthTiles(health: health) }
+                    if healthEnabled { TodayHealthTiles(health: health, day: date) }
                     if healthEnabled, nutritionEnabled, let nutrition {
                         NutritionCard(nutrition: nutrition)
                     }

@@ -228,6 +228,18 @@ final class TodayWeightDirectionTests: XCTestCase {
         XCTAssertNil(disabled.weight)
     }
 
+    func testWeightDateAppearsOnlyAfterTheLocalDayChanges() throws {
+        let calendar = try vancouver()
+        let evening = try date(calendar, 2026, 6, 15, 23, 59)
+        let morning = try date(calendar, 2026, 6, 15, 8)
+        let midnight = try date(calendar, 2026, 6, 16, 0)
+        let weight = TodayHealth.Weight(kilograms: 75, date: evening, yesterdayKilograms: nil)
+        XCTAssertEqual(weight.rowTitle(on: morning, calendar: calendar), "Weight")
+        XCTAssertEqual(weight.rowTitle(on: midnight, calendar: calendar), "Weight · \(weight.measurementDateText)")
+        let nextDay = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: evening))
+        XCTAssertTrue(weight.rowAccessibilityLabel(in: .pounds, on: nextDay).contains(weight.measurementDateText))
+    }
+
     func testVoiceOverAnnouncesDirectionOnlyWhenTheArrowIsShown() throws {
         let calendar = try vancouver()
         let day = try date(calendar, 2026, 6, 15, 8)
@@ -235,7 +247,7 @@ final class TodayWeightDirectionTests: XCTestCase {
         XCTAssertTrue(up.rowAccessibilityLabel(in: .kilograms).hasSuffix("\(TodayHealth.WeightUnit.kilograms.amount(81.44)) kg, up from yesterday"))
         XCTAssertEqual(up.rowAccessibilityLabel(in: .kilograms).components(separatedBy: "up from yesterday").count, 2)
         XCTAssertFalse(up.rowAccessibilityLabel(in: .kilograms).localizedCaseInsensitiveContains("arrow"))
-        XCTAssertTrue(up.rowAccessibilityLabel(in: .kilograms).contains(up.measurementDateText))
+        XCTAssertFalse(up.rowAccessibilityLabel(in: .kilograms, on: day).contains(up.measurementDateText))
 
         let down = TodayHealth.Weight(kilograms: 79.1, date: day, yesterdayKilograms: 81)
         XCTAssertTrue(down.rowAccessibilityLabel(in: .kilograms).hasSuffix("down from yesterday"))
@@ -261,7 +273,7 @@ final class TodayWeightDirectionTests: XCTestCase {
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         for item in cases {
             let health = TodayHealth(steps: 8432, sleepMinutes: 7 * 60 + 24, activeCalories: 418, weight: item.1)
-            let image = snapshot(card(health, width: item.2, typeSize: item.3), width: item.2).image
+            let image = snapshot(card(health, day: today, width: item.2, typeSize: item.3), width: item.2).image
             let attachment = XCTAttachment(image: image)
             attachment.name = "today-weight-\(item.0)"
             attachment.lifetime = .keepAlways
@@ -288,8 +300,8 @@ final class TodayWeightDirectionTests: XCTestCase {
         TodayHealth.BodyMassSample(kilograms: kilograms, end: end)
     }
 
-    private func card(_ health: TodayHealth, width: CGFloat, typeSize: DynamicTypeSize) -> some View {
-        TodayHealthTiles(health: health)
+    private func card(_ health: TodayHealth, day: Date, width: CGFloat, typeSize: DynamicTypeSize) -> some View {
+        TodayHealthTiles(health: health, day: day)
             .environment(\.dynamicTypeSize, typeSize)
             .environment(\.colorScheme, .light)
             .frame(width: width)

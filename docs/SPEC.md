@@ -1115,7 +1115,8 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
   active energy in **Health**. When available, add the latest weight in kg
-  by default and its measurement date below the three readings. Tap anywhere
+  by default below the three readings. Show its measurement date only for
+  readings from an earlier local day. Tap anywhere
   on the weight row to switch between kg and lb. Remember the unit on this
   iPhone. Convert the original reading locally without changing workout
   loads, HealthKit, or synced data. VoiceOver names the alternate unit.

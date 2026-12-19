@@ -55,8 +55,12 @@ struct TodayHealth: Equatable, Sendable {
             "\(unit.amount(kilograms)) \(unit.rawValue)"
         }
 
-        func rowAccessibilityLabel(in unit: WeightUnit) -> String {
-            let label = "Weight, \(measurementDateText), \(value(in: unit))"
+        func rowTitle(on day: Date, calendar: Calendar = .current) -> String {
+            calendar.isDate(date, inSameDayAs: day) ? "Weight" : "Weight · \(measurementDateText)"
+        }
+
+        func rowAccessibilityLabel(in unit: WeightUnit, on day: Date = .now) -> String {
+            let label = "\(rowTitle(on: day)), \(value(in: unit))"
             guard let direction = direction(in: unit) else { return label }
             return "\(label), \(direction.voiceOverPhrase)"
         }
@@ -221,26 +225,30 @@ struct TodayHealth: Equatable, Sendable {
 
 struct TodayHealthTiles: View {
     let health: TodayHealth
+    let day: Date
     @AppStorage("today.weightUnit") private var weightUnit: TodayHealth.WeightUnit = .kilograms
 
     var body: some View {
-        ReadingsCard(title: "Health", icon: "heart.fill") {
+        ReadingsCard(title: "Health", icon: "heart.fill", bottomPadding: health.weight == nil ? 18 : 8) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) { readings }
                 VStack(alignment: .leading, spacing: 12) { readings }
             }
             if let weight = health.weight {
-                Divider()
-                Button {
-                    weightUnit = weightUnit.alternate
-                } label: {
-                    weightRow(weight)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                VStack(spacing: 0) {
+                    Divider()
+                    Button {
+                        weightUnit = weightUnit.alternate
+                    } label: {
+                        weightRow(weight)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(weight.rowAccessibilityLabel(in: weightUnit, on: day))
+                    .accessibilityHint(weightUnit == .kilograms ? "Show in pounds" : "Show in kilograms")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(weight.rowAccessibilityLabel(in: weightUnit))
-                .accessibilityHint(weightUnit == .kilograms ? "Show in pounds" : "Show in kilograms")
             }
         }
     }
@@ -261,7 +269,7 @@ struct TodayHealthTiles: View {
     }
 
     private func weightLabel(_ weight: TodayHealth.Weight) -> some View {
-        Text("Weight · \(weight.measurementDateText)")
+        Text(weight.rowTitle(on: day))
             .foregroundStyle(FitnessPalette.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -356,6 +364,7 @@ private struct ReadingsCard<Content: View>: View {
     let title: String
     let icon: String
     var summary: Text? = nil
+    var bottomPadding: CGFloat = 18
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -380,7 +389,8 @@ private struct ReadingsCard<Content: View>: View {
             content()
         }
         .foregroundStyle(FitnessPalette.ink)
-        .padding(18)
+        .padding([.horizontal, .top], 18)
+        .padding(.bottom, bottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
     }

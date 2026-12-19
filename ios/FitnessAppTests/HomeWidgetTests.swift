@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import FitnessApp
 
@@ -206,6 +207,30 @@ final class HomeWidgetTests: XCTestCase {
         XCTAssertEqual(changed.widgetTarget.exercise, "Pull-up")
         XCTAssertNil(changed.widgetTarget.load)
         XCTAssertNil(changed.weight)
+    }
+
+    @MainActor
+    func testWidgetChecklistRendersWithRestoredOfflineProgressOutsideTabView() throws {
+        let routine = routineFixture(name: "Mobility", items: 5)
+        let session = routineSession(routine: routine, completed: 2)
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "widget")
+        try store.save(RoutineJournal(library: [routine], pin: routine.id, sessions: [session]))
+        let routines = RoutinesViewModel(
+            listRoutines: { throw URLError(.notConnectedToInternet) },
+            listActiveSessions: { throw URLError(.notConnectedToInternet) },
+            startRoutineSession: { _ in throw URLError(.notConnectedToInternet) },
+            updateRoutineSessionItem: { _, _ in throw URLError(.notConnectedToInternet) },
+            completeRoutineSession: { _, _ in throw URLError(.notConnectedToInternet) },
+            routineSessionStartStore: .live, store: store
+        )
+
+        // Widget sheets are presented outside the tab content and its environment.
+        let sheet = HomeWidgetSheet(presentation: .checklist(session.id), router: HomeWidgetRouter(), routines: routines)
+        let host = UIHostingController(rootView: sheet)
+        let size = host.sizeThatFits(in: CGSize(width: 375, height: 667))
+        XCTAssertGreaterThan(size.height, 0)
+        XCTAssertEqual(routines.activeSessions.map(\.id), [session.id])
+        XCTAssertEqual(routines.active(for: routine)?.completedItemCount, 2)
     }
 
     func testPinnedRoutineFollowsRenameUnpinArchiveAndCompletion() {

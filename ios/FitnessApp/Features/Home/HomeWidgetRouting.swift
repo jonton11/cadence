@@ -94,7 +94,7 @@ final class HomeWidgetRouter: ObservableObject {
 struct HomeWidgetSheet: View {
     let presentation: HomeWidgetRouter.Presentation
     @ObservedObject var router: HomeWidgetRouter
-    @EnvironmentObject private var routines: RoutinesViewModel
+    @ObservedObject var routines: RoutinesViewModel
     @StateObject private var workouts = WorkoutTemplatesViewModel()
 
     var body: some View {

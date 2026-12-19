@@ -1005,7 +1005,7 @@ Count food logged for later today and exclude tomorrow. The web uses the
 same date boundary. Body measurements stop at the current time. On iPhone
 Today, keep the newest of those weights and its date. A muted arrow compares
 today's latest reading with the previous local day's latest reading only when
-both exist and differ at the tenth of a kilogram shown on screen. Keep
+both exist and differ at the precision shown in the selected unit. Keep
 calories consumed separate from active energy. Show a dash for a missing
 reading and retain a recorded zero. When all four are missing, explain that
 food may be unlogged or read access may be off.
@@ -1115,7 +1115,10 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
 
 ### Home
 
-- Show **Resume** first when a workout is active.
+- Below the date and any completion message, show **Health**, **Nutrition**,
+  the pinned routine and the workout, in that order. Omit unavailable cards
+  without leaving gaps. An active workout replaces the suggestion with
+  **Resume** in the same spot.
 - When the server confirms there are no workouts, explain how a saved
   workout works and offer **Create workout**. Keep the journal empty until
   the owner adds something.
@@ -1123,17 +1126,21 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   name, exercise and set counts, **Start** and **Choose another**. Keep the
   primary action beside the workout name when it fits.
   If setup is incomplete, link to the workout library.
-- Below the workout, show the routine pinned on this iPhone, if any.
+- Above the workout, show the routine pinned on this iPhone, if any.
   Offer **Start** or **Resume** with checklist progress. Long-press to unpin.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
   active energy in **Health**. When available, add the latest weight in kg
-  and its measurement date on a separate line below the three readings.
+  by default below the three readings. Show its measurement date only for
+  readings from an earlier local day. Tap anywhere
+  on the weight row to switch between kg and lb. Remember the unit on this
+  iPhone. Convert the original reading locally without changing workout
+  loads, HealthKit, or synced data. VoiceOver names the alternate unit.
   That weight is the newest body-mass sample at or before now, even when it
   is older than today. Beside the value, show a small muted `arrow.up.right`
   or `arrow.down.right` when today's latest sample through now is higher or
   lower than the latest sample on the previous local calendar day after both
-  are rounded to the displayed tenth of a kilogram. Yesterday ends at local
+  are rounded to one decimal place in the selected unit. Yesterday ends at local
   midnight, exclusive, so a midnight sample belongs to the new day. Use the
   phone's calendar so daylight-saving and time-zone changes stay on local
   dates. Samples from the same day do not compare with each other. Show no
@@ -1143,9 +1150,9 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   with the arrow, and does not speak the symbol. Compare on device from
   HealthKit, with no new permission, upload, or card. Give this card and
   **Nutrition** matching labels, values and spacing. Show calories consumed
-  in smaller, muted text at the top right of **Nutrition**. Align protein,
-  carbs and fat with the three readings above. Stack readings when space is
-  tight.
+  in smaller, muted text at the top right of **Nutrition**. Align carbs,
+  fat and protein with the three readings above, in that order.
+  Stack readings when space is tight.
 - Keep downloaded workouts available offline. If the server is unreachable
   and there are no downloaded workouts, explain how to reconnect and retry.
 - Keep the workout as the primary action. Group Rest day, Basketball,

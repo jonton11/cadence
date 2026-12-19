@@ -14,24 +14,40 @@ final class TodayWeightDirectionTests: XCTestCase {
             sample(81.2, today), sample(80.4, yesterday),
         ], now: now, calendar: calendar))
         XCTAssertEqual(higher.kilograms, 81.2)
-        XCTAssertEqual(higher.direction, .up)
-        XCTAssertEqual(higher.direction?.symbolName, "arrow.up.right")
+        XCTAssertEqual(higher.direction(in: .kilograms), .up)
+        XCTAssertEqual(higher.direction(in: .kilograms)?.symbolName, "arrow.up.right")
 
         let lower = try XCTUnwrap(TodayHealth.weight(from: [
             sample(79.2, today), sample(80.4, yesterday),
         ], now: now, calendar: calendar))
-        XCTAssertEqual(lower.direction, .down)
-        XCTAssertEqual(lower.direction?.symbolName, "arrow.down.right")
+        XCTAssertEqual(lower.direction(in: .kilograms), .down)
+        XCTAssertEqual(lower.direction(in: .kilograms)?.symbolName, "arrow.down.right")
 
-        XCTAssertEqual(TodayHealth.kilogramsText(72.34), TodayHealth.kilogramsText(72.26))
+        XCTAssertEqual(TodayHealth.WeightUnit.kilograms.amount(72.34), TodayHealth.WeightUnit.kilograms.amount(72.26))
         XCTAssertNotEqual(72.34, 72.26)
         let visuallySame = try XCTUnwrap(TodayHealth.weight(from: [
             sample(72.34, today), sample(72.26, yesterday),
         ], now: now, calendar: calendar))
-        XCTAssertNil(visuallySame.direction)
-        XCTAssertNil(TodayHealth.direction(today: 72.26, yesterday: 72.34))
-        XCTAssertEqual(TodayHealth.direction(today: 72.36, yesterday: 72.34), .up)
-        XCTAssertEqual(TodayHealth.direction(today: 72.24, yesterday: 72.34), .down)
+        XCTAssertNil(visuallySame.direction(in: .kilograms))
+        XCTAssertEqual(visuallySame.direction(in: .pounds), .up)
+        XCTAssertTrue(visuallySame.rowAccessibilityLabel(in: .pounds).hasSuffix("lb, up from yesterday"))
+    }
+
+    func testWeightToggleUsesOriginalReadingAndDisplayedPrecision() {
+        let kg = TodayHealth.WeightUnit.kilograms
+        let lb = kg.alternate
+        let weight = TodayHealth.Weight(kilograms: 74.3, date: .now, yesterdayKilograms: 74.5)
+        XCTAssertEqual(lb, .pounds)
+        XCTAssertEqual(weight.value(in: lb), 163.8.formatted(.number) + " lb")
+        XCTAssertEqual(weight.value(in: lb.alternate), 74.3.formatted(.number) + " kg")
+        XCTAssertEqual(weight.direction(in: lb), .down)
+        XCTAssertTrue(weight.rowAccessibilityLabel(in: lb).contains(weight.value(in: lb)))
+        let close = TodayHealth.Weight(kilograms: 72.351, date: .now, yesterdayKilograms: 72.349)
+        XCTAssertEqual(close.direction(in: kg), .up)
+        XCTAssertNil(close.direction(in: lb))
+        XCTAssertFalse(close.rowAccessibilityLabel(in: lb).contains("yesterday"))
+        let stale = TodayHealth.Weight(kilograms: 72, date: .now, yesterdayKilograms: nil)
+        XCTAssertNil(stale.direction(in: lb))
     }
 
     func testMultipleSamplesCompareLatestTodayWithLatestYesterday() throws {
@@ -45,7 +61,7 @@ final class TodayWeightDirectionTests: XCTestCase {
         ], now: now, calendar: calendar))
         XCTAssertEqual(weight.kilograms, 83.4)
         XCTAssertEqual(weight.date, try date(calendar, 2026, 6, 15, 16))
-        XCTAssertEqual(weight.direction, .up)
+        XCTAssertEqual(weight.direction(in: .kilograms), .up)
 
         let lower = try XCTUnwrap(TodayHealth.weight(from: [
             sample(78.2, try date(calendar, 2026, 6, 15, 16)),
@@ -53,7 +69,7 @@ final class TodayWeightDirectionTests: XCTestCase {
             sample(80.5, try date(calendar, 2026, 6, 14, 20)),
         ], now: now, calendar: calendar))
         XCTAssertEqual(lower.kilograms, 78.2)
-        XCTAssertEqual(lower.direction, .down)
+        XCTAssertEqual(lower.direction(in: .kilograms), .down)
     }
 
     func testMissingYesterdayTodayOrOlderReadingOmitsTheArrow() throws {
@@ -68,21 +84,21 @@ final class TodayWeightDirectionTests: XCTestCase {
         ], now: now, calendar: calendar))
         XCTAssertEqual(missingYesterday.kilograms, 81)
         XCTAssertEqual(missingYesterday.date, today)
-        XCTAssertNil(missingYesterday.direction)
+        XCTAssertNil(missingYesterday.direction(in: .kilograms))
 
         let missingToday = try XCTUnwrap(TodayHealth.weight(from: [
             sample(80.2, yesterday), sample(79, twoDaysAgo),
         ], now: now, calendar: calendar))
         XCTAssertEqual(missingToday.kilograms, 80.2)
         XCTAssertEqual(missingToday.date, yesterday)
-        XCTAssertNil(missingToday.direction)
+        XCTAssertNil(missingToday.direction(in: .kilograms))
 
         let stale = try XCTUnwrap(TodayHealth.weight(from: [
             sample(78.5, twoDaysAgo),
         ], now: now, calendar: calendar))
         XCTAssertEqual(stale.kilograms, 78.5)
         XCTAssertEqual(stale.date, twoDaysAgo)
-        XCTAssertNil(stale.direction)
+        XCTAssertNil(stale.direction(in: .kilograms))
 
         XCTAssertNil(TodayHealth.weight(from: [], now: now, calendar: calendar))
     }
@@ -107,7 +123,7 @@ final class TodayWeightDirectionTests: XCTestCase {
         ], now: now, calendar: calendar))
         XCTAssertEqual(weight.kilograms, 81.2)
         XCTAssertEqual(weight.date, now)
-        XCTAssertEqual(weight.direction, .up)
+        XCTAssertEqual(weight.direction(in: .kilograms), .up)
 
         let midnight = try XCTUnwrap(TodayHealth.weight(from: [
             sample(81.2, startToday),
@@ -115,7 +131,7 @@ final class TodayWeightDirectionTests: XCTestCase {
         ], now: now, calendar: calendar))
         XCTAssertEqual(midnight.kilograms, 81.2)
         XCTAssertEqual(midnight.date, startToday)
-        XCTAssertNil(midnight.direction)
+        XCTAssertNil(midnight.direction(in: .kilograms))
 
         let onlyFuture = TodayHealth.weight(from: [
             sample(99, now.addingTimeInterval(1)),
@@ -139,7 +155,7 @@ final class TodayWeightDirectionTests: XCTestCase {
             sample(60, short.start.addingTimeInterval(-3600)),
         ], now: morningAfterShort, calendar: calendar))
         XCTAssertEqual(spring.kilograms, 82)
-        XCTAssertEqual(spring.direction, .up)
+        XCTAssertEqual(spring.direction(in: .kilograms), .up)
 
         let duringShort = short.start.addingTimeInterval(10 * 3600)
         let sameShortDay = try XCTUnwrap(TodayHealth.weight(from: [
@@ -148,7 +164,7 @@ final class TodayWeightDirectionTests: XCTestCase {
             sample(80, short.start.addingTimeInterval(-5 * 3600)),
         ], now: duringShort, calendar: calendar))
         XCTAssertEqual(sameShortDay.kilograms, 83)
-        XCTAssertEqual(sameShortDay.direction, .up)
+        XCTAssertEqual(sameShortDay.direction(in: .kilograms), .up)
 
         let morningAfterLong = long.end.addingTimeInterval(10 * 3600)
         let fall = try XCTUnwrap(TodayHealth.weight(from: [
@@ -157,14 +173,14 @@ final class TodayWeightDirectionTests: XCTestCase {
             sample(70, long.start.addingTimeInterval(1.5 * 3600)),
         ], now: morningAfterLong, calendar: calendar))
         XCTAssertEqual(fall.kilograms, 82)
-        XCTAssertEqual(fall.direction, .up)
+        XCTAssertEqual(fall.direction(in: .kilograms), .up)
 
         let midnight = try XCTUnwrap(TodayHealth.weight(from: [
             sample(83, long.end),
             sample(81, long.start.addingTimeInterval(2.5 * 3600)),
         ], now: morningAfterLong, calendar: calendar))
         XCTAssertEqual(midnight.date, long.end)
-        XCTAssertEqual(midnight.direction, .up)
+        XCTAssertEqual(midnight.direction(in: .kilograms), .up)
     }
 
     func testTimeZoneChangesWhichLocalDayIsCompared() throws {
@@ -181,11 +197,11 @@ final class TodayWeightDirectionTests: XCTestCase {
         ]
         let inTokyo = try XCTUnwrap(TodayHealth.weight(from: samples, now: now, calendar: tokyo))
         XCTAssertEqual(inTokyo.kilograms, 82)
-        XCTAssertEqual(inTokyo.direction, .up)
+        XCTAssertEqual(inTokyo.direction(in: .kilograms), .up)
 
         let inVancouver = try XCTUnwrap(TodayHealth.weight(from: samples, now: now, calendar: vancouver))
         XCTAssertEqual(inVancouver.kilograms, 82)
-        XCTAssertNil(inVancouver.direction)
+        XCTAssertNil(inVancouver.direction(in: .kilograms))
     }
 
     func testUnreadableOrDisabledHealthShowsNoArrow() async throws {
@@ -199,7 +215,7 @@ final class TodayWeightDirectionTests: XCTestCase {
             from: samples, now: now, calendar: calendar, yesterdayUnreadable: true
         ))
         XCTAssertEqual(yesterdayFailed.kilograms, 82)
-        XCTAssertNil(yesterdayFailed.direction)
+        XCTAssertNil(yesterdayFailed.direction(in: .kilograms))
 
         XCTAssertNil(TodayHealth.weight(
             from: samples, now: now, calendar: calendar, latestUnreadable: true
@@ -212,22 +228,34 @@ final class TodayWeightDirectionTests: XCTestCase {
         XCTAssertNil(disabled.weight)
     }
 
+    func testWeightDateAppearsOnlyAfterTheLocalDayChanges() throws {
+        let calendar = try vancouver()
+        let evening = try date(calendar, 2026, 6, 15, 23, 59)
+        let morning = try date(calendar, 2026, 6, 15, 8)
+        let midnight = try date(calendar, 2026, 6, 16, 0)
+        let weight = TodayHealth.Weight(kilograms: 75, date: evening, yesterdayKilograms: nil)
+        XCTAssertEqual(weight.rowTitle(on: morning, calendar: calendar), "Weight")
+        XCTAssertEqual(weight.rowTitle(on: midnight, calendar: calendar), "Weight · \(weight.measurementDateText)")
+        let nextDay = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: evening))
+        XCTAssertTrue(weight.rowAccessibilityLabel(in: .pounds, on: nextDay).contains(weight.measurementDateText))
+    }
+
     func testVoiceOverAnnouncesDirectionOnlyWhenTheArrowIsShown() throws {
         let calendar = try vancouver()
         let day = try date(calendar, 2026, 6, 15, 8)
-        let up = TodayHealth.Weight(kilograms: 81.44, date: day, direction: .up)
-        XCTAssertEqual(up.valueAccessibilityLabel, "\(TodayHealth.kilogramsText(81.44)) kg, up from yesterday")
-        XCTAssertEqual(up.rowAccessibilityLabel.components(separatedBy: "up from yesterday").count, 2)
-        XCTAssertFalse(up.rowAccessibilityLabel.localizedCaseInsensitiveContains("arrow"))
-        XCTAssertTrue(up.rowAccessibilityLabel.contains(up.measurementDateText))
+        let up = TodayHealth.Weight(kilograms: 81.44, date: day, yesterdayKilograms: 80)
+        XCTAssertTrue(up.rowAccessibilityLabel(in: .kilograms).hasSuffix("\(TodayHealth.WeightUnit.kilograms.amount(81.44)) kg, up from yesterday"))
+        XCTAssertEqual(up.rowAccessibilityLabel(in: .kilograms).components(separatedBy: "up from yesterday").count, 2)
+        XCTAssertFalse(up.rowAccessibilityLabel(in: .kilograms).localizedCaseInsensitiveContains("arrow"))
+        XCTAssertFalse(up.rowAccessibilityLabel(in: .kilograms, on: day).contains(up.measurementDateText))
 
-        let down = TodayHealth.Weight(kilograms: 79.1, date: day, direction: .down)
-        XCTAssertTrue(down.valueAccessibilityLabel.hasSuffix("down from yesterday"))
-        XCTAssertFalse(down.rowAccessibilityLabel.localizedCaseInsensitiveContains("arrow"))
+        let down = TodayHealth.Weight(kilograms: 79.1, date: day, yesterdayKilograms: 81)
+        XCTAssertTrue(down.rowAccessibilityLabel(in: .kilograms).hasSuffix("down from yesterday"))
+        XCTAssertFalse(down.rowAccessibilityLabel(in: .kilograms).localizedCaseInsensitiveContains("arrow"))
 
-        let unchanged = TodayHealth.Weight(kilograms: 80, date: day, direction: nil)
-        XCTAssertFalse(unchanged.rowAccessibilityLabel.localizedCaseInsensitiveContains("yesterday"))
-        XCTAssertEqual(unchanged.valueAccessibilityLabel, "\(TodayHealth.kilogramsText(80)) kg")
+        let unchanged = TodayHealth.Weight(kilograms: 80, date: day, yesterdayKilograms: nil)
+        XCTAssertFalse(unchanged.rowAccessibilityLabel(in: .kilograms).localizedCaseInsensitiveContains("yesterday"))
+        XCTAssertEqual(unchanged.value(in: .kilograms), "\(TodayHealth.WeightUnit.kilograms.amount(80)) kg")
     }
 
     @MainActor
@@ -236,16 +264,16 @@ final class TodayWeightDirectionTests: XCTestCase {
         let today = try date(calendar, 2026, 6, 15, 8)
         let staleDay = try date(calendar, 2026, 6, 13, 8)
         let cases: [(String, TodayHealth.Weight, CGFloat, DynamicTypeSize)] = [
-            ("up", .init(kilograms: 81.4, date: today, direction: .up), 390, .large),
-            ("down", .init(kilograms: 79.6, date: today, direction: .down), 390, .large),
-            ("unchanged", .init(kilograms: 80.2, date: today, direction: nil), 390, .large),
-            ("stale", .init(kilograms: 80.8, date: staleDay, direction: nil), 390, .large),
-            ("up-narrow-large-text", .init(kilograms: 81.4, date: today, direction: .up), 280, .accessibility2),
+            ("up", .init(kilograms: 81.4, date: today, yesterdayKilograms: 80), 390, .large),
+            ("down", .init(kilograms: 79.6, date: today, yesterdayKilograms: 81), 390, .large),
+            ("unchanged", .init(kilograms: 80.2, date: today, yesterdayKilograms: nil), 390, .large),
+            ("stale", .init(kilograms: 80.8, date: staleDay, yesterdayKilograms: nil), 390, .large),
+            ("up-narrow-large-text", .init(kilograms: 81.4, date: today, yesterdayKilograms: 80), 280, .accessibility2),
         ]
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         for item in cases {
             let health = TodayHealth(steps: 8432, sleepMinutes: 7 * 60 + 24, activeCalories: 418, weight: item.1)
-            let image = snapshot(card(health, width: item.2, typeSize: item.3), width: item.2).image
+            let image = snapshot(card(health, day: today, width: item.2, typeSize: item.3), width: item.2).image
             let attachment = XCTAttachment(image: image)
             attachment.name = "today-weight-\(item.0)"
             attachment.lifetime = .keepAlways
@@ -272,8 +300,8 @@ final class TodayWeightDirectionTests: XCTestCase {
         TodayHealth.BodyMassSample(kilograms: kilograms, end: end)
     }
 
-    private func card(_ health: TodayHealth, width: CGFloat, typeSize: DynamicTypeSize) -> some View {
-        TodayHealthTiles(health: health)
+    private func card(_ health: TodayHealth, day: Date, width: CGFloat, typeSize: DynamicTypeSize) -> some View {
+        TodayHealthTiles(health: health, day: day)
             .environment(\.dynamicTypeSize, typeSize)
             .environment(\.colorScheme, .light)
             .frame(width: width)

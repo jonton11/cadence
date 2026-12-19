@@ -51,10 +51,9 @@ struct HomeView: View {
                               systemImage: "checkmark.circle")
                             .foregroundStyle(FitnessPalette.accent).font(.subheadline)
                     }
-                    training
-                    if let message = workoutViewModel.errorMessage {
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(FitnessPalette.danger)
+                    if healthEnabled { TodayHealthTiles(health: health, day: date) }
+                    if healthEnabled, nutritionEnabled, let nutrition {
+                        NutritionCard(nutrition: nutrition)
                     }
                     if let routine = routines.pinned {
                         pinnedRoutine(routine)
@@ -62,9 +61,10 @@ struct HomeView: View {
                             Text(error).font(.footnote).foregroundStyle(FitnessPalette.danger)
                         }
                     }
-                    if healthEnabled { TodayHealthTiles(health: health) }
-                    if healthEnabled, nutritionEnabled, let nutrition {
-                        NutritionCard(nutrition: nutrition)
+                    training
+                    if let message = workoutViewModel.errorMessage {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(FitnessPalette.danger)
                     }
                     journalActions
                 }

@@ -1,9 +1,7 @@
 # Cadence iOS
 
-SwiftUI iPhone client for the personal fitness app.
-
-The app includes workout templates, local-first workout execution, workout
-history, and exercise management.
+Use the SwiftUI iPhone app to log workouts, follow routine checklists and
+check your daily Health and nutrition totals, even while the Mac sleeps.
 
 ## Sign in and sign out
 
@@ -26,9 +24,30 @@ and opt back into Health Sync if desired. Signing out keeps local workout data.
 To change the server address, finish active workouts and sync pending changes
 on the original server first. Do not uninstall the app while changes are pending.
 
-## Today and offline Health
+## Customize Today
 
-The Health card includes the latest weight and date when available.
+On **Home**, tap the sliders beside the title to open **Edit Today**.
+Drag sections to reorder them or turn them off, then tap **Save**.
+**Reset to Default** restores the original order and visibility when saved.
+Hiding a section keeps its data and settings. **Resume workout** stays
+available during an active session.
+
+Tap **Rotation** to arrange workouts and choose the next one. You can add
+the same workout more than once. Completing the next workout advances the
+rotation on this iPhone, even offline. Logging a rest day leaves it in place.
+
+## Home Screen widgets
+
+Add **Workout** to see the next workout or tap through to enter reps for
+the next set during a session. **Pinned routine** opens the active
+checklist or takes you to the routine list. Both use data saved on the
+phone. If the widget looks out of date, open Cadence to check progress.
+
+## Offline Health
+
+Tap your weight to switch between kg and lb. An arrow compares today's
+weight with yesterday's when both readings are available and differ at
+the displayed precision. An older reading includes its date.
 You can check Today while the Mac sleeps. If an upload times out, leave
 Cadence open or return to it once the Mac wakes. Cadence retries changes
 since the last confirmed upload. Meals logged for later today count
@@ -55,8 +74,8 @@ is empty, tap **Create exercise** and enter a name. Muscle groups are
 optional. Set the reps and number of sets for each exercise. Use **Select
 another exercise** to include more movements. Save and tap **Start** on Home or in Workouts.
 
-In Exercises, use **Muscle group** to filter by primary or secondary muscle.
-Choose **All** to clear the filter. You can also add exercises in the web
+In Exercises, tap a muscle group tag to filter by primary or secondary muscle.
+Tap it again or choose **All** to clear the filter. You can also add exercises in the web
 editor. Reopen the workout builder to load the latest list. Logging rest,
 sports and recovery is available under **Log rest or other movement**
 on Home.

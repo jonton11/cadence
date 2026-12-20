@@ -35,7 +35,7 @@ to a template leave a workout already in progress intact.
 
 ## What the simulator verified
 
-The [iOS workout queue review](https://github.com/jonton11/fitness-app/pull/57)
+The [iOS workout queue review](https://github.com/jonton11/cadence/pull/57)
 includes screenshots from a simulator connected to a local Rails API and
 PostgreSQL 17. With the API unreachable, two completed workouts, a cancellation
 and a fourth active workout survived a full app restart. After reconnection

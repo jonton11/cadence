@@ -1,24 +1,24 @@
 # Cadence
 
-Cadence is a personal training instrument and journal for one person. The iPhone app is for the workout in front of you: the suggested session, the current exercise, and the set you are logging. The web app is for the program around that workout: templates, routines, exercises, history, and the health readings synced from the phone.
+Cadence is a single-user training journal. Plan workouts and routines on the web, then log sets on your iPhone, even when the server is asleep.
 
 Both clients use the same Rails API. Rails calculates progression and the next session's targets. Once templates are cached, the iPhone can finish several workouts offline and sync them later. Until the next sync and template refresh, the phone uses the last downloaded targets.
 
 ## iPhone
 
-| Home | Active workout |
+| Today | Active workout |
 |:---:|:---:|
-| <img src="docs/screenshots/ios-after-home-light.png" width="220" alt="Home with Upper A suggested, a start button, and recent basketball and recovery activities"> | <img src="docs/screenshots/ios-after-active-light.png" width="220" alt="Bench press ready for set 3, showing 80 kg × 8–10 reps, with Log Set at the bottom"> |
+| <img src="https://github.com/user-attachments/assets/308ff55e-e38e-40c8-a07e-4759f0d497e6" width="220" alt="Today with Health, Nutrition, a pinned morning routine and the next Upper Body workout"> | <img src="docs/screenshots/ios-reps-working.png" width="220" alt="Incline dumbbell press with previous results, two sets logged and a rest timer running"> |
 
-Home leads with the next workout, or the one already underway. During a session the current exercise stays on screen with the prescribed load and reps for the set you are on. Log Set records what you performed, then the phone times the rest. Logging an activity and opening history stay one tap away.
+Use **Edit Today** to reorder or hide Health, Nutrition, your pinned routine and the next workout. A workout in progress always offers **Resume**. You can also open a workout or pinned routine from a Home Screen widget.
+
+During a workout, compare each set with **Last time** and tap the reps you did. Cadence saves the set on the phone and starts the rest timer. If equipment is busy, tap **Swap** before logging the first set. See the [iPhone guide](ios/README.md) for corrections and offline sync.
 
 ## Web
 
-| Templates | History | Health |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/web-after-workouts-light.png" width="280" alt="Upper A template with bench press and lat pulldown slots, loads, and set prescriptions"> | <img src="docs/screenshots/web-after-history-light.png" width="280" alt="A completed Upper A session with bench press and lat pulldown sets"> | <img src="docs/screenshots/web-after-health-light.png" width="280" alt="Health readings for weight, body fat, steps, energy, sleep, and resting heart rate"> |
+<img src="docs/screenshots/cadence-web.png" width="820" alt="Cadence web dashboard with the last synced workout, daily Health readings and nutrition totals">
 
-The web app is where the program is edited and reviewed. A workout template is the plan for one session: ordered slots, substitutes, prescriptions, and progression increments. A routine is a separate ordered list of exercises with its own targets. History shows the sets that were logged. Health shows the readings already synced from Apple Health.
+**Today** shows the last synced workout and daily Health and nutrition totals. Build templates with sets, substitutes and progression increments, or create a routine with a checklist. Use **History** to review logged sets and **Health** to explore trends.
 
 These screens use fictional training and health data.
 
@@ -50,7 +50,7 @@ The Rails API serves `http://localhost:3000/api/v1/health`.
 Exercise management endpoints are available under `http://localhost:3000/api/v1/exercises`.
 Workout template endpoints are available under `http://localhost:3000/api/v1/workout_templates`.
 
-The web app serves `http://localhost:5173`, proxies `/api` requests to Rails, and opens on workout templates.
+The web app serves `http://localhost:5173`, proxies `/api` requests to Rails, and opens on **Today** after sign-in.
 
 ## Exercise Library
 

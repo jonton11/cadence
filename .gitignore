@@ -79,7 +79,7 @@ build-iPhoneSimulator/
 #
 # vendor/Pods/
 
-# PR media goes on GitHub. Existing tracked screenshots remain available.
+# Attach review media to the PR. Keep only images used by the documentation in Git.
 /docs/screenshots/
 
 ## Documentation cache and generated files:

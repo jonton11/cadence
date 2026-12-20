@@ -1,7 +1,6 @@
 # Cadence — Product specification
 
 This specification is the source of truth for a single-user fitness journal.
-Mockups provide visual references.
 
 Spreadsheet import is out of scope. Moving an existing
 installation must preserve its database and any unsynced phone records.
@@ -140,7 +139,7 @@ production verification and manual recovery.
 Use a monorepo.
 
 ```text
-fitness/
+cadence/
 ├── api/                 # Rails
 ├── web/                 # React + TypeScript + Vite
 ├── ios/                 # SwiftUI project
@@ -148,11 +147,13 @@ fitness/
 │   ├── SPEC.md
 │   ├── DEPLOYMENT.md
 │   ├── decisions/
-│   └── mockups/
+│   ├── mockups/
+│   └── screenshots/
 ├── deployment/
 │   ├── caddy/
 │   ├── scripts/
-│   └── backup/
+│   ├── backup/
+│   └── systemd/
 ├── docker-compose.yml
 ├── compose.production.yml
 ├── .github/
@@ -2061,38 +2062,16 @@ Private networking still requires application authentication and TLS.
 
 ---
 
-## 47. Mockups
+## 47. Visual references
 
-Mockups are visual references.
+See the [README](../README.md) for examples of Today and workout logging.
+The [nutrition comparison](mockups/nutrition-options.png) and
+[chosen layout](screenshots/nutrition-today.png) illustrate the design
+decision to keep calories muted and align the three macros. They predate
+the current section and macro order.
 
-Recommended filenames:
-
-```text
-00-overview.png
-01-home.png
-02-workout-templates.png
-03-create-workout-template.png
-04-edit-exercise-in-template.png
-05-exercise-library.png
-06-archive-exercise.png
-07-start-workout.png
-08-active-set-tracking.png
-09-swap-exercise.png
-10-add-new-substitute.png
-11-log-other-activities.png
-12-history-and-suggestions.png
-```
-
-Use them for:
-
-- hierarchy;
-- density;
-- interaction intent;
-- rough visual language.
-
-Do not treat generated placeholder text, exact spacing, or every pixel as a requirement.
-
-If mockup and this document disagree, **this document wins**.
+Use these examples for hierarchy and spacing. Follow the behavior and
+ordering in this specification when older images differ.
 
 ---
 

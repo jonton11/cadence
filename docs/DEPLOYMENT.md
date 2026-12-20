@@ -1,6 +1,6 @@
-# Hosting Fitness
+# Hosting Cadence
 
-Fitness runs as a Rails API, a PostgreSQL database and a static React build.
+Cadence runs as a Rails API, a PostgreSQL database and a static React build.
 The iPhone and browser use the same API. Choose where these run and how
 devices reach them without changing the application code.
 
@@ -13,6 +13,21 @@ the iPhone can keep training from cached plans. The browser, Health uploads
 and updated progression targets need the server. When the host returns,
 refresh Workouts to send pending sessions and fetch the latest plans.
 Check the last successful off-host backup after any long period asleep.
+
+## Repository address
+
+The upstream repository is [jonton11/cadence](https://github.com/jonton11/cadence).
+For an existing upstream checkout, keep the checkout and update `origin`
+using the same protocol you used to clone it. Forks should keep their own
+remote.
+
+| Protocol | Run one command |
+| --- | --- |
+| SSH | `git remote set-url origin git@github.com:jonton11/cadence.git` |
+| HTTPS | `git remote set-url origin https://github.com/jonton11/cadence.git` |
+
+Run `git fetch origin main` to check access. Keep the existing Compose project
+name and volume names so Docker continues to use the same database.
 
 ## Release contents
 

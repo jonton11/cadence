@@ -1,6 +1,6 @@
 # Reference deployment on an Oracle Cloud VM
 
-This runbook describes one way to host Fitness. For other environments,
+This runbook describes one way to host Cadence. For other environments,
 start with the [hosting requirements](../docs/DEPLOYMENT.md). The
 [hosting decision](../docs/decisions/001-hosting-strategy.md) explains the
 cost, availability and privacy goals behind this example.
@@ -136,12 +136,17 @@ database credentials:
 
 ```sh
 FITNESS_PRODUCTION_SSH_TARGET=fitness-production
-FITNESS_DEPLOY_REPOSITORY_URL=https://github.com/replace-with-owner/fitness-app.git
+FITNESS_DEPLOY_REPOSITORY_URL=https://github.com/jonton11/cadence.git
 ```
 
 ```sh
 chmod 600 ~/.config/fitness-app/operator.env
 ```
+
+For an existing deployment that tracks upstream, update only the repository
+URL in `operator.env`. Keep the existing SSH target, service account, data
+directories and Compose project name. If deploying a fork, use its public
+HTTPS clone URL instead.
 
 Application and database secrets remain in
 `/etc/fitness-app/production.env` on the production host. The SSH private key

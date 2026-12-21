@@ -196,6 +196,7 @@ final class ConnectionSettingsViewModel: ObservableObject {
             errorMessage = "Couldn’t remove your saved sign-in. Try again."
             return
         }
+        DailyCheckIn.shared.signOut()
         HomeWidgetPublisher.clearShared()
         storedCredentials = nil
         password = ""

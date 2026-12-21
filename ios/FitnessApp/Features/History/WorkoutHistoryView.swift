@@ -3,7 +3,7 @@ import SwiftUI
 struct WorkoutHistoryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel = WorkoutHistoryViewModel()
-    @EnvironmentObject private var restDays: RestDayJournal
+    @EnvironmentObject private var activities: ActivityJournal
 
     var body: some View {
         NavigationStack {
@@ -26,31 +26,33 @@ struct WorkoutHistoryView: View {
                 }
 
                 Section {
-                    if restDays.readFailed {
-                        Label("Couldn’t open saved rest days", systemImage: "exclamationmark.triangle")
-                    } else if let latest = restDays.entries.first {
+                    if activities.readFailed {
+                        Label("Couldn’t open saved entries", systemImage: "exclamationmark.triangle")
+                    } else if let latest = activities.entries.first {
                         NavigationLink {
-                            List(restDays.entries) { day in
+                            List(activities.entries) { day in
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Label(day.date.formatted(date: .long, time: .omitted), systemImage: "checkmark.circle.fill")
+                                    Label(day.kind.title, systemImage: day.kind.systemImage)
+                                    Text(day.date.formatted(date: .long, time: .omitted))
+                                        .font(.subheadline).foregroundStyle(.secondary)
                                     if let notes = day.notes { Text(notes) }
                                     if day.pending {
-                                        Text(restDays.needsAttention ? "Sync needs attention" : "Saved on iPhone · Sync pending")
+                                        Text(activities.needsAttention ? "Sync needs attention" : "Saved on iPhone · Sync pending")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }
-                            .navigationTitle("Rest days")
-                            .refreshable { await restDays.sync() }
+                            .navigationTitle("Rest & movement")
+                            .refreshable { await activities.sync() }
                         } label: {
                             Label {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Rest days").font(.headline)
+                                    Text("Rest & movement").font(.headline)
                                     Text(latest.date.formatted(date: .long, time: .omitted))
                                         .font(.subheadline).foregroundStyle(.secondary)
                                 }
                             } icon: {
-                                Image(systemName: "moon.zzz").foregroundStyle(FitnessPalette.accent)
+                                Image(systemName: latest.kind.systemImage).foregroundStyle(FitnessPalette.accent)
                             }
                         }
                     }
@@ -98,9 +100,9 @@ struct WorkoutHistoryView: View {
                 }
             }
             .overlay {
-                if restDays.entries.isEmpty && !restDays.readFailed && viewModel.isLoading && viewModel.entries.isEmpty && viewModel.cancellationSyncState == nil {
+                if activities.entries.isEmpty && !activities.readFailed && viewModel.isLoading && viewModel.entries.isEmpty && viewModel.cancellationSyncState == nil {
                     ProgressView()
-                } else if restDays.entries.isEmpty && !restDays.readFailed && !viewModel.isLoading &&
+                } else if activities.entries.isEmpty && !activities.readFailed && !viewModel.isLoading &&
                             viewModel.entries.isEmpty &&
                             viewModel.cancellationSyncState == nil &&
                             viewModel.errorMessage == nil && !viewModel.isOffline {

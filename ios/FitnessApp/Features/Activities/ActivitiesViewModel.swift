@@ -157,24 +157,36 @@ private extension String {
     }
 }
 
-// A rest day completes a calendar day, never a workout or a rotation step.
+// Keep every manual entry durable until Rails acknowledges its client ID.
 @MainActor
-final class RestDayJournal: ObservableObject {
+final class ActivityJournal: ObservableObject {
     struct Entry: Codable, Equatable, Identifiable {
         let id: UUID
         let date: Date
         let notes: String?
         var pending: Bool
 
+        // Missing fields are rest days from the original offline journal.
+        var movement: ActivityKind?
+        var endedAt: Date?
+        var focusTags: [String]?
+        var kind: ActivityKind { movement ?? .restDay }
+
         func matches(_ activity: Activity) -> Bool {
             guard let recorded = activity.startedAt.workoutHistoryDate else { return false }
-            return id == activity.id && activity.kind == .restDay &&
+            if kind != .restDay {
+                guard activity.focusTags == (focusTags ?? []) else { return false }
+                if let endedAt {
+                    guard let end = activity.endedAt?.workoutHistoryDate, abs(end.timeIntervalSince(endedAt)) < 1 else { return false }
+                } else if activity.endedAt != nil { return false }
+            }
+            return id == activity.id && activity.kind == kind &&
                 abs(recorded.timeIntervalSince(date)) < 1 && notes == activity.notes
         }
 
         var payload: ActivityCreatePayload {
-            ActivityCreatePayload(id: id, kind: .restDay, startedAt: date.apiTimestamp,
-                                  endedAt: nil, notes: notes, focusTags: [])
+            ActivityCreatePayload(id: id, kind: kind, startedAt: date.apiTimestamp,
+                                  endedAt: endedAt?.apiTimestamp, notes: notes, focusTags: focusTags ?? [])
         }
     }
 
@@ -201,22 +213,28 @@ final class RestDayJournal: ObservableObject {
     func merge(_ activities: [Activity]) throws {
         guard !readFailed else { return }
         var updated = entries
-        for activity in activities where activity.kind == .restDay {
+        for activity in activities {
             guard let date = activity.startedAt.workoutHistoryDate else { continue }
             if let index = updated.firstIndex(where: { $0.id == activity.id }) {
                 guard updated[index].pending, updated[index].matches(activity) else { continue }
                 updated[index].pending = false
             } else {
-                updated.append(Entry(id: activity.id, date: date, notes: activity.notes, pending: false))
+                updated.append(Entry(id: activity.id, date: date, notes: activity.notes, pending: false,
+                                     movement: activity.kind, endedAt: activity.endedAt?.workoutHistoryDate,
+                                     focusTags: activity.focusTags))
             }
         }
         if updated != entries { try commit(updated) }
     }
 
-    convenience init() {
+    static var scope: String {
         let owner = APICredentialsStorage.rememberedUser?.id.uuidString ?? "local"
         let server = APICredentialsStorage.rememberedServer?.absoluteString ?? "local"
-        self.init(database: .shared, scope: server + ":" + owner) { payload in
+        return server + ":" + owner
+    }
+
+    convenience init() {
+        self.init(database: .shared, scope: Self.scope) { payload in
             try await ActivityAPIClient.live.createActivity(payload: payload)
         }
     }
@@ -236,25 +254,31 @@ final class RestDayJournal: ObservableObject {
     }
 
     func entry(on date: Date, calendar: Calendar = .current) -> Entry? {
-        entries.first { calendar.isDate($0.date, inSameDayAs: date) }
+        entries.first { $0.kind == .restDay && calendar.isDate($0.date, inSameDayAs: date) }
     }
 
     func record(_ draft: ActivityDraft) -> String? {
-        guard draft.kind == .restDay, !readFailed else { return "Couldn’t open your saved rest days." }
-        guard !entries.contains(where: { $0.id == draft.id }), entry(on: draft.startedAt) == nil else { return "A rest day is already logged for this date." }
-        let day = Entry(id: draft.id, date: draft.startedAt, notes: draft.notes.trimmedOrNil, pending: true)
+        guard !readFailed else { return "Couldn’t open your saved entries." }
+        guard !entries.contains(where: { $0.id == draft.id }) else { return "Already saved." }
+        if draft.kind == .restDay, entry(on: draft.startedAt) != nil {
+            return "A rest day is already logged for this date."
+        }
+        let day = Entry(id: draft.id, date: draft.startedAt, notes: draft.notes.trimmedOrNil, pending: true,
+                        movement: draft.kind, endedAt: draft.endedAt, focusTags: draft.focusTags.uniqueCommaSeparatedValues)
         do {
             try commit(entries + [day])
             return nil
         } catch {
-            return "Couldn’t save this rest day on your iPhone. Try again."
+            return "Couldn’t save this entry on your iPhone. Try again."
         }
     }
 
     private func commit(_ updated: [Entry]) throws {
         let pending = updated.filter(\.pending)
-        let recent = updated.filter { !$0.pending }.sorted { $0.date > $1.date }.prefix(100)
-        let sorted = (pending + recent).sorted { $0.date > $1.date }
+        let recent = updated.filter { !$0.pending }.sorted { $0.date > $1.date }
+        let rest = recent.filter { $0.kind == .restDay }.prefix(100)
+        let movement = recent.filter { $0.kind != .restDay }.prefix(100)
+        let sorted = (pending + rest + movement).sorted { $0.date > $1.date }
         try database.save(JSONEncoder().encode(sorted), forKey: key)
         entries = sorted
     }
@@ -279,6 +303,9 @@ final class RestDayJournal: ObservableObject {
                 updated[index].pending = false
                 try commit(updated)
             } catch is URLError {
+                return
+            } catch ActivityAPIError.requestFailed(let status) where status == 429 || status >= 500 {
+                // A temporarily unavailable server needs a retry, not user intervention.
                 return
             } catch {
                 if !Task.isCancelled { needsAttention = true }

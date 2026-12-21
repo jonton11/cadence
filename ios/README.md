@@ -36,6 +36,20 @@ Tap **Rotation** to arrange workouts and choose the next one. You can add
 the same workout more than once. Completing the next workout advances the
 rotation on this iPhone, even offline. Logging a rest day leaves it in place.
 
+## Daily check-in
+
+Open **Settings → Notifications**, turn on **Daily check-in** and allow
+notifications. Pick a local time (8 PM by default). Cadence reminds you once
+if you haven't finished a workout or routine or logged rest or movement.
+A workout in progress silences today's reminder. Apple Health readings
+don't count. Entries saved offline count immediately.
+
+Tap the notification to open Today, or hold it to **Log rest day** or
+**Log other movement**. The first saves after unlocking. The second opens
+a form. Check **History → Rest & movement** to see pending uploads. Open
+Cadence when the Mac is reachable to sync. The phone keeps up to 45 days
+of reminders scheduled and refills them when you open the app.
+
 ## Home Screen widgets
 
 Add **Workout** to see the next workout or tap through to enter reps for

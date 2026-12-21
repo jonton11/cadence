@@ -853,7 +853,7 @@ notes override (optional)
 - progressive overload is not assumed;
 - emphasize form, mobility, consistency, and completion;
 - routine UI can behave like a checklist;
-- no built-in reminder system in v1.
+- no routine-specific reminders. Completing a routine counts toward the daily check-in.
 
 Example:
 
@@ -871,7 +871,7 @@ Daily Rehab
 ## 22. Activities
 
 On iPhone, saving a rest day completes the selected local calendar day.
-Confirm it on Today and under History → Rest days. A completed workout
+Confirm it on Today and under History → Rest & movement. A completed workout
 also gets a checkmark on Today. Rest creates no workout, sets or progression
 results and never advances the rotation. A workout remains available.
 
@@ -880,7 +880,29 @@ the form. Reject duplicates already known for that date. Keep all unsent
 days across restarts, scoped to this server and owner. Retry in the
 foreground and on refresh, using the same activity ID. Reconcile recent
 server activities by ID and keep up to 100 confirmed rest days on the
-phone. Other movement types still require a connection.
+phone, plus up to 100 confirmed movement entries. Basketball, recovery and
+other movement follow the same local-first path, including their end times
+and muscle groups. Allow multiple movements per date.
+
+### Daily check-in on iPhone
+
+Offer one opt-in reminder in Settings → Notifications, defaulting to 8 PM
+local time. Only request alert and sound permission when enabled. Schedule
+one local request per date for the next 45 days, refreshed on foreground,
+significant clock changes and local journal updates. Offline delivery needs
+no server connection. After a longer absence, opening Cadence refills the
+schedule. Never send a catch-up ping for a missed time.
+
+Cancel the reminder and clear the delivered notification when the phone
+knows about a completed workout, completed routine, rest day or manual
+movement for that date. Pending uploads count. Suppress today's ping while
+a workout is active. Health readings and canceled workouts do not count.
+A change made on the Mac can only count after the iPhone learns about it.
+
+Tap to open Today. Long-press for **Log rest day** (requires unlock, saves
+locally without opening the app) or **Log other movement** (opens the
+existing form). Keep the original date for a late response. Dismissing
+has no side effects. Disable and clear reminders on sign-out.
 
 Support simple non-set-based activities:
 

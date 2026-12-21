@@ -4622,7 +4622,7 @@ final class FitnessAppTests: XCTestCase {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let draft = ActivityDraft(kind: .restDay, startedAt: date, notes: "  Easy day ")
         var calls: [UUID] = []
-        let first = RestDayJournal(database: database, scope: "owner") { payload in
+        let first = ActivityJournal(database: database, scope: "owner") { payload in
             calls.append(payload.id)
             throw URLError(.timedOut)
         }
@@ -4634,7 +4634,7 @@ final class FitnessAppTests: XCTestCase {
         await first.sync()
         XCTAssertTrue(first.hasPending)
         let saved = activityFixture(id: draft.id, kind: .restDay, startedAt: date.apiTimestamp, notes: "Easy day")
-        let restored = RestDayJournal(database: database, scope: "owner") { payload in
+        let restored = ActivityJournal(database: database, scope: "owner") { payload in
             calls.append(payload.id)
             return saved
         }
@@ -4644,9 +4644,9 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(calls, [draft.id, draft.id])
         XCTAssertFalse(restored.hasPending)
         XCTAssertEqual(restored.entries.count, 1)
-        let offline = RestDayJournal(database: database, scope: "owner") { _ in saved }
+        let offline = ActivityJournal(database: database, scope: "owner") { _ in saved }
         XCTAssertEqual(offline.entry(on: date)?.pending, false)
-        let other = RestDayJournal(database: database, scope: "other") { _ in saved }
+        let other = ActivityJournal(database: database, scope: "other") { _ in saved }
         XCTAssertTrue(other.entries.isEmpty)
         XCTAssertNil(try WorkoutRotation.load(from: database))
         XCTAssertTrue(try ActiveWorkoutStore(database: database, legacyFileURL: nil).pendingWorkouts().isEmpty)
@@ -4655,7 +4655,7 @@ final class FitnessAppTests: XCTestCase {
     @MainActor
     func testRestDayPageReconcilesLostReplyAndKeepsUnsentDays() async throws {
         let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
-        let journal = RestDayJournal(database: database, scope: "a") { _ in throw URLError(.notConnectedToInternet) }
+        let journal = ActivityJournal(database: database, scope: "a") { _ in throw URLError(.notConnectedToInternet) }
         let first = ActivityDraft(kind: .restDay, startedAt: Date(timeIntervalSince1970: 1_800_000_000))
         let second = ActivityDraft(kind: .restDay, startedAt: first.startedAt.addingTimeInterval(-86400))
         XCTAssertNil(journal.record(first))
@@ -4663,7 +4663,7 @@ final class FitnessAppTests: XCTestCase {
         let confirmed = activityFixture(id: first.id, kind: .restDay, startedAt: first.startedAt.apiTimestamp, notes: nil)
         let server = activityFixture(kind: .restDay)
         try journal.merge([activityFixture(), confirmed, server, confirmed])
-        XCTAssertEqual(journal.entries.count, 3)
+        XCTAssertEqual(journal.entries.count, 4)
         XCTAssertEqual(journal.entries.filter(\.pending).map(\.id), [second.id])
         XCTAssertEqual(journal.entry(on: first.startedAt)?.pending, false)
         XCTAssertNotNil(journal.entry(on: try XCTUnwrap(server.startedAt.workoutHistoryDate)))
@@ -4673,13 +4673,13 @@ final class FitnessAppTests: XCTestCase {
     func testRestDayWrongAcknowledgementAndUnreadableCacheStaySafe() async throws {
         let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
         let wrong = activityFixture(kind: .restDay)
-        let journal = RestDayJournal(database: database, scope: "a") { _ in wrong }
+        let journal = ActivityJournal(database: database, scope: "a") { _ in wrong }
         XCTAssertNil(journal.record(ActivityDraft(kind: .restDay)))
         await journal.sync()
         XCTAssertTrue(journal.needsAttention)
         XCTAssertTrue(journal.hasPending)
         try database.save(Data([0]), forKey: "rest_days:a")
-        let unavailable = RestDayJournal(database: database, scope: "a") { _ in wrong }
+        let unavailable = ActivityJournal(database: database, scope: "a") { _ in wrong }
         XCTAssertNotNil(unavailable.record(ActivityDraft(kind: .restDay)))
         XCTAssertEqual(try database.data(forKey: "rest_days:a"), Data([0]))
     }

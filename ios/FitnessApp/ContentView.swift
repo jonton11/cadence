@@ -55,7 +55,9 @@ struct ContentView: View {
 
 private struct SignedInTabs: View {
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var restDays = RestDayJournal()
+    @StateObject private var activities = DailyCheckIn.shared.journal
+    @ObservedObject private var reminders = DailyCheckIn.shared
+    @State private var movement: DailyCheckIn.Route?
     @State private var selectedTab = FitnessTab.home
     @StateObject private var routines = RoutinesViewModel()
     @ObservedObject var connectionSettings: ConnectionSettingsViewModel
@@ -130,13 +132,28 @@ private struct SignedInTabs: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { WorkoutActivityController.shared.refresh() }
         }
-        .environmentObject(restDays)
-        .task(id: scenePhase) {
-            if scenePhase == .active { await restDays.refreshRecent() }
+        .sheet(item: $movement) { route in
+            NavigationStack { ActivityFormView(kind: .other, date: route.movementDate ?? .now) }
         }
-        .task(id: scenePhase == .active && restDays.hasPending) {
+        .environmentObject(activities)
+        .onChange(of: reminders.route?.id, initial: true) { _, _ in
+            guard let route = reminders.route else { return }
+            selectedTab = .home
+            if route.movementDate != nil { movement = route }
+            reminders.route = nil
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { reminders.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            reminders.refresh()
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await activities.refreshRecent() }
+        }
+        .task(id: scenePhase == .active && activities.hasPending) {
             guard scenePhase == .active else { return }
-            await restDays.retryWhilePending()
+            await activities.retryWhilePending()
         }
         .task(id: healthSync.waitingForServer && scenePhase == .active) {
             guard scenePhase == .active else { return }

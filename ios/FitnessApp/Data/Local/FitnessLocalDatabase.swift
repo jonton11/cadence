@@ -96,6 +96,14 @@ final class FitnessLocalDatabase: @unchecked Sendable {
             try context.save()
         }
         HomeWidgetPublisher.noteLocalCommit(database: self, keys: documents.keys)
+        if self === Self.shared, documents.keys.contains(where: {
+            $0.hasPrefix("rest_days:") || $0.hasPrefix(RoutineJournalStore.prefix) ||
+            $0.hasPrefix(ActiveWorkoutStore.prefix) || $0 == ActiveWorkoutStore.historyKey
+        }) {
+            Task { @MainActor in
+                if DailyCheckIn.shared.enabled { DailyCheckIn.shared.refresh() }
+            }
+        }
     }
 
     func deleteValue(forKey key: String) throws {
@@ -107,6 +115,11 @@ final class FitnessLocalDatabase: @unchecked Sendable {
             try context.save()
         }
         HomeWidgetPublisher.noteLocalCommit(database: self, keys: [key])
+        if self === Self.shared, key.hasPrefix(ActiveWorkoutStore.prefix) {
+            Task { @MainActor in
+                if DailyCheckIn.shared.enabled { DailyCheckIn.shared.refresh() }
+            }
+        }
     }
 
     private func withLock<Result>(_ operation: () throws -> Result) rethrows -> Result {

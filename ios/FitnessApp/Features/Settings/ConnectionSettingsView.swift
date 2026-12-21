@@ -141,6 +141,7 @@ struct ConnectionSettingsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
+            CheckInSettings()
             healthSection
         }
         .navigationTitle("Settings")

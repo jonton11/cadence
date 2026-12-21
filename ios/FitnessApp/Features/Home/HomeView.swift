@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var activityViewModel: ActivitiesViewModel
     @StateObject private var workoutViewModel: WorkoutTemplatesViewModel
     @StateObject private var suggestionViewModel: WorkoutSuggestionViewModel
     @State private var presentedKind: ActivityKind?
@@ -17,8 +16,8 @@ struct HomeView: View {
     @EnvironmentObject private var widgetRouter: HomeWidgetRouter
     @State private var presentedRoutine: RoutineSession?
     @State private var health = TodayHealth()
-    @EnvironmentObject private var restDays: RestDayJournal
-    @State private var backdatedRest: Date?
+    @EnvironmentObject private var activities: ActivityJournal
+    @State private var backdatedEntry: ActivityJournal.Entry?
     @State private var completedWorkouts: [WorkoutSession] = []
     @State private var date = Date.now
     @State private var nutrition: TodayNutrition?
@@ -27,14 +26,12 @@ struct HomeView: View {
     private let onShowWorkouts: () -> Void
 
     init(
-        activityViewModel: ActivitiesViewModel = ActivitiesViewModel(),
         workoutViewModel: WorkoutTemplatesViewModel = WorkoutTemplatesViewModel(),
         suggestionViewModel: WorkoutSuggestionViewModel = WorkoutSuggestionViewModel(),
         healthEnabled: Bool = false,
         nutritionEnabled: Bool = false,
         onShowWorkouts: @escaping () -> Void = {}
     ) {
-        _activityViewModel = StateObject(wrappedValue: activityViewModel)
         _workoutViewModel = StateObject(wrappedValue: workoutViewModel)
         _suggestionViewModel = StateObject(wrappedValue: suggestionViewModel)
         self.healthEnabled = healthEnabled
@@ -48,8 +45,8 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     dateHeader
                     completion
-                    if let backdatedRest {
-                        Label("Rest day saved for \(backdatedRest.formatted(date: .abbreviated, time: .omitted))",
+                    if let backdatedEntry {
+                        Label("\(backdatedEntry.kind.title) saved for \(backdatedEntry.date.formatted(date: .abbreviated, time: .omitted))",
                               systemImage: "checkmark.circle")
                             .foregroundStyle(FitnessPalette.accent).font(.subheadline)
                     }
@@ -66,20 +63,20 @@ struct HomeView: View {
             .background(FitnessPalette.canvas)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
-            .onChange(of: restDays.entries.map(\.id)) { old, new in
-                guard let day = restDays.entries.first(where: { $0.pending && !old.contains($0.id) }),
+            .onChange(of: activities.entries.map(\.id)) { old, new in
+                guard let day = activities.entries.first(where: { $0.pending && !old.contains($0.id) }),
                       !Calendar.current.isDateInToday(day.date) else { return }
-                backdatedRest = day.date
+                backdatedEntry = day
             }
-            .task(id: backdatedRest) {
-                guard backdatedRest != nil else { return }
+            .task(id: backdatedEntry) {
+                guard backdatedEntry != nil else { return }
                 try? await Task.sleep(for: .seconds(4))
-                if !Task.isCancelled { backdatedRest = nil }
+                if !Task.isCancelled { backdatedEntry = nil }
             }
             .refreshable {
                 date = .now
-                async let retry: Void = restDays.sync()
-                async let recent: Void = restDays.refreshRecent()
+                async let retry: Void = activities.sync()
+                async let recent: Void = activities.refreshRecent()
                 await refresh()
                 _ = await (retry, recent)
             }
@@ -138,10 +135,7 @@ struct HomeView: View {
             }
             .sheet(item: $presentedKind) { kind in
                 NavigationStack {
-                    ActivityFormView(kind: kind, viewModel: activityViewModel) {
-                        await suggestionViewModel.load()
-                        publishWidgetCue()
-                    }
+                    ActivityFormView(kind: kind)
                 }
             }
             .sheet(item: $activeWorkoutSession) { session in
@@ -165,13 +159,13 @@ struct HomeView: View {
 
     @ViewBuilder
     private var completion: some View {
-        if let day = restDays.entry(on: date) {
+        if let day = activities.entries.first(where: { Calendar.current.isDate($0.date, inSameDayAs: date) }) {
             VStack(alignment: .leading, spacing: 4) {
-                Label("Day complete · Rest day", systemImage: "checkmark.circle.fill")
+                Label("Day complete · \(day.kind.title)", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(FitnessPalette.accent)
                 if day.pending {
-                    Text(restDays.needsAttention ? "Saved on iPhone · Sync needs attention" : "Saved on iPhone · Sync pending")
+                    Text(activities.needsAttention ? "Saved on iPhone · Sync needs attention" : "Saved on iPhone · Sync pending")
                         .font(.caption)
                         .foregroundStyle(FitnessPalette.muted)
                 }
@@ -181,6 +175,13 @@ struct HomeView: View {
             return Calendar.current.isDate(completed, inSameDayAs: date)
         }) {
             Label("Workout complete", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FitnessPalette.accent)
+        } else if routines.recent.contains(where: {
+            guard let completed = $0.completedAt?.workoutHistoryDate else { return false }
+            return Calendar.current.isDate(completed, inSameDayAs: date)
+        }) {
+            Label("Routine complete", systemImage: "checkmark.circle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(FitnessPalette.accent)
         }
@@ -394,7 +395,6 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 ForEach(ActivityKind.allCases) { kind in
                     Button {
-                        activityViewModel.errorMessage = nil
                         presentedKind = kind
                     } label: {
                         HStack(spacing: 14) {
@@ -487,28 +487,20 @@ struct HomeView: View {
     }
 }
 
-private struct ActivityFormView: View {
-    @EnvironmentObject private var restDays: RestDayJournal
-    @ObservedObject var viewModel: ActivitiesViewModel
-    let onSaved: () async -> Void
+struct ActivityFormView: View {
+    @EnvironmentObject private var activities: ActivityJournal
     @State private var draft: ActivityDraft
     @State private var validationMessage: String?
 
     @Environment(\.dismiss) private var dismiss
 
-    init(
-        kind: ActivityKind,
-        viewModel: ActivitiesViewModel,
-        onSaved: @escaping () async -> Void
-    ) {
-        self.viewModel = viewModel
-        self.onSaved = onSaved
-        _draft = State(initialValue: ActivityDraft(kind: kind))
+    init(kind: ActivityKind, date: Date = .now) {
+        _draft = State(initialValue: ActivityDraft(kind: kind, startedAt: date))
     }
 
     var body: some View {
         Form {
-            if let message = validationMessage ?? viewModel.errorMessage {
+            if let message = validationMessage {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             }
@@ -550,10 +542,8 @@ private struct ActivityFormView: View {
                 Button("Save") {
                     save()
                 }
-                .disabled(viewModel.isSaving)
             }
         }
-        .interactiveDismissDisabled(viewModel.isSaving)
     }
 
     private var includesEndTime: Binding<Bool> {
@@ -581,22 +571,12 @@ private struct ActivityFormView: View {
             return
         }
 
-        if draft.kind == .restDay {
-            validationMessage = restDays.record(draft)
-            if validationMessage == nil { dismiss() }
-            return
-        }
-
-        Task {
-            if await viewModel.log(draft: draft) {
-                await onSaved()
-                dismiss()
-            }
-        }
+        validationMessage = activities.record(draft)
+        if validationMessage == nil { dismiss() }
     }
 }
 
-private extension ActivityKind {
+extension ActivityKind {
     var title: String {
         switch self {
         case .restDay:

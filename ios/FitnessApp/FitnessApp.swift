@@ -39,6 +39,10 @@ struct FitnessApp: App {
     private var appearancePreference = AppearancePreference.system
     @StateObject private var widgetRouter = HomeWidgetRouter()
 
+    init() {
+        DailyCheckIn.shared.register()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView(widgetRouter: widgetRouter)

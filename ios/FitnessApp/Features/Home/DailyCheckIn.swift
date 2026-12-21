@@ -255,7 +255,9 @@ struct CheckInSettings: View {
                 DatePicker("Reminder time", selection: Binding(get: {
                     Calendar.current.date(bySettingHour: reminders.minute / 60, minute: reminders.minute % 60,
                                           second: 0, of: .now) ?? .now
-                }, set: reminders.changeTime), displayedComponents: .hourAndMinute)
+                }, set: { date in
+                    reminders.changeTime(date)
+                }), displayedComponents: .hourAndMinute)
             }
             if let message = reminders.error {
                 Text(message).foregroundStyle(FitnessPalette.danger)

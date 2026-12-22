@@ -185,7 +185,7 @@ struct ExerciseRowLabel: View {
     }
 }
 
-private struct MuscleTags: View {
+struct MuscleTags: View {
     let filters: [MuscleGroupFilter]
     let selected: MuscleGroupFilter
     let select: (MuscleGroupFilter) -> Void

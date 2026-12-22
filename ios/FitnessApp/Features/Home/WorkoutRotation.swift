@@ -99,20 +99,20 @@ struct RotationEditor: View {
                 } header: {
                     Text("Tap the workout to do next")
                 } footer: {
-                    Text("Drag to reorder or add the same workout twice. Finishing the next workout advances the rotation on this iPhone, even offline.")
+                    Text("Drag to reorder or add the same workout twice. Finishing the next workout advances your split on this iPhone, even offline.")
                 }
                 if hasUnavailable {
                     Text("Remove unavailable workouts before saving. Your saved workouts stay in the library.")
                         .foregroundStyle(FitnessPalette.danger)
                 }
                 if enabled {
-                    Button("Turn off rotation", role: .destructive) { save(nil) }
+                    Button("Turn off split", role: .destructive) { save(nil) }
                 }
-                if failed { Text("Couldn’t save rotation. Try again.").foregroundStyle(FitnessPalette.danger) }
+                if failed { Text("Couldn’t save split. Try again.").foregroundStyle(FitnessPalette.danger) }
             }
             .environment(\.editMode, .constant(.active))
             .fitnessChrome()
-            .navigationTitle("Workout rotation")
+            .navigationTitle("Workout split")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

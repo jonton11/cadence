@@ -197,7 +197,7 @@ struct HomeView: View {
                 Spacer()
                 if !ready.isEmpty || rotation != nil {
                     Button { editingRotation = true } label: {
-                        Label("Rotation", systemImage: "arrow.triangle.2.circlepath")
+                        Label("Workout split", systemImage: "arrow.triangle.2.circlepath")
                             .font(.subheadline.weight(.semibold))
                             .frame(minHeight: 44)
                     }
@@ -262,9 +262,9 @@ struct HomeView: View {
             }
         } else if rotation != nil && nextWorkout == nil {
             trainingCard(
-                heading: "Rotation", title: "Workout unavailable",
-                detail: "Choose another workout or update your rotation.",
-                actionTitle: "Update rotation", icon: "arrow.triangle.2.circlepath"
+                heading: "Workout split", title: "Workout unavailable",
+                detail: "Choose another workout or update your split.",
+                actionTitle: "Edit split", icon: "arrow.triangle.2.circlepath"
             ) { editingRotation = true }
         } else if let template = nextWorkout {
             trainingCard(

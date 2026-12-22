@@ -51,7 +51,7 @@ struct WorkoutLiveActivity: Widget {
                     }.padding(.horizontal, 6)
                 }
             } compactLeading: {
-                Image(systemName: deadline(context) == nil ? "dumbbell.fill" : "timer").foregroundStyle(olive)
+                Image(systemName: "dumbbell.fill").foregroundStyle(olive)
             } compactTrailing: {
                 if let end = deadline(context) {
                     timer(end).frame(width: 46).font(.caption.bold())
@@ -59,7 +59,13 @@ struct WorkoutLiveActivity: Widget {
                     Text("\(context.state.completed)/\(context.state.total)").font(.caption.monospacedDigit())
                 }
             } minimal: {
-                Image(systemName: context.state.target == nil ? "checkmark" : "dumbbell.fill").foregroundStyle(olive)
+                if let end = deadline(context) {
+                    // When another Live Activity shares the island, prioritize time over branding.
+                    timer(end).font(.caption2.bold()).lineLimit(1).frame(maxWidth: 34)
+                        .foregroundStyle(olive)
+                } else {
+                    Image(systemName: context.state.target == nil ? "checkmark" : "dumbbell.fill").foregroundStyle(olive)
+                }
             }
             .widgetURL(HomeWidgetLink.resume(context.attributes.sessionID).url)
             .keylineTint(olive)

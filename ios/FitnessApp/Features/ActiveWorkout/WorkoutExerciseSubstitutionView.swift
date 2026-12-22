@@ -3,6 +3,7 @@ import SwiftUI
 struct WorkoutExerciseSubstitutionView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: ActiveWorkoutViewModel
+    @State private var muscle = MuscleGroupFilter.all
     @State private var searchText = ""
     @State private var isShowingNewExercise = false
     @State private var exercises: [Exercise] = []
@@ -26,6 +27,12 @@ struct WorkoutExerciseSubstitutionView: View {
                         }
                     }
                 }
+                if filters.count > 1 {
+                    MuscleTags(filters: filters, selected: selection) { muscle = $0 }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                }
                 if !library.isEmpty {
                     Section {
                         ForEach(library) { exercise in
@@ -47,6 +54,8 @@ struct WorkoutExerciseSubstitutionView: View {
                     ProgressView()
                 } else if libraryUnavailable && exercises.isEmpty {
                     Text("Connect to load your exercise library.").foregroundStyle(.secondary)
+                } else if selection != .all {
+                    Button("Show all muscle groups") { muscle = .all }
                 } else if alternatives.isEmpty {
                     if query.isEmpty {
                         Text("No other exercises yet.").foregroundStyle(.secondary)
@@ -97,7 +106,17 @@ struct WorkoutExerciseSubstitutionView: View {
     }
 
     private var library: [Exercise] {
-        viewModel.libraryChoices(from: exercises).filter { matches($0.name, group: $0.primaryMuscleGroup) }
+        viewModel.libraryChoices(from: exercises).filter {
+            selection.matches($0) && matches($0.name, group: $0.primaryMuscleGroup)
+        }
+    }
+
+    private var selection: MuscleGroupFilter { filters.contains(muscle) ? muscle : .all }
+
+    private var filters: [MuscleGroupFilter] {
+        let currentID = viewModel.selectedExercise?.selectedExerciseID
+        let group = exercises.first { $0.id == currentID }?.primaryMuscleGroup
+        return viewModel.libraryChoices(from: exercises).swapFilters(preferred: group)
     }
 
     private func matches(_ name: String, group: String) -> Bool {
@@ -122,6 +141,20 @@ struct WorkoutExerciseSubstitutionView: View {
         guard viewModel.queueSwap(to: exercise, option: option) else { return }
         dismiss()
         Task { await viewModel.retryPendingSync() }
+    }
+}
+
+extension Array where Element == Exercise {
+    func swapFilters(preferred: String?) -> [MuscleGroupFilter] {
+        var filters = muscleGroupFilters
+        if let preferred, let index = filters.firstIndex(where: {
+            guard case let .group(name) = $0 else { return false }
+            return name.caseInsensitiveCompare(preferred) == .orderedSame
+        }) {
+            let match = filters.remove(at: index)
+            filters.insert(match, at: 1)
+        }
+        return filters
     }
 }
 

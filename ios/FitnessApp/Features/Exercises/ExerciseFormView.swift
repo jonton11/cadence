@@ -9,10 +9,14 @@ struct ExerciseFormView: View {
     @State private var isSaving = false
     @State private var saveFailed = false
 
+    let conflict: Exercise?
+
     init(
         exercise: Exercise?,
+        conflict: Exercise? = nil,
         onSave: @escaping (ExerciseFormState) async -> Bool
     ) {
+        self.conflict = conflict
         self.exercise = exercise
         self.onSave = onSave
         _form = State(initialValue: ExerciseFormState(exercise: exercise))
@@ -21,6 +25,17 @@ struct ExerciseFormView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let conflict {
+                    Section("Changed on Mac") {
+                        Text(conflict.name)
+                        if conflict.archivedAt != nil {
+                            Text("Restore this exercise on the Mac before syncing.")
+                        } else {
+                            Text("Saving replaces the Mac version with the details below.")
+                            Button("Use Mac details") { form = ExerciseFormState(exercise: conflict) }
+                        }
+                    }
+                }
                 ExerciseFormFields(form: $form)
             }
             .fitnessChrome()
@@ -30,7 +45,7 @@ struct ExerciseFormView: View {
             .alert("Couldn’t save exercise", isPresented: $saveFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Check your connection and any link you entered. Your entries are still here.")
+                Text("Check any link you entered or reopen the exercise to review changes. Your entries are still here.")
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -49,7 +64,7 @@ struct ExerciseFormView: View {
                             isSaving = false
                         }
                     }
-                    .disabled(isSaving || !form.canSave)
+                    .disabled(isSaving || !form.canSave || conflict?.archivedAt != nil)
                 }
             }
         }

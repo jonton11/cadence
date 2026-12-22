@@ -1,0 +1,158 @@
+import Foundation
+
+struct ExerciseChange: Codable, Equatable {
+    var id = UUID()
+    var exercise: Exercise
+    var isNew: Bool
+    var conflict: Exercise?
+    var invalid = false
+
+    var payload: ExercisePayload {
+        var value = ExerciseFormState(exercise: exercise).payload(lockVersion: isNew ? nil : exercise.lockVersion)
+        value.secondaryMuscleGroups = exercise.secondaryMuscleGroups
+        return value
+    }
+}
+
+extension Exercise {
+    var summary: TemplateExerciseSummary {
+        .init(id: id, name: name, primaryMuscleGroup: primaryMuscleGroup, loadType: loadType, archivedAt: archivedAt)
+    }
+}
+
+extension WorkoutConfigurationSnapshot {
+    mutating func apply(_ exercise: Exercise) {
+        exercises.removeAll { $0.id == exercise.id }
+        exercises.append(exercise)
+        exercises.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        for i in templates.indices {
+            for j in templates[i].slots.indices {
+                var slot = templates[i].slots[j]
+                if slot.defaultExerciseID == exercise.id { slot.defaultExercise = exercise.summary }
+                for k in slot.exerciseOptions.indices where slot.exerciseOptions[k].exerciseID == exercise.id {
+                    slot.exerciseOptions[k].exercise = exercise.summary
+                }
+                templates[i].slots[j] = slot
+            }
+        }
+    }
+
+    mutating func refreshExercises(_ remote: [Exercise]) {
+        exercises = remote
+        for change in exerciseChanges ?? [] { apply(change.exercise) }
+    }
+}
+
+// Write the editable library and its upload queue as one SwiftData document.
+// Only the main actor changes this document. Always re-read after a network await.
+@MainActor
+final class LibrarySync: ObservableObject {
+    static let shared = LibrarySync()
+    let store: WorkoutConfigurationStore
+    @Published private(set) var revision = 0
+    private var draining = false
+    private let upload: (ExerciseChange) async throws -> Exercise
+
+    init(store: WorkoutConfigurationStore = .live,
+         upload: @escaping (ExerciseChange) async throws -> Exercise = { try await ExerciseAPIClient.live.upload($0) }) {
+        self.store = store
+        self.upload = upload
+    }
+
+    func snapshot() throws -> WorkoutConfigurationSnapshot {
+        try store.load() ?? .init(templates: [], exercises: [])
+    }
+
+    func commit(_ snapshot: WorkoutConfigurationSnapshot) throws {
+        try store.save(snapshot)
+        revision += 1
+    }
+
+    func save(_ form: ExerciseFormState, editing original: Exercise? = nil, id: UUID = UUID(),
+              resolving conflict: Exercise? = nil) throws -> Exercise {
+        var state = try snapshot()
+        let payload = form.payload(lockVersion: nil)
+        guard form.canSave else { throw ExerciseAPIError.invalid }
+        if let link = payload.externalURL {
+            guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  url.host != nil else { throw ExerciseAPIError.invalid }
+        }
+        let key = original?.id ?? id
+        var queue = state.exerciseChanges ?? []
+        let previous = queue.first { $0.exercise.id == key }
+        guard previous?.conflict == conflict, conflict?.archivedAt == nil else { throw ExerciseAPIError.conflict }
+        if conflict != nil || previous?.invalid == true { queue.removeAll { $0.exercise.id == key } }
+        let current = state.exercises.first { $0.id == key }
+        let timestamp = Date.now.apiTimestamp
+        var row = original ?? Exercise(id: key, name: "", primaryMuscleGroup: "", secondaryMuscleGroups: [],
+                                       loadType: .lb, createdAt: timestamp, updatedAt: timestamp, lockVersion: 0)
+        if let original, let current, current.lockVersion != original.lockVersion,
+           ExerciseFormState(exercise: current) == ExerciseFormState(exercise: original) {
+            row.lockVersion = current.lockVersion
+        }
+        if let conflict { row.lockVersion = conflict.lockVersion }
+        row.name = payload.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        row.primaryMuscleGroup = payload.primaryMuscleGroup
+        row.secondaryMuscleGroups = payload.secondaryMuscleGroups
+        row.loadType = payload.loadType
+        row.externalURL = payload.externalURL
+        row.notes = payload.notes
+        row.updatedAt = timestamp
+        let creating = conflict == nil && (original == nil || (previous?.invalid == true && previous?.isNew == true))
+        queue.append(ExerciseChange(exercise: row, isNew: creating))
+        state.exerciseChanges = queue
+        state.apply(row)
+        try commit(state)
+        return row
+    }
+
+    func retry() async {
+        guard !draining else { return }
+        draining = true
+        defer { draining = false }
+        var blocked = Set<UUID>()
+        do {
+            while !Task.isCancelled {
+                let queue = try snapshot().exerciseChanges ?? []
+                guard let change = queue.first(where: { !blocked.contains($0.exercise.id) }) else { return }
+                let key = change.exercise.id
+                if change.conflict != nil || change.invalid {
+                    blocked.insert(key)
+                    continue
+                }
+                let response: Exercise?
+                do { response = try await upload(change) }
+                catch ExerciseAPIError.invalid { response = nil }
+                var state = try snapshot()
+                guard var pending = state.exerciseChanges,
+                      let index = pending.firstIndex(where: { $0.id == change.id }) else { continue }
+                if let response, response.id == key, response.archivedAt == nil,
+                   ExerciseChange(exercise: response, isNew: change.isNew).payload.withoutVersion ==
+                    change.payload.withoutVersion {
+                    pending.remove(at: index)
+                    if let next = pending.firstIndex(where: { $0.exercise.id == key }) {
+                        pending[next].exercise.lockVersion = response.lockVersion
+                    } else {
+                        state.apply(response)
+                    }
+                } else {
+                    pending[index].conflict = response
+                    pending[index].invalid = response == nil
+                    blocked.insert(key)
+                }
+                state.exerciseChanges = pending
+                try commit(state)
+            }
+        } catch {
+            // Transient connection or storage failure. The durable entry is still pending.
+        }
+    }
+}
+
+private extension ExercisePayload {
+    var withoutVersion: ExercisePayload {
+        var value = self
+        value.lockVersion = nil
+        return value
+    }
+}

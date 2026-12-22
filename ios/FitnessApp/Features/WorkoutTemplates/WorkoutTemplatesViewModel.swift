@@ -17,7 +17,8 @@ final class WorkoutTemplatesViewModel: ObservableObject {
     private let templateAPIClient: WorkoutTemplateAPIClient
     private let exerciseAPIClient: ExerciseAPIClient
     private let activeWorkoutStore: ActiveWorkoutStore
-    private let configurationStore: WorkoutConfigurationStore
+    let sync: LibrarySync
+    private var configurationStore: WorkoutConfigurationStore { sync.store }
     private let now: () -> Date
     private let makeID: () -> UUID
 
@@ -25,14 +26,14 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         templateAPIClient: WorkoutTemplateAPIClient = .live,
         exerciseAPIClient: ExerciseAPIClient = .live,
         activeWorkoutStore: ActiveWorkoutStore = .live,
-        configurationStore: WorkoutConfigurationStore = .live,
+        configurationStore: WorkoutConfigurationStore? = nil,
         now: @escaping () -> Date = Date.init,
         makeID: @escaping () -> UUID = UUID.init
     ) {
         self.templateAPIClient = templateAPIClient
         self.exerciseAPIClient = exerciseAPIClient
         self.activeWorkoutStore = activeWorkoutStore
-        self.configurationStore = configurationStore
+        self.sync = configurationStore.map { LibrarySync(store: $0) } ?? .shared
         self.now = now
         self.makeID = makeID
     }
@@ -61,11 +62,21 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         }
 
         do {
+            let revision = sync.revision
             async let fetchedTemplates = templateAPIClient.listWorkoutTemplates()
             async let fetchedExercises = exerciseAPIClient.listExercises()
             let (templates, exercises) = try await (fetchedTemplates, fetchedExercises)
             guard refreshID == id else { return }
-            let configuration = WorkoutConfigurationSnapshot(templates: templates, exercises: exercises)
+            guard revision == sync.revision else {
+                let current = try sync.snapshot()
+                self.templates = current.templates
+                self.exercises = current.exercises
+                libraryStatus = .ready
+                return
+            }
+            var configuration = try sync.snapshot()
+            configuration.templates = templates
+            configuration.refreshExercises(exercises)
             self.templates = configuration.templates
             self.exercises = configuration.exercises
             libraryStatus = .ready
@@ -88,7 +99,7 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         libraryStatus = .ready
         errorMessage = nil
         do {
-            try configurationStore.save(WorkoutConfigurationSnapshot(templates: templates, exercises: exercises))
+            try cacheTemplates()
         } catch {
             errorMessage = "Order saved. Refresh Workouts to save it for offline use."
         }
@@ -148,9 +159,23 @@ final class WorkoutTemplatesViewModel: ObservableObject {
     }
 
     // A different tab or the web editor may have changed the library since Home loaded.
+    private func cacheTemplates() throws {
+        var state = try sync.snapshot()
+        state.templates = templates
+        try sync.commit(state)
+    }
+
     func refreshExercises() async -> LibraryStatus {
+        if exercises.isEmpty, let state = try? configurationStore.load() { exercises = state.exercises }
         do {
-            exercises = try await exerciseAPIClient.listExercises()
+            let revision = sync.revision
+            let remote = try await exerciseAPIClient.listExercises()
+            var state = try sync.snapshot()
+            if revision == sync.revision {
+                state.refreshExercises(remote)
+                try configurationStore.save(state)
+            }
+            exercises = state.exercises
             return .ready
         } catch {
             return .offline
@@ -158,7 +183,8 @@ final class WorkoutTemplatesViewModel: ObservableObject {
     }
 
     func createExercise(_ form: ExerciseFormState) async throws -> Exercise {
-        let exercise = try await exerciseAPIClient.createExercise(form.payload(lockVersion: nil))
+        let exercise = try sync.save(form)
+        Task { await sync.retry() }
         exercises.append(exercise)
         exercises.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         return exercise
@@ -172,11 +198,12 @@ final class WorkoutTemplatesViewModel: ObservableObject {
             return false
         }
         do {
+            await sync.retry()
             let payload = form.payload(lockVersion: template?.lockVersion)
             let savedTemplate = try await saveTemplate(payload, existingTemplate: template)
             upsert(savedTemplate)
             do {
-                try configurationStore.save(WorkoutConfigurationSnapshot(templates: templates, exercises: exercises))
+                try cacheTemplates()
             } catch {
                 // Rails has saved the workout. Submitting the form again would duplicate it.
                 errorMessage = "Workout saved. Refresh Workouts to download it for offline use."

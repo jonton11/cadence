@@ -22,6 +22,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
     private let updateWorkoutSessionExercise: (UUID, WorkoutSessionExerciseUpdatePayload) async throws -> WorkoutSessionExercise
     private let updateWorkoutSessionSet: (UUID, WorkoutSessionSetUpdatePayload) async throws -> WorkoutSessionSet
     private let createExerciseOption: (WorkoutTemplateExerciseOptionCreatePayload) async throws -> WorkoutTemplateExerciseOption
+    private let library: LibrarySync
     private let now: () -> Date
     private var pendingSessionCreation: PendingWorkoutSessionCreation? {
         didSet {
@@ -51,6 +52,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         session: WorkoutSession,
         workoutTemplate: WorkoutTemplate? = nil,
         store: ActiveWorkoutStore = .live,
+        library: LibrarySync = .shared,
         now: @escaping () -> Date = Date.init,
         createWorkoutSession: @escaping (WorkoutSessionCreatePayload) async throws -> WorkoutSession = { payload in
             try await WorkoutSessionAPIClient.live.createWorkoutSession(payload: payload)
@@ -80,6 +82,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         self.updateWorkoutSessionExercise = updateWorkoutSessionExercise
         self.updateWorkoutSessionSet = updateWorkoutSessionSet
         self.createExerciseOption = createExerciseOption
+        self.library = library
         self.now = now
 
         if let state = try? store.loadByID(session.id) {
@@ -421,7 +424,8 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
     // Save the choice before any network work. The original create payload stays
     // immutable because Rails may already have accepted it before a disconnect.
-    func queueSwap(to exercise: TemplateExerciseSummary, option: WorkoutTemplateExerciseOption? = nil) -> Bool {
+    func queueSwap(to exercise: TemplateExerciseSummary, option: WorkoutTemplateExerciseOption? = nil,
+                   startingLoad: Double? = nil, increment: Double? = nil) -> Bool {
         guard let current = selectedExercise, canModify(current),
               current.selectedExerciseID != exercise.id, exercise.archivedAt == nil,
               option.map({ $0.exerciseID == exercise.id && options(for: current).contains($0) }) ?? true else {
@@ -434,15 +438,15 @@ final class ActiveWorkoutViewModel: ObservableObject {
             id: exercise.id, name: exercise.name, loadType: exercise.loadType
         )
         replacement.workoutTemplateExerciseOptionID = option?.id
-        replacement.plannedWorkingLoadValue = option?.plannedWorkingLoadValue
-        replacement.progressionIncrement = option?.progressionIncrement
+        replacement.plannedWorkingLoadValue = option?.plannedWorkingLoadValue ?? startingLoad
+        replacement.progressionIncrement = option?.progressionIncrement ?? increment
         for index in replacement.workoutSessionSets.indices {
             let set = replacement.workoutSessionSets[index]
             let plan = option?.plannedSessionSets?.first {
                 $0.workoutTemplateSetPrescriptionID == set.workoutTemplateSetPrescriptionID
             }
             // Never carry a different exercise's working weight into a library swap.
-            replacement.workoutSessionSets[index].plannedLoadValue = plan?.plannedLoadValue
+            replacement.workoutSessionSets[index].plannedLoadValue = plan?.plannedLoadValue ?? (set.setType == .working ? startingLoad : nil)
         }
         let updated = session.merging(replacement)
         let swaps = pendingSwapIDs.union([current.id])
@@ -480,28 +484,15 @@ final class ActiveWorkoutViewModel: ObservableObject {
         startingLoadValue: Double?,
         progressionIncrement: Double?
     ) async -> Bool {
-        guard canModifySelectedExercise,
-              let workoutTemplateSlotID = selectedExercise?.workoutTemplateSlotID else {
-            errorMessage = "Exercise cannot be changed after logging a set."
-            return false
-        }
-
-        errorMessage = nil
-
+        guard canModifySelectedExercise, selectedExercise?.workoutTemplateSlotID != nil else { return false }
         do {
-            let option = try await createExerciseOption(
-                WorkoutTemplateExerciseOptionCreatePayload(
-                    workoutTemplateSlotID: workoutTemplateSlotID,
-                    exerciseID: exerciseID,
-                    exercise: form.payload(lockVersion: nil),
-                    startingLoadValue: startingLoadValue,
-                    progressionIncrement: progressionIncrement
-                )
-            )
-            upsertExerciseOption(option, slotID: workoutTemplateSlotID)
-            return await substituteSelectedExercise(with: option)
+            let exercise = try library.save(form, id: exerciseID)
+            guard queueSwap(to: exercise.summary, startingLoad: startingLoadValue,
+                            increment: progressionIncrement) else { return false }
+            Task { await retryPendingSync() }
+            return true
         } catch {
-            errorMessage = "Could not add exercise."
+            errorMessage = "Could not save exercise on this iPhone."
             return false
         }
     }
@@ -611,10 +602,15 @@ final class ActiveWorkoutViewModel: ObservableObject {
             optionID = id
         } else {
             // Rails finds or creates this association by slot and exercise, so a lost
-            // response is safe to retry. Omit all default and progression settings.
+            // response is safe to retry. A new exercise must reach Rails before the swap.
+            await library.retry()
+            if try library.snapshot().exerciseChanges?.contains(where: {
+                $0.exercise.id == desired.selectedExerciseID && $0.isNew
+            }) == true { throw URLError(.notConnectedToInternet) }
             let option = try await createExerciseOption(WorkoutTemplateExerciseOptionCreatePayload(
                 workoutTemplateSlotID: slotID, exerciseID: desired.selectedExerciseID,
-                exercise: nil, startingLoadValue: nil, progressionIncrement: nil
+                exercise: nil, startingLoadValue: desired.plannedWorkingLoadValue,
+                progressionIncrement: desired.progressionIncrement
             ))
             guard option.exerciseID == desired.selectedExerciseID else { throw ActiveWorkoutSyncError.conflict(statusCode: 409) }
             optionID = option.id

@@ -33,6 +33,19 @@ module Api
         end
       end
 
+      # The phone keeps this UUID across retries and can already have sets referencing it.
+      def offline
+        id = Exercise.type_for_attribute("id").cast(params.require(:client_id))
+        unless id
+          return render_api_error(field: "client_id", code: "invalid", message: "Invalid exercise ID", status: :unprocessable_entity)
+        end
+
+        record = Exercise.find_or_create_by!(id:) { |row| row.assign_attributes(exercise_params.except(:lock_version, :archived_at)) }
+        render_resource(:exercise, record, serializer: Api::V1::ExerciseSerializer)
+      rescue ActiveRecord::RecordInvalid => error
+        render_validation_errors(error.record)
+      end
+
       def update
         exercise.assign_attributes(exercise_params)
 

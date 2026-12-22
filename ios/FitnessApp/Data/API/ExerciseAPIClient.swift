@@ -36,6 +36,29 @@ struct ExerciseAPIClient {
         }
     }
 
+    func upload(_ change: ExerciseChange) async throws -> Exercise {
+        if change.isNew {
+            struct Create: Encodable {
+                var client_id: UUID
+                var exercise: ExercisePayload
+            }
+            let result: ExerciseEnvelope = try await request(
+                path: "/api/v1/exercises/offline", method: "POST",
+                body: Create(client_id: change.exercise.id, exercise: change.payload)
+            )
+            return result.exercise
+        }
+        do {
+            return try await updateExercise(id: change.exercise.id, payload: change.payload)
+        } catch ExerciseAPIError.conflict {
+            // A lost PATCH response can look like a conflict. Compare the actual fields.
+            let result: ExerciseEnvelope = try await request(
+                path: "/api/v1/exercises/\(change.exercise.id)", method: "GET"
+            )
+            return result.exercise
+        }
+    }
+
     func createExercise(_ payload: ExercisePayload) async throws -> Exercise {
         let envelope: ExerciseEnvelope = try await request(
             path: "/api/v1/exercises",
@@ -73,6 +96,8 @@ struct ExerciseAPIClient {
 
         let (data, response) = try await session.data(for: request)
 
+        if (response as? HTTPURLResponse)?.statusCode == 409 { throw ExerciseAPIError.conflict }
+        if (response as? HTTPURLResponse)?.statusCode == 422 { throw ExerciseAPIError.invalid }
         guard let httpResponse = response as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode) else {
             throw ExerciseAPIError.requestFailed
@@ -83,7 +108,7 @@ struct ExerciseAPIClient {
 }
 
 enum ExerciseAPIError: Error {
-    case requestFailed
+    case requestFailed, conflict, invalid
 }
 
 private struct ExerciseListEnvelope: Decodable {

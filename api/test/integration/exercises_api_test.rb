@@ -1,6 +1,26 @@
 require "test_helper"
 
 class ExercisesApiTest < AuthenticatedApiTest
+  test "offline creates retain identity and retries never overwrite edits" do
+    id = SecureRandom.uuid
+    data = { client_id: id, exercise: { name: "Cable row", load_type: "lb" } }
+    assert_difference("Exercise.count", 1) do
+      post "/api/v1/exercises/offline", params: data, as: :json
+      assert_response :success
+      assert_equal id, response.parsed_body.dig("exercise", "id")
+      Exercise.find(id).update!(name: "Seated row")
+      post "/api/v1/exercises/offline", params: data, as: :json
+      assert_response :success
+      assert_equal "Seated row", response.parsed_body.dig("exercise", "name")
+    end
+    assert_no_difference("Exercise.count") do
+      post "/api/v1/exercises/offline", params: data.merge(client_id: "bad"), as: :json
+      assert_response :unprocessable_entity
+      post "/api/v1/exercises/offline", params: data.merge(client_id: SecureRandom.uuid, exercise: { name: " " }), as: :json
+      assert_response :unprocessable_entity
+    end
+  end
+
   test "lists exercises with pagination metadata" do
     create_exercise(name: "Cable Lateral Raise", primary_muscle_group: "Shoulders", load_type: "machine_stack")
     create_exercise(name: "Dead Bug", primary_muscle_group: "Core", load_type: "none")

@@ -12,54 +12,43 @@ final class ExercisesViewModel: ObservableObject {
         self.apiClient = apiClient
     }
 
+    @Published private(set) var changes: [ExerciseChange] = []
+
+    func reload() {
+        guard let state = try? LibrarySync.shared.snapshot() else { return }
+        exercises = state.exercises
+        changes = state.exerciseChanges ?? []
+    }
+
     func loadExercises() async {
         isLoading = true
+        defer { isLoading = false }
         errorMessage = nil
-        if exercises.isEmpty, let cache = try? WorkoutConfigurationStore.live.load() {
-            exercises = cache.exercises
-        }
-
+        reload()
+        let sync = LibrarySync.shared
+        await sync.retry()
+        let revision = sync.revision
         do {
-            exercises = try await apiClient.listExercises()
+            let remote = try await apiClient.listExercises()
+            guard revision == sync.revision else { return }
+            var state = try sync.snapshot()
+            state.refreshExercises(remote)
+            try sync.store.save(state)
         } catch {
-            errorMessage = exercises.isEmpty ? "Could not load exercises." : "Showing exercises saved on this iPhone."
+            if exercises.isEmpty { errorMessage = "Could not load exercises." }
         }
-
-        isLoading = false
+        reload()
     }
 
-    func save(form: ExerciseFormState, exercise: Exercise?) async -> Bool {
-        errorMessage = nil
-
+    func save(form: ExerciseFormState, exercise: Exercise?, resolving conflict: Exercise? = nil) async -> Bool {
         do {
-            let payload = form.payload(lockVersion: exercise?.lockVersion)
-            let savedExercise = try await saveExercise(payload, existingExercise: exercise)
-            upsert(savedExercise)
+            _ = try LibrarySync.shared.save(form, editing: exercise, resolving: conflict)
+            errorMessage = nil
+            reload()
+            Task { await LibrarySync.shared.retry() }
             return true
         } catch {
-            errorMessage = "Could not save exercise."
             return false
         }
-    }
-
-    private func saveExercise(
-        _ payload: ExercisePayload,
-        existingExercise: Exercise?
-    ) async throws -> Exercise {
-        if let existingExercise {
-            return try await apiClient.updateExercise(id: existingExercise.id, payload: payload)
-        }
-
-        return try await apiClient.createExercise(payload)
-    }
-
-    private func upsert(_ exercise: Exercise) {
-        if let index = exercises.firstIndex(where: { $0.id == exercise.id }) {
-            exercises[index] = exercise
-        } else {
-            exercises.append(exercise)
-        }
-
-        exercises.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }

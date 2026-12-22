@@ -72,7 +72,11 @@ struct WorkoutExerciseSubstitutionView: View {
             .task {
                 exercises = (try? WorkoutConfigurationStore.live.load()?.exercises) ?? []
                 do {
-                    exercises = try await ExerciseAPIClient.live.listExercises()
+                    let revision = LibrarySync.shared.revision
+                    let remote = try await ExerciseAPIClient.live.listExercises()
+                    var state = try LibrarySync.shared.snapshot()
+                    if revision == LibrarySync.shared.revision { state.refreshExercises(remote) }
+                    exercises = state.exercises
                 } catch {
                     libraryUnavailable = true
                 }

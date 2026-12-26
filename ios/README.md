@@ -131,9 +131,7 @@ One routine can be pinned on this iPhone. Tap its pin again to remove it,
 or pin another routine to replace it.
 
 Start or resume from either screen. Tap an item to check or uncheck it,
-then finish once all items are checked. **Completed today** reflects a
-finish on this phone since local midnight. **Repeat** starts a separate
-checklist and keeps the earlier finish. Leaving with **Done** saves your
+then finish once all items are checked. Leaving with **Done** saves your
 place. Routines are independent of workout rotation.
 
 The checklist works while the Mac sleeps. You can finish several routines
@@ -142,6 +140,9 @@ offline. **History → Routine History** shows pending finishes and the last
 Mac is reachable to retry uploads. If the server rejects a change, the
 phone retains the pending session. Check the routine on the Mac before
 retrying if the exercise or its targets changed.
+
+**Completed today** reflects a finish on this phone since local midnight.
+**Repeat** starts a separate checklist and keeps the earlier finish.
 
 ## Training while the server is unavailable
 

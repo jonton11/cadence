@@ -172,7 +172,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
     }
 
     func record(set: WorkoutSessionSet, exerciseID: UUID, reps actualReps: Int, load actualLoad: Double?) -> Bool {
-        guard actualReps > 0, actualReps <= Int32.max else {
+        guard actualReps >= 0, actualReps <= Int32.max else {
             errorMessage = "Enter reps before saving."
             return false
         }

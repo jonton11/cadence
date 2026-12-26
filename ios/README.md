@@ -32,7 +32,7 @@ Drag sections to reorder them or turn them off, then tap **Save**.
 Hiding a section keeps its data and settings. **Resume workout** stays
 available during an active session.
 
-Tap **Workout split** to arrange workouts and choose the next one. You can add
+Tap **Split** to arrange workouts and choose the next one. You can add
 the same workout more than once. Completing the next workout advances the
 split on this iPhone, even offline. Logging a rest day leaves it in place.
 
@@ -131,7 +131,7 @@ or pin another routine to replace it.
 
 Start or resume from either screen. Tap an item to check or uncheck it,
 then finish once all items are checked. Leaving with **Done** saves your
-place. Routines are independent of workout split.
+place. Routines are independent of your split.
 
 The checklist works while the Mac sleeps. You can finish several routines
 offline. **History → Routine History** shows pending finishes and the last

@@ -69,7 +69,7 @@ struct HomeWidgetSnapshot: Codable, Equatable {
             case .upNext: "Up next"
             case .suggested: "Suggested"
             case .saved: "Saved workout"
-            case .unavailable: "Workout split"
+            case .unavailable: "Split"
             case .empty, .setup, .choose: "Workout"
             }
         }

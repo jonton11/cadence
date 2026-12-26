@@ -112,7 +112,7 @@ struct RotationEditor: View {
             }
             .environment(\.editMode, .constant(.active))
             .fitnessChrome()
-            .navigationTitle("Workout split")
+            .navigationTitle("Split")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

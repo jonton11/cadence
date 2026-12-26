@@ -11,6 +11,14 @@ struct RoutinesView: View {
 
     var body: some View {
         List {
+            ForEach(viewModel.nameConflicts) { routine in
+                Section("Choose a routine name") {
+                    Button("Keep iPhone · " + routine.name) { viewModel.resolveName(routine.id, keepLocal: true) }
+                    Button("Use Mac · " + (viewModel.serverName(routine.id) ?? "")) {
+                        viewModel.resolveName(routine.id, keepLocal: false)
+                    }
+                }
+            }
             if viewModel.hasPending {
                 Label(viewModel.needsAttention ? "Routine sync needs attention. Pull to retry." : "Saved on iPhone · Sync pending",
                       systemImage: viewModel.needsAttention ? "exclamationmark.triangle" : "icloud.slash")
@@ -74,7 +82,7 @@ struct RoutinesView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(routine.name)
                                     .font(.headline)
-                                Text(routine.itemCountLabel)
+                                Text(viewModel.completedToday(routine) ? "✓ Completed today" : routine.itemCountLabel)
                                     .font(.subheadline)
                                     .foregroundStyle(FitnessPalette.muted)
                                 if let notes = routine.notes {
@@ -87,11 +95,11 @@ struct RoutinesView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             renameButton(routine)
                             pinButton(routine)
-                            Button("Start") { presentedSession = viewModel.start(routine: routine) }
+                            Button(viewModel.completedToday(routine) ? "Repeat" : "Start") { presentedSession = viewModel.start(routine: routine) }
                                 .font(.subheadline.weight(.semibold))
                                 .buttonStyle(.borderless)
                                 .frame(minWidth: 44, minHeight: 44)
-                                .accessibilityLabel("Start \(routine.name)")
+                                .accessibilityLabel((viewModel.completedToday(routine) ? "Repeat " : "Start ") + routine.name)
                         }
                     }
                 }
@@ -181,7 +189,7 @@ private struct RenameRoutine: View {
                         .focused($focused)
                         .disabled(saving)
                 } footer: {
-                    Text(error ?? "Connect to your Mac to save. Past sessions keep their original name.")
+                    Text(error ?? "Saves on this iPhone and syncs when connected. Past sessions keep their original name.")
                 }
             }
             .fitnessChrome()

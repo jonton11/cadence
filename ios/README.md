@@ -121,8 +121,9 @@ Both lists work from the phone's cache while offline.
 
 ## Routines
 
-To rename a routine, tap its pencil while connected to your Mac.
-Past sessions keep their original name.
+Tap the pencil to rename a routine even while offline. The name saves on
+this iPhone. If another edit conflicts when the Mac reconnects, choose the
+iPhone or Mac name in Routines. Past sessions keep their original name.
 
 Open Cadence once while signed in and connected to download your routines.
 In **Workouts → Routines**, tap the pin beside a routine to put it on Home.
@@ -130,7 +131,9 @@ One routine can be pinned on this iPhone. Tap its pin again to remove it,
 or pin another routine to replace it.
 
 Start or resume from either screen. Tap an item to check or uncheck it,
-then finish once all items are checked. Leaving with **Done** saves your
+then finish once all items are checked. **Completed today** reflects a
+finish on this phone since local midnight. **Repeat** starts a separate
+checklist and keeps the earlier finish. Leaving with **Done** saves your
 place. Routines are independent of workout rotation.
 
 The checklist works while the Mac sleeps. You can finish several routines

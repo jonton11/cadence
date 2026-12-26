@@ -134,7 +134,8 @@ struct HomeWidgetFace: View {
             return AnyView(layout(
                 kicker: routine.kicker,
                 title: routine.title,
-                detail: routine.detail,
+                detail: routine.completedToday == true && entry.date < snapshot.reloadAt
+                    ? "✓ Completed today" : routine.detail,
                 marks: Marks(
                     completed: routine.completed,
                     current: started ? min(routine.completed, max(routine.total - 1, 0)) : nil,

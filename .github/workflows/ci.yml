@@ -126,9 +126,7 @@ jobs:
       - name: Validate production configuration
         run: docker compose --env-file deployment/production.env.example -f compose.production.yml config --quiet
       - name: Build production images
-        run: >-
-          docker compose --env-file deployment/production.env.example -f compose.production.yml
-          build --build-arg FITNESS_IMAGE_PREFIX="$FITNESS_IMAGE_PREFIX" api web
+        run: bash .github/build-production.sh
       - name: Validate backup scripts
         run: sh -n deployment/backup/*.sh
       - name: Validate deployment scripts
@@ -390,9 +388,7 @@ jobs:
       - name: Verify runner architecture
         run: test "$(uname -m)" = "aarch64"
       - name: Build production images
-        run: >-
-          docker compose --env-file deployment/production.env.example -f compose.production.yml
-          build --build-arg FITNESS_IMAGE_PREFIX="$FITNESS_IMAGE_PREFIX" api web
+        run: bash .github/build-production.sh
       - name: Start production stack
         env:
           FITNESS_BACKUP_DIRECTORY: ${{ runner.temp }}/fitness-arm64-backups

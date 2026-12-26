@@ -2438,7 +2438,25 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
-    func testActiveWorkoutSaveSetRequiresReps() async {
+    func testZeroRepAttemptSurvivesReopenAndCanBeCleared() throws {
+        let store = ActiveWorkoutStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), legacyFileURL: nil)
+        let session = workoutSessionFixture()
+        let model = ActiveWorkoutViewModel(session: session, store: store)
+        let row = session.exercises[0]
+        XCTAssertTrue(model.record(set: row.workoutSessionSets[0], exerciseID: row.id, reps: 0, load: 65))
+        let saved = try XCTUnwrap(store.loadActive())
+        let set = saved.session.exercises[0].workoutSessionSets[0]
+        XCTAssertEqual(set.actualReps, 0)
+        XCTAssertEqual(set.actualLoadValue, 65)
+        XCTAssertEqual(set.completionState, .attemptedButTargetNotMet)
+        XCTAssertNotNil(model.restEndsAt)
+        let resumed = ActiveWorkoutViewModel(session: saved.session, store: store)
+        XCTAssertTrue(resumed.clearSet(set, exerciseID: row.id))
+        XCTAssertNil(resumed.session.exercises[0].workoutSessionSets[0].actualReps)
+    }
+
+    @MainActor
+    func testActiveWorkoutSaveSetRejectsNegativeReps() async {
         let box = ActiveWorkoutStoreBox(state: nil)
         let viewModel = ActiveWorkoutViewModel(
             session: workoutSessionFixture(),
@@ -2450,7 +2468,7 @@ final class FitnessAppTests: XCTestCase {
         )
 
         let exercise = viewModel.session.exercises[0]
-        let didSave = viewModel.record(set: exercise.workoutSessionSets[0], exerciseID: exercise.id, reps: 0, load: 65)
+        let didSave = viewModel.record(set: exercise.workoutSessionSets[0], exerciseID: exercise.id, reps: -1, load: 65)
 
         XCTAssertFalse(didSave)
         XCTAssertEqual(viewModel.errorMessage, "Enter reps before saving.")

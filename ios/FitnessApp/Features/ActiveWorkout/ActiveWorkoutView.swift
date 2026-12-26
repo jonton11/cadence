@@ -604,7 +604,10 @@ private struct RepEntryView: View {
                             .onAppear { field = .reps }
                             .padding(.horizontal, 14).frame(height: 48)
                             .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 10))
-                        Button("Log reps") { commit(Int(reps) ?? 0) }
+                        Button("Log reps") {
+                            if let count = Int(reps) { commit(count) }
+                        }
+                        .disabled(Int(reps).map { $0 < 0 || $0 > Int32.max } ?? true)
                             .buttonStyle(FitnessFilledButtonStyle())
                     }
                 } else {
@@ -634,6 +637,10 @@ private struct RepEntryView: View {
                         }
                     }
                 }
+                if entry.set.setType == .working && !custom {
+                    Button("Failed attempt · 0 reps") { commit(0) }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
                 if entry.set.completionState.isPerformed {
                     Button(role: .destructive) {
                         submit(viewModel.clearSet(entry.set, exerciseID: entry.exercise.id))
@@ -650,7 +657,7 @@ private struct RepEntryView: View {
             .padding(20)
         }
         .background(FitnessPalette.canvas)
-        .presentationDetents([.height(entry.set.completionState.isPerformed ? 355 : 310), .medium])
+        .presentationDetents([.height((entry.set.completionState.isPerformed ? 355 : 310) + (entry.set.setType == .working ? 54 : 0)), .medium])
         .presentationDragIndicator(.visible)
         .onAppear {
             if entry.editLoad { field = .load }

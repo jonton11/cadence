@@ -3,6 +3,57 @@ import XCTest
 
 final class FitnessAppTests: XCTestCase {
     @MainActor
+    func testOfflineExerciseEditsSurviveRefreshAndReplayInOrder() async throws {
+        let store = WorkoutConfigurationStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true))
+        let offline = LibrarySync(store: store) { _ in throw URLError(.notConnectedToInternet) }
+        var form = ExerciseFormState()
+        form.name = "Row"
+        let row = try offline.save(form)
+        form.name = "Seated row"
+        _ = try offline.save(form, editing: row)
+        await offline.retry()
+        var state = try offline.snapshot()
+        state.refreshExercises([])
+        try offline.commit(state)
+        XCTAssertEqual(try store.load()?.exercises.map(\.name), ["Seated row"])
+        var creates = [Bool]()
+        let online = LibrarySync(store: store) { change in
+            creates.append(change.isNew)
+            XCTAssertEqual(change.exercise.id, row.id)
+            if !change.isNew { XCTAssertEqual(change.payload.lockVersion, 3) }
+            var saved = change.exercise
+            saved.lockVersion = 3
+            return saved
+        }
+        await online.retry()
+        await online.retry()
+        XCTAssertEqual(creates, [true, false])
+        XCTAssertEqual(try online.snapshot().exerciseChanges?.count, 0)
+        XCTAssertEqual(try online.snapshot().exercises.first?.name, "Seated row")
+    }
+
+    @MainActor
+    func testExerciseConflictRetainsDraftUntilUserReviews() async throws {
+        let store = WorkoutConfigurationStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true))
+        let library = LibrarySync(store: store) { change in
+            var remote = change.exercise
+            remote.name = "Mac edit"
+            remote.lockVersion = 5
+            return remote
+        }
+        var form = ExerciseFormState()
+        form.name = "Phone edit"
+        let local = try library.save(form)
+        await library.retry()
+        let conflict = try XCTUnwrap(library.snapshot().exerciseChanges?.first?.conflict)
+        XCTAssertEqual(conflict.name, "Mac edit")
+        XCTAssertEqual(try library.snapshot().exercises, [local])
+        XCTAssertThrowsError(try library.save(form, editing: local))
+        _ = try library.save(form, editing: local, resolving: conflict)
+        XCTAssertEqual(try library.snapshot().exerciseChanges?.first?.payload.lockVersion, 5)
+    }
+
+    @MainActor
     func testContentViewInitializes() {
         _ = ContentView()
     }
@@ -2865,6 +2916,8 @@ final class FitnessAppTests: XCTestCase {
         let template = workoutTemplateFixture(id: templateID, slotID: slotID)
         let box = ActiveWorkoutStoreBox(state: nil)
         var form = ExerciseFormState()
+        let library = LibrarySync(store: WorkoutConfigurationStore(database: try! FitnessLocalDatabase(isStoredInMemoryOnly: true)),
+                                  upload: { $0.exercise })
         form.name = "Incline Machine Press"
         form.primaryMuscleGroup = "Chest"
         form.loadType = .machineStack
@@ -2872,6 +2925,7 @@ final class FitnessAppTests: XCTestCase {
             session: session,
             workoutTemplate: template,
             store: activeWorkoutStore(box: box),
+            library: library,
             updateWorkoutSessionExercise: { _, payload in
                 XCTAssertEqual(payload.workoutTemplateExerciseOptionID, createdOption.id)
                 var updatedExercise = session.exercises[0]
@@ -2888,8 +2942,7 @@ final class FitnessAppTests: XCTestCase {
             createExerciseOption: { payload in
                 XCTAssertEqual(payload.workoutTemplateSlotID, slotID)
                 XCTAssertEqual(payload.exerciseID, exerciseID)
-                XCTAssertEqual(payload.exercise?.name, "Incline Machine Press")
-                XCTAssertEqual(payload.exercise?.loadType, .machineStack)
+                XCTAssertNil(payload.exercise)
                 XCTAssertEqual(payload.startingLoadValue, 80)
                 XCTAssertEqual(payload.progressionIncrement, 10)
                 return createdOption
@@ -2904,6 +2957,7 @@ final class FitnessAppTests: XCTestCase {
         )
 
         XCTAssertTrue(didAdd)
+        await viewModel.retryPendingSync()
         XCTAssertEqual(viewModel.session.exercises[0].selectedExercise.name, "Incline Machine Press")
         XCTAssertTrue(viewModel.workoutTemplate?.slots[0].exerciseOptions.contains(createdOption) == true)
         XCTAssertEqual(box.state?.session, viewModel.session)

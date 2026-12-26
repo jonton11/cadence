@@ -105,8 +105,10 @@ struct WorkoutTemplateFormView: View {
     }
 
     private func refreshExercises() async {
-        exerciseStatus = .loading
-        exerciseStatus = await viewModel.refreshExercises()
+        let cached = (try? viewModel.sync.store.load()) != nil
+        exerciseStatus = cached ? .ready : .loading
+        let result = await viewModel.refreshExercises()
+        exerciseStatus = cached && result == .offline ? .ready : result
     }
 
     private func select(_ exercise: Exercise) {

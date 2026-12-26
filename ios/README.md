@@ -94,6 +94,12 @@ editor. Reopen the workout builder to load the latest list. Logging rest,
 sports and recovery is available under **Log rest or other movement**
 on Home.
 
+Exercise creation and edits save on the phone, including exercises created
+during a swap. Reopen Cadence or pull to refresh Exercises to retry a pending
+upload. If an exercise changed on the Mac, open the marked row and review the
+details before saving. Sessions already logged retain their original names.
+Update the Mac API before the phone so offline creates can sync.
+
 ## Logging sets
 
 Tap the name of a saved workout to preview it or choose **Edit**.

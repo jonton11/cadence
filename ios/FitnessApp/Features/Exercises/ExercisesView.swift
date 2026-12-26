@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ExercisesView: View {
+    @ObservedObject private var sync = LibrarySync.shared
     @StateObject private var viewModel = ExercisesViewModel()
     @State private var editor: EditorDestination<Exercise>?
     @State private var query = ""
@@ -32,6 +33,15 @@ struct ExercisesView: View {
                     .listRowBackground(Color.clear)
                 }
 
+                if !viewModel.changes.isEmpty {
+                    let attention = viewModel.changes.contains { $0.invalid || $0.conflict != nil }
+                    Label(attention ? "Review the marked exercises before syncing." : "Saved on iPhone · Waiting to sync",
+                          systemImage: attention ? "exclamationmark.triangle" : "icloud.slash")
+                        .font(.subheadline).foregroundStyle(FitnessPalette.muted)
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets())
+                }
+
                 if !viewModel.exercises.isEmpty {
                     let filters = viewModel.exercises.muscleGroupFilters
                     let selection = filters.contains(muscleGroup) ? muscleGroup : .all
@@ -51,6 +61,11 @@ struct ExercisesView: View {
                             Button {
                                 editor = .edit(exercise)
                             } label: {
+                                if viewModel.changes.contains(where: {
+                                    $0.exercise.id == exercise.id && ($0.invalid || $0.conflict != nil)
+                                }) {
+                                    Image(systemName: "exclamationmark.triangle").accessibilityLabel("Needs review")
+                                }
                                 ExerciseRowLabel(
                                     exercise: exercise, showLoadTypes: showLoadTypes, muscleGroup: selection
                                 )
@@ -81,11 +96,13 @@ struct ExercisesView: View {
                     }
                 }
             }
+            .onChange(of: sync.revision) { _, _ in viewModel.reload() }
             .task { await viewModel.loadExercises() }
             .refreshable { await viewModel.loadExercises() }
             .sheet(item: $editor) { destination in
-                ExerciseFormView(exercise: destination.record) { form in
-                    let saved = await viewModel.save(form: form, exercise: destination.record)
+                let conflict = viewModel.changes.first { $0.exercise.id == destination.record?.id }?.conflict
+                ExerciseFormView(exercise: destination.record, conflict: conflict) { form in
+                    let saved = await viewModel.save(form: form, exercise: destination.record, resolving: conflict)
                     if saved && destination.record == nil {
                         muscleGroup = .all
                         query = ""

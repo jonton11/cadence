@@ -151,6 +151,13 @@ private struct SignedInTabs: View {
         .task(id: scenePhase) {
             if scenePhase == .active { await activities.refreshRecent() }
         }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await LibrarySync.shared.retry()
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
         .task(id: scenePhase == .active && activities.hasPending) {
             guard scenePhase == .active else { return }
             await activities.retryWhilePending()

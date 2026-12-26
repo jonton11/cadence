@@ -75,6 +75,18 @@ struct ExercisePayload: Codable, Equatable {
     var externalURL: String?
     var lockVersion: Int?
 
+    // Send explicit nulls so clearing optional fields also clears them on the Mac.
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(name, forKey: .name)
+        try fields.encode(primaryMuscleGroup, forKey: .primaryMuscleGroup)
+        try fields.encode(secondaryMuscleGroups, forKey: .secondaryMuscleGroups)
+        try fields.encode(loadType, forKey: .loadType)
+        try fields.encode(notes, forKey: .notes)
+        try fields.encode(externalURL, forKey: .externalURL)
+        try fields.encodeIfPresent(lockVersion, forKey: .lockVersion)
+    }
+
     enum CodingKeys: String, CodingKey {
         case name
         case primaryMuscleGroup = "primary_muscle_group"

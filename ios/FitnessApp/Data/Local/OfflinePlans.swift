@@ -1,0 +1,166 @@
+import Foundation
+
+// Use the same identifiers in the plan, session snapshot and upload, even if
+// the workout is finished before the plan reaches the Mac.
+struct PlanChange: Codable, Equatable {
+    struct Version: Codable, Equatable {
+        let id: UUID
+        var lock_version: Int
+    }
+
+    struct Edit: Codable, Equatable {
+        let client_id: UUID
+        var base_slots: [Version]
+        var workout_template: WorkoutTemplatePayload
+
+        init(plan: WorkoutTemplate, original: WorkoutTemplate?) {
+            client_id = plan.id
+            base_slots = original?.slotVersions ?? []
+            workout_template = WorkoutTemplateFormState(template: plan).payload(lockVersion: original?.lockVersion)
+        }
+
+        mutating func advance(after saved: WorkoutTemplate, includingSlots: Bool) {
+            workout_template.lockVersion = saved.lockVersion
+            guard includingSlots else { return }
+            base_slots = saved.slotVersions
+            for i in workout_template.slots.indices {
+                let id = workout_template.slots[i].id
+                workout_template.slots[i].lockVersion = saved.slots.first { $0.id == id }?.lockVersion
+            }
+        }
+
+        func matches(_ remote: WorkoutTemplate) -> Bool {
+            var normalized = self
+            normalized.advance(after: remote, includingSlots: true)
+            return remote.archivedAt == nil && normalized == Edit(plan: remote, original: remote)
+        }
+    }
+
+    enum Action: Codable, Equatable {
+        case save(Edit)
+        case order([Version])
+    }
+    var id = UUID()
+    var action: Action
+
+    func edits(_ id: UUID) -> Bool {
+        if case .save(let edit) = action { return edit.client_id == id }
+        return false
+    }
+
+    mutating func advance(after saved: WorkoutTemplate, includingSlots: Bool) {
+        switch action {
+        case .save(var edit) where edit.client_id == saved.id:
+            edit.advance(after: saved, includingSlots: includingSlots)
+            action = .save(edit)
+        case .order(var rows):
+            if let index = rows.firstIndex(where: { $0.id == saved.id }) {
+                rows[index].lock_version = saved.lockVersion
+                action = .order(rows)
+            }
+        default: break
+        }
+    }
+}
+
+extension WorkoutTemplate {
+    var slotVersions: [PlanChange.Version] { slots.map { .init(id: $0.id, lock_version: $0.lockVersion) } }
+
+    static func local(_ form: WorkoutTemplateFormState, original: WorkoutTemplate?,
+                      exercises: [Exercise]) throws -> WorkoutTemplate {
+        let now = Date.now.apiTimestamp
+        let input = form.payload(lockVersion: original?.lockVersion)
+        guard form.validationMessage == nil, input.slots.count == form.slots.count else {
+            throw WorkoutTemplateAPIError.requestFailed
+        }
+        var plan = original ?? WorkoutTemplate(id: UUID(), name: "", createdAt: now, updatedAt: now,
+                                               lockVersion: 0, slots: [])
+        plan.name = input.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        plan.notes = input.notes
+        plan.focusTags = input.focusTags
+        plan.updatedAt = now
+        plan.slots = try input.slots.map { slot in
+            let old = original?.slots.first { $0.id == slot.id }
+            let sets = slot.setPrescriptions.map { set in
+                WorkoutTemplateSetPrescription(id: set.id ?? UUID(), position: set.position, setType: set.setType,
+                    repMin: set.repMin, repMax: set.repMax, loadStrategy: set.loadStrategy,
+                    loadValue: set.loadValue, createdAt: now, updatedAt: now)
+            }
+            let options = try slot.exerciseOptions.map { row in
+                let prior = old?.exerciseOptions.first { $0.id == row.id }
+                guard let summary = exercises.first(where: { $0.id == row.exerciseID })?.summary ?? prior?.exercise else {
+                    throw WorkoutTemplateAPIError.requestFailed
+                }
+                var option = WorkoutTemplateExerciseOption(id: row.id ?? UUID(), position: row.position,
+                    exerciseID: row.exerciseID, exercise: summary, isDefault: row.exerciseID == slot.defaultExerciseID,
+                    startingLoadValue: row.startingLoadValue, nextLoadValue: row.nextLoadValue,
+                    calculatedNextLoadValue: prior?.calculatedNextLoadValue, progressionIncrement: row.progressionIncrement,
+                    createdAt: prior?.createdAt ?? now, updatedAt: now)
+                let working: Double?
+                if let prior, row.startingLoadValue == prior.startingLoadValue && row.nextLoadValue == prior.nextLoadValue {
+                    working = prior.plannedWorkingLoadValue
+                } else if let prior, prior.calculatedNextLoadValue != nil || prior.plannedWorkingLoadValue != prior.startingLoadValue {
+                    working = row.nextLoadValue ?? prior.calculatedNextLoadValue ?? row.startingLoadValue
+                } else {
+                    working = row.startingLoadValue
+                }
+                option.plannedWorkingLoadValue = working
+                option.plannedSessionSets = sets.map { set in
+                    let load: Double?
+                    switch set.loadStrategy {
+                    case .workingLoad: load = working
+                    case .explicit: load = set.loadValue
+                    case .percentageOfWorkingLoad: load = working.flatMap { value in set.loadValue.map { value * $0 / 100 } }
+                    case .none, .bodyweight: load = nil
+                    }
+                    return WorkoutTemplateSessionSetPlan(workoutTemplateSetPrescriptionID: set.id, plannedLoadValue: load)
+                }
+                return option
+            }
+            guard let selected = options.first(where: \.isDefault) else { throw WorkoutTemplateAPIError.requestFailed }
+            return WorkoutTemplateSlot(id: slot.id ?? UUID(), position: slot.position, label: slot.label,
+                defaultExerciseID: slot.defaultExerciseID, defaultExercise: selected.exercise, restSeconds: slot.restSeconds,
+                createdAt: old?.createdAt ?? now, updatedAt: now, lockVersion: old?.lockVersion ?? 0,
+                exerciseOptions: options, setPrescriptions: sets)
+        }
+        return plan
+    }
+}
+
+extension WorkoutConfigurationSnapshot {
+    func hasPlanEdit(_ id: UUID) -> Bool {
+        planChanges?.contains { $0.edits(id) } == true
+    }
+
+    mutating func queue(_ change: PlanChange) {
+        planChanges = (planChanges ?? []) + [change]
+    }
+
+    mutating func acknowledge(_ change: PlanChange, saved: [WorkoutTemplate]) {
+        guard var pending = planChanges, pending.first?.id == change.id else { return }
+        pending.removeFirst()
+        let edit: Bool
+        if case .save = change.action { edit = true } else { edit = false }
+        for plan in saved {
+            for i in pending.indices { pending[i].advance(after: plan, includingSlots: edit) }
+            guard let index = templates.firstIndex(where: { $0.id == plan.id }) else { continue }
+            let newerEdit = pending.contains {
+                if case .save(let later) = $0.action { return later.client_id == plan.id }
+                return false
+            }
+            if newerEdit {
+                templates[index].lockVersion = plan.lockVersion
+                if edit {
+                    for i in templates[index].slots.indices {
+                        let id = templates[index].slots[i].id
+                        if let slot = plan.slots.first(where: { $0.id == id }) {
+                            templates[index].slots[i].lockVersion = slot.lockVersion
+                        }
+                    }
+                }
+            } else { templates[index] = plan }
+        }
+        planChanges = pending
+        for change in exerciseChanges ?? [] { apply(change.exercise) }
+    }
+}

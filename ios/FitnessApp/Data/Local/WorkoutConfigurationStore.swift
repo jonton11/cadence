@@ -36,4 +36,6 @@ struct WorkoutConfigurationSnapshot: Codable, Equatable {
     var templates: [WorkoutTemplate]
     var exercises: [Exercise]
     var exerciseChanges: [ExerciseChange]?
+    var planChanges: [PlanChange]?
+    var planConflict: UUID?
 }

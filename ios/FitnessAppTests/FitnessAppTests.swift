@@ -5,7 +5,7 @@ final class FitnessAppTests: XCTestCase {
     @MainActor
     func testOfflineExerciseEditsSurviveRefreshAndReplayInOrder() async throws {
         let store = WorkoutConfigurationStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true))
-        let offline = LibrarySync(store: store) { _ in throw URLError(.notConnectedToInternet) }
+        let offline = LibrarySync(store: store, upload: { _ in throw URLError(.notConnectedToInternet) })
         var form = ExerciseFormState()
         form.name = "Row"
         let row = try offline.save(form)
@@ -17,14 +17,14 @@ final class FitnessAppTests: XCTestCase {
         try offline.commit(state)
         XCTAssertEqual(try store.load()?.exercises.map(\.name), ["Seated row"])
         var creates = [Bool]()
-        let online = LibrarySync(store: store) { change in
+        let online = LibrarySync(store: store, upload: { change in
             creates.append(change.isNew)
             XCTAssertEqual(change.exercise.id, row.id)
             if !change.isNew { XCTAssertEqual(change.payload.lockVersion, 3) }
             var saved = change.exercise
             saved.lockVersion = 3
             return saved
-        }
+        })
         await online.retry()
         await online.retry()
         XCTAssertEqual(creates, [true, false])
@@ -35,12 +35,12 @@ final class FitnessAppTests: XCTestCase {
     @MainActor
     func testExerciseConflictRetainsDraftUntilUserReviews() async throws {
         let store = WorkoutConfigurationStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true))
-        let library = LibrarySync(store: store) { change in
+        let library = LibrarySync(store: store, upload: { change in
             var remote = change.exercise
             remote.name = "Mac edit"
             remote.lockVersion = 5
             return remote
-        }
+        })
         var form = ExerciseFormState()
         form.name = "Phone edit"
         let local = try library.save(form)
@@ -925,6 +925,71 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testPlanConflictStopsReplayWithoutDroppingEdits() async throws {
+        let store = WorkoutConfigurationStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true))
+        let plan = offlineWorkoutTemplateFixture()
+        var state = WorkoutConfigurationSnapshot(templates: [plan], exercises: [])
+        let change = PlanChange(action: .save(.init(plan: plan, original: plan)))
+        state.queue(change)
+        try store.save(state)
+        var attempts = 0
+        let library = LibrarySync(store: store, uploadPlan: { _ in
+            attempts += 1
+            throw WorkoutTemplateAPIError.rejected(statusCode: 409)
+        })
+        await library.retry()
+        await library.retry()
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(try store.load()?.planConflict, change.id)
+        XCTAssertEqual(try store.load()?.templates, [plan])
+        XCTAssertEqual(try store.load()?.planChanges, [change])
+    }
+
+    @MainActor
+    func testPlanSavedAndUsedBeforeReconnectionRetainsIDsAndTargets() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = WorkoutConfigurationStore(database: database)
+        let row = Exercise(id: UUID(), name: "Row", primaryMuscleGroup: "Back", secondaryMuscleGroups: [],
+                           loadType: .lb, createdAt: "", updatedAt: "", lockVersion: 0)
+        try store.save(.init(templates: [], exercises: [row]))
+        var form = WorkoutTemplateFormState()
+        form.name = "Upper"
+        form.addExercise(row)
+        form.slots[0].setCount = 3
+        form.slots[0].startingLoadValue = "75"
+        let plan = try WorkoutTemplate.local(form, original: nil, exercises: [row])
+        var state = WorkoutConfigurationSnapshot(templates: [plan], exercises: [row])
+        state.queue(.init(action: .save(.init(plan: plan, original: nil))))
+        try store.save(state)
+        let offline = LibrarySync(store: store, uploadPlan: { _ in throw URLError(.notConnectedToInternet) })
+        await offline.retry()
+        let reopened = try XCTUnwrap(store.load()?.templates.first)
+        let draft = try WorkoutSessionDraft(template: reopened)
+        let sets = try XCTUnwrap(draft.session.exercises.first?.workoutSessionSets)
+        XCTAssertEqual(sets.compactMap(\.workoutTemplateSetPrescriptionID), plan.slots[0].setPrescriptions.map(\.id))
+        XCTAssertEqual(sets.compactMap(\.plannedLoadValue), [75,75,75])
+        var edit = WorkoutTemplateFormState(template: reopened)
+        edit.name = "Pull day"
+        let renamed = try WorkoutTemplate.local(edit, original: reopened, exercises: [row])
+        state.templates = [renamed]
+        state.queue(.init(action: .save(.init(plan: renamed, original: reopened))))
+        try store.save(state)
+        var versions: [Int?] = []
+        let online = LibrarySync(store: store, uploadPlan: { action in
+            guard case .save(let change) = action else { return [] }
+            versions.append(change.workout_template.lockVersion)
+            XCTAssertEqual(change.client_id, plan.id)
+            var uploaded = versions.count == 1 ? plan : renamed
+            uploaded.lockVersion = versions.count
+            return [uploaded]
+        })
+        await online.retry()
+        XCTAssertEqual(versions, [nil, 1])
+        XCTAssertEqual(try store.load()?.templates.first?.name, "Pull day")
+        XCTAssertEqual(try store.load()?.planChanges?.count, 0)
+    }
+
+    @MainActor
     func testWorkoutTemplatesLoadRefreshesCachedConfiguration() async throws {
         let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
         let configurationStore = WorkoutConfigurationStore(database: database)
@@ -973,7 +1038,7 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
-    func testWorkoutOrderPersistsOfflineAndFailedReorderPreservesSnapshot() async throws {
+    func testWorkoutOrderPersistsOfflineAndQueuesFailedReorder() async throws {
         let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
         let store = WorkoutConfigurationStore(database: database)
         let upper = offlineWorkoutTemplateFixture()
@@ -1002,15 +1067,15 @@ final class FitnessAppTests: XCTestCase {
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (response, try JSONEncoder().encode(["workout_templates": [upper, core]]))
         }
+        try store.save(.init(templates: [core, upper], exercises: []))
         try await model.saveOrder([upper, core])
+        await model.sync.retry()
         XCTAssertEqual(try store.load()?.templates, [upper, core])
         URLProtocolStub.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
-        do {
-            try await model.saveOrder([core, upper])
-            XCTFail("Expected an offline error")
-        } catch {}
+        try await model.saveOrder([core, upper])
         await model.load()
-        XCTAssertEqual(model.templates, [upper, core])
+        XCTAssertEqual(model.templates, [core, upper])
+        XCTAssertEqual(try store.load()?.planChanges?.count, 1)
         XCTAssertEqual(model.libraryStatus, .offline)
     }
 

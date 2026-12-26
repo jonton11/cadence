@@ -51,11 +51,16 @@ final class LibrarySync: ObservableObject {
     let store: WorkoutConfigurationStore
     @Published private(set) var revision = 0
     private var draining = false
+    private let uploadPlan: (PlanChange.Action) async throws -> [WorkoutTemplate]
     private let upload: (ExerciseChange) async throws -> Exercise
 
     init(store: WorkoutConfigurationStore = .live,
+         uploadPlan: @escaping (PlanChange.Action) async throws -> [WorkoutTemplate] = {
+             try await WorkoutTemplateAPIClient.live.uploadPlan($0)
+         },
          upload: @escaping (ExerciseChange) async throws -> Exercise = { try await ExerciseAPIClient.live.upload($0) }) {
         self.store = store
+        self.uploadPlan = uploadPlan
         self.upload = upload
     }
 
@@ -114,7 +119,7 @@ final class LibrarySync: ObservableObject {
         do {
             while !Task.isCancelled {
                 let queue = try snapshot().exerciseChanges ?? []
-                guard let change = queue.first(where: { !blocked.contains($0.exercise.id) }) else { return }
+                guard let change = queue.first(where: { !blocked.contains($0.exercise.id) }) else { break }
                 let key = change.exercise.id
                 if change.conflict != nil || change.invalid {
                     blocked.insert(key)
@@ -142,6 +147,25 @@ final class LibrarySync: ObservableObject {
                 }
                 state.exerciseChanges = pending
                 try commit(state)
+            }
+            while !Task.isCancelled {
+                let state = try snapshot()
+                guard let change = state.planChanges?.first, state.planConflict == nil else { return }
+                if case .save(let edit) = change.action {
+                    let ids = Set(edit.workout_template.slots.flatMap { $0.exerciseOptions.map(\.exerciseID) })
+                    guard !(state.exerciseChanges ?? []).contains(where: { $0.isNew && ids.contains($0.exercise.id) }) else { return }
+                }
+                do {
+                    let saved = try await uploadPlan(change.action)
+                    var current = try snapshot()
+                    current.acknowledge(change, saved: saved)
+                    try commit(current)
+                } catch WorkoutTemplateAPIError.rejected(let status) where [409, 422].contains(status) {
+                    var current = try snapshot()
+                    current.planConflict = change.id
+                    try commit(current)
+                    return
+                }
             }
         } catch {
             // Transient connection or storage failure. The durable entry is still pending.

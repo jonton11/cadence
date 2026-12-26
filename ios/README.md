@@ -159,8 +159,14 @@ Offline, History shows recent saved results and workouts awaiting sync,
 including any conflicts. A separate notice flags pending or conflicting cancellations.
 Canceled sessions stay out of completed history.
 Reconnect and open or refresh Home, Workouts or History to retry. Refresh
-Workouts after sync for the next targets and template edits. Full server
-history and plan editing still require the server.
+Workouts after sync for the next targets and template edits. Full history still requires the server.
+
+Create, edit and reorder workouts on the iPhone while offline. You can
+start a newly saved workout immediately. The Mac receives new exercises
+before dependent plans, then the phone can upload sessions against those
+plans. Open Workouts to review a conflicting change. Choosing the Mac
+version discards the indicated local plan edits or order only. Keeping
+them on the phone pauses further plan uploads until you resolve it.
 
 The first read imports the previous single workout record with its pending
 changes. Older builds cannot read the new per-workout records. Before

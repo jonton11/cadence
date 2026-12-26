@@ -32,6 +32,7 @@
 		0A0000010000000000000027 /* FitnessLocalDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000027 /* FitnessLocalDatabase.swift */; };
 		0A0000010000000000000028 /* WorkoutConfigurationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000028 /* WorkoutConfigurationStore.swift */; };
 		0A0000010000000000000B10 /* LibrarySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000B10 /* LibrarySync.swift */; };
+		0A0000010000000000000B11 /* OfflinePlans.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000B11 /* OfflinePlans.swift */; };
 		0A0000010000000000000029 /* WorkoutHistoryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000029 /* WorkoutHistoryViewModel.swift */; };
 		0A000001000000000000002A /* WorkoutHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000002A /* WorkoutHistoryView.swift */; };
 		0A000001000000000000002B /* APIConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000002B /* APIConfiguration.swift */; };
@@ -126,6 +127,7 @@
 		0A0000020000000000000027 /* FitnessLocalDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FitnessLocalDatabase.swift; sourceTree = "<group>"; };
 		0A0000020000000000000028 /* WorkoutConfigurationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutConfigurationStore.swift; sourceTree = "<group>"; };
 		0A0000020000000000000B10 /* LibrarySync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySync.swift; sourceTree = "<group>"; };
+		0A0000020000000000000B11 /* OfflinePlans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflinePlans.swift; sourceTree = "<group>"; };
 		0A0000020000000000000029 /* WorkoutHistoryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryViewModel.swift; sourceTree = "<group>"; };
 		0A000002000000000000002A /* WorkoutHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryView.swift; sourceTree = "<group>"; };
 		0A000002000000000000002B /* APIConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIConfiguration.swift; sourceTree = "<group>"; };
@@ -297,6 +299,7 @@
 				0A0000020000000000000040 /* RoutineSessionStartStore.swift */,
 				0A0000020000000000000028 /* WorkoutConfigurationStore.swift */,
 				0A0000020000000000000B10 /* LibrarySync.swift */,
+				0A0000020000000000000B11 /* OfflinePlans.swift */,
 			);
 			path = Local;
 			sourceTree = "<group>";
@@ -600,6 +603,7 @@
 				0A0000010000000000000027 /* FitnessLocalDatabase.swift in Sources */,
 				0A0000010000000000000028 /* WorkoutConfigurationStore.swift in Sources */,
 				0A0000010000000000000B10 /* LibrarySync.swift in Sources */,
+				0A0000010000000000000B11 /* OfflinePlans.swift in Sources */,
 				0A0000010000000000000029 /* WorkoutHistoryViewModel.swift in Sources */,
 				0A000001000000000000002A /* WorkoutHistoryView.swift in Sources */,
 				0A000001000000000000002B /* APIConfiguration.swift in Sources */,

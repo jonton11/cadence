@@ -2,10 +2,12 @@ import SwiftUI
 
 struct WorkoutTemplatesView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var library = LibrarySync.shared
     @StateObject private var viewModel = WorkoutTemplatesViewModel()
     @EnvironmentObject private var routines: RoutinesViewModel
     @State private var editor: EditorDestination<WorkoutTemplate>?
     @State private var reordering = false
+    @State private var reviewing = false
     @State private var path: [UUID] = []
     @State private var activeWorkoutSession: WorkoutSession?
 
@@ -16,6 +18,27 @@ struct WorkoutTemplatesView: View {
                     Text(errorMessage).foregroundStyle(FitnessPalette.danger)
                 }
 
+                if let change = viewModel.conflict {
+                    let name = conflictName(change)
+                    if case .save(let edit) = change.action, edit.workout_template.lockVersion == nil {
+                        Text("Couldn’t sync \(name). Check its exercises and save again.").font(.subheadline)
+                    } else {
+                        Button { reviewing = true } label: {
+                            Label("Review changes to \(name)", systemImage: "exclamationmark.triangle")
+                        }
+                        .confirmationDialog("Replace iPhone edits to \(name) with the Mac version?",
+                                            isPresented: $reviewing, titleVisibility: .visible) {
+                            Button("Use Mac version", role: .destructive) { Task { await viewModel.useMac(change) } }
+                            Button("Keep on iPhone", role: .cancel) {}
+                        } message: {
+                            Text("Keeping your edits pauses workout plan sync. Logged workouts stay on this iPhone either way.")
+                        }
+                    }
+                } else if viewModel.waitingForSync {
+                    Label("Saved on iPhone · Waiting to sync", systemImage: "icloud.slash")
+                        .font(.subheadline).foregroundStyle(FitnessPalette.muted)
+                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                }
                 if let activeSession = viewModel.activeSession {
                     Section("In progress") {
                         Button {
@@ -90,6 +113,7 @@ struct WorkoutTemplatesView: View {
                     }
                 }
             }
+            .onChange(of: library.revision) { _, _ in viewModel.reloadLibrary() }
             .refreshable { await viewModel.load() }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -109,6 +133,13 @@ struct WorkoutTemplatesView: View {
                     ActiveWorkoutView(session: session, workoutTemplate: viewModel.activeWorkoutTemplate)
                 }
             }
+        }
+    }
+
+    private func conflictName(_ change: PlanChange) -> String {
+        switch change.action {
+        case .order: "workout order"
+        case .save(let edit): edit.workout_template.name
         }
     }
 
@@ -176,10 +207,9 @@ struct EmptyWorkoutsView: View {
             SetupCard(
                 icon: "wifi.slash",
                 title: "No workouts on this phone",
-                detail: "Connect to your server to download saved workouts or create a new one.",
-                actionTitle: "Try again",
-                actionIcon: "arrow.clockwise",
-                action: retry
+                detail: "Create a workout here or pull down to refresh when you reconnect.",
+                actionTitle: "Create workout",
+                action: create
             )
         }
     }

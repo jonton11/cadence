@@ -4,14 +4,17 @@ module WorkoutTemplates
       new(...).call
     end
 
-    def initialize(template:, payload:)
+    def initialize(template:, payload:, offline: false)
       @template = template
+      @offline = offline
       @payload = payload
     end
 
     def call
       WorkoutTemplate.transaction do
         template.assign_attributes(template_attributes)
+        # Nested-only writes must also invalidate another editor's parent version.
+        template.updated_at = Time.current if template.persisted? && payload.key?(:slots)
         template.save!
         sync_slots! if payload.key?(:slots)
       end
@@ -24,7 +27,9 @@ module WorkoutTemplates
     attr_reader :template, :payload
 
     def template_attributes
-      payload.slice(:name, :notes, :focus_tags, :archived_at, :lock_version)
+      attributes = payload.slice(:name, :notes, :focus_tags, :archived_at, :lock_version)
+      attributes[:notes] ||= nil if @offline
+      attributes
     end
 
     def sync_slots!
@@ -45,7 +50,13 @@ module WorkoutTemplates
     def find_or_build_slot(slot_payload)
       return template.slots.build if slot_payload[:id].blank?
 
-      template.slots.find(slot_payload[:id])
+      child(template.slots, slot_payload[:id])
+    end
+
+    def child(association, id)
+      return association.find(id) unless @offline
+
+      association.find_or_initialize_by(id:)
     end
 
     def slot_attributes(slot_payload, index)
@@ -85,13 +96,16 @@ module WorkoutTemplates
 
     def find_or_build_option(slot, option_payload)
       if option_payload[:id].present?
-        slot.exercise_options.find(option_payload[:id])
+        child(slot.exercise_options, option_payload[:id])
       else
         slot.exercise_options.find_or_initialize_by(exercise_id: option_payload[:exercise_id])
       end
     end
 
     def option_attributes(slot, option_payload, index)
+      if @offline
+        option_payload = { starting_load_value: nil, next_load_value: nil, progression_increment: nil }.merge(option_payload.to_h.symbolize_keys)
+      end
       option_payload.slice(
         :exercise_id,
         :starting_load_value,
@@ -119,10 +133,11 @@ module WorkoutTemplates
     def find_or_build_set_prescription(slot, set_payload)
       return slot.set_prescriptions.build if set_payload[:id].blank?
 
-      slot.set_prescriptions.find(set_payload[:id])
+      child(slot.set_prescriptions, set_payload[:id])
     end
 
     def set_prescription_attributes(set_payload, index)
+      set_payload = { load_value: nil }.merge(set_payload.to_h.symbolize_keys) if @offline
       set_payload.slice(
         :set_type,
         :rep_min,

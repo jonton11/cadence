@@ -9,6 +9,25 @@ module Api
         render_templates(status: params.fetch(:status, "active"), query: params[:q], limit:, offset:)
       end
 
+      # Local sessions can already reference every nested UUID in the plan.
+      def offline
+        id = WorkoutTemplate.type_for_attribute("id").cast(params.require(:client_id))
+        return render_invalid_plan unless id && template_payload[:slots].present?
+
+        template = WorkoutTemplate.transaction do
+          record = offline_template(id)
+          WorkoutTemplates::Save.call(template: record, payload: template_payload.except(:archived_at), offline: true)
+        end
+        render_resource(
+          :workout_template, template, serializer: Api::V1::WorkoutTemplateSerializer,
+          serializer_options: workout_template_serializer_options([ template ])
+        )
+      rescue ActiveRecord::RecordNotUnique
+        render_conflict
+      rescue ActiveRecord::InvalidForeignKey
+        render_invalid_plan
+      end
+
       def reorder
         entries = params.expect(workout_templates: [ [ :id, :lock_version ] ])
         WorkoutTemplates::Reorder.call(entries)
@@ -68,6 +87,29 @@ module Api
       end
 
       private
+
+      def offline_template(id)
+        if template_payload[:lock_version].nil?
+          raise ActiveRecord::StaleObjectError if WorkoutTemplate.exists?(id:)
+
+          return WorkoutTemplate.new(id:)
+        end
+
+        template = WorkoutTemplate.lock.find(id)
+        slots = template.slots.reorder(:id).lock.pluck(:id, :lock_version).to_h
+        expected = params.permit(base_slots: [ :id, :lock_version ]).fetch(:base_slots, [])
+        versions = expected.map { |entry| [ entry[:id].to_s.downcase, entry[:lock_version] ] }.to_h
+        unless template.archived_at.nil? && template.lock_version == template_payload[:lock_version] && slots == versions
+          raise ActiveRecord::StaleObjectError
+        end
+
+        template
+      end
+
+      def render_invalid_plan
+        render_api_error(field: "workout_template", code: ERROR_CODE_INVALID,
+                         message: "Check the workout and exercises.", status: :unprocessable_content)
+      end
 
       def render_templates(status:, query:, limit:, offset:)
         templates = WorkoutTemplate

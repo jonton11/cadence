@@ -18,6 +18,7 @@ Rails.application.routes.draw do
       resources :routine_sessions, only: %i[index show create update]
       resources :routine_session_items, only: %i[update]
       resources :workout_templates, only: %i[index show create update] do
+        post :offline, on: :collection
         patch :reorder, on: :collection
       end
       resources :workout_template_exercise_options, only: %i[create]

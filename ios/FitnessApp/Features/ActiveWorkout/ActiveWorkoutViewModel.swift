@@ -565,6 +565,16 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
 
         do {
+            let state = try library.snapshot()
+            if state.planChanges?.isEmpty == false || state.exerciseChanges?.isEmpty == false {
+                await library.retry()
+                let current = try library.snapshot()
+                let dependencies = Set(session.exercises.map(\.selectedExerciseID))
+                if current.exerciseChanges?.contains(where: { $0.isNew && dependencies.contains($0.exercise.id) }) == true {
+                    return
+                }
+                if current.hasPlanEdit(session.workoutTemplateID) { return }
+            }
             let created = try await createWorkoutSession(pendingSessionCreation.payload)
             // A reopened workout can have newer local edits than this view model.
             guard try store.loadByID(session.id)?.session == session else { return }

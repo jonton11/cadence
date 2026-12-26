@@ -13,7 +13,8 @@ final class WorkoutTemplatesViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     private var refreshID: UUID?
-    private var isSavingOrder = false
+    @Published private(set) var waitingForSync = false
+    @Published private(set) var conflict: PlanChange?
     private let templateAPIClient: WorkoutTemplateAPIClient
     private let exerciseAPIClient: ExerciseAPIClient
     private let activeWorkoutStore: ActiveWorkoutStore
@@ -33,13 +34,16 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         self.templateAPIClient = templateAPIClient
         self.exerciseAPIClient = exerciseAPIClient
         self.activeWorkoutStore = activeWorkoutStore
-        self.sync = configurationStore.map { LibrarySync(store: $0) } ?? .shared
+        self.sync = configurationStore.map { store in
+            LibrarySync(store: store, uploadPlan: { try await templateAPIClient.uploadPlan($0) },
+                        upload: { try await exerciseAPIClient.upload($0) })
+        } ?? .shared
         self.now = now
         self.makeID = makeID
+        reloadLibrary()
     }
 
     func load() async {
-        guard !isSavingOrder else { return }
         let id = UUID()
         refreshID = id
         libraryStatus = .loading
@@ -47,15 +51,14 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         refreshActiveSession()
 
         do {
-            if let cachedConfiguration = try configurationStore.load() {
-                templates = cachedConfiguration.templates
-                exercises = cachedConfiguration.exercises
-            }
+            if try configurationStore.load() != nil { reloadLibrary() }
         } catch {
             errorMessage = "Could not load saved workout templates."
         }
 
         do {
+            await sync.retry()
+            reloadLibrary()
             try await ActiveWorkoutViewModel.retryFinishedWorkouts(store: activeWorkoutStore)
         } catch {
             errorMessage = "Could not load workouts awaiting sync."
@@ -75,7 +78,7 @@ final class WorkoutTemplatesViewModel: ObservableObject {
                 return
             }
             var configuration = try sync.snapshot()
-            configuration.templates = templates
+            if configuration.planChanges?.isEmpty != false { configuration.templates = templates }
             configuration.refreshExercises(exercises)
             self.templates = configuration.templates
             self.exercises = configuration.exercises
@@ -91,18 +94,69 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         }
     }
 
-    func saveOrder(_ order: [WorkoutTemplate]) async throws {
-        isSavingOrder = true
-        defer { isSavingOrder = false }
-        templates = try await templateAPIClient.reorder(order)
+    func reloadLibrary() {
+        guard let state = try? configurationStore.load() else { return }
+        if libraryStatus == .loading { libraryStatus = .offline }
+        templates = state.templates
+        exercises = state.exercises
+        waitingForSync = state.planChanges?.isEmpty == false
+        conflict = state.planChanges?.first { $0.id == state.planConflict }
+    }
+
+    // Discard only the explicitly reviewed plan (or order). Keep workouts,
+    // their in-flight snapshots, and other pending library edits intact.
+    func useMac(_ change: PlanChange) async {
+        do {
+            let revision = sync.revision
+            let remote = try await templateAPIClient.listWorkoutTemplates()
+            var state = try sync.snapshot()
+            guard revision == sync.revision, state.planConflict == change.id else { return }
+            switch change.action {
+            case .order:
+                state.planChanges?.removeAll { if case .order = $0.action { return true }; return false }
+                let saved = state.templates
+                state.templates = remote.map { server in
+                    if state.hasPlanEdit(server.id), let local = saved.first(where: { $0.id == server.id }) {
+                        return local
+                    }
+                    return server
+                } + saved.filter { row in state.hasPlanEdit(row.id) && !remote.contains { $0.id == row.id } }
+            case .save(let edit):
+                guard let mac = remote.first(where: { $0.id == edit.client_id }),
+                      let i = state.templates.firstIndex(where: { $0.id == mac.id }) else {
+                    errorMessage = "Restore the workout on the Mac, then try again."
+                    return
+                }
+                state.templates[i] = mac
+                state.planChanges?.removeAll { $0.edits(mac.id) }
+                for index in (state.planChanges ?? []).indices {
+                    state.planChanges?[index].advance(after: mac, includingSlots: true)
+                }
+            }
+            state.planConflict = nil
+            for change in state.exerciseChanges ?? [] { state.apply(change.exercise) }
+            try saveLibrary(state)
+        } catch { errorMessage = "Couldn’t load the Mac version. Your edits are still on this iPhone." }
+    }
+
+    private func saveLibrary(_ state: WorkoutConfigurationSnapshot) throws {
+        try sync.commit(state)
         refreshID = nil
         libraryStatus = .ready
         errorMessage = nil
-        do {
-            try cacheTemplates()
-        } catch {
-            errorMessage = "Order saved. Refresh Workouts to save it for offline use."
-        }
+        reloadLibrary()
+        Task { await sync.retry(); reloadLibrary() }
+    }
+
+    func saveOrder(_ order: [WorkoutTemplate]) async throws {
+        var state = try sync.snapshot()
+        let ids = order.map(\.id)
+        guard !ids.isEmpty, Set(ids).count == ids.count,
+              Set(ids) == Set(state.templates.map(\.id)) else { throw WorkoutTemplateAPIError.requestFailed }
+        let rows = Dictionary(uniqueKeysWithValues: state.templates.map { ($0.id, $0) })
+        state.templates = ids.compactMap { rows[$0] }
+        state.queue(.init(action: .order(state.templates.map { .init(id: $0.id, lock_version: $0.lockVersion) })))
+        try saveLibrary(state)
     }
 
     func startWorkout(template: WorkoutTemplate) async -> WorkoutSession? {
@@ -158,13 +212,6 @@ final class WorkoutTemplatesViewModel: ObservableObject {
         }
     }
 
-    // A different tab or the web editor may have changed the library since Home loaded.
-    private func cacheTemplates() throws {
-        var state = try sync.snapshot()
-        state.templates = templates
-        try sync.commit(state)
-    }
-
     func refreshExercises() async -> LibraryStatus {
         if exercises.isEmpty, let state = try? configurationStore.load() { exercises = state.exercises }
         do {
@@ -198,41 +245,30 @@ final class WorkoutTemplatesViewModel: ObservableObject {
             return false
         }
         do {
-            await sync.retry()
-            let payload = form.payload(lockVersion: template?.lockVersion)
-            let savedTemplate = try await saveTemplate(payload, existingTemplate: template)
-            upsert(savedTemplate)
-            do {
-                try cacheTemplates()
-            } catch {
-                // Rails has saved the workout. Submitting the form again would duplicate it.
-                errorMessage = "Workout saved. Refresh Workouts to download it for offline use."
+            var state = try sync.snapshot()
+            let plan = try WorkoutTemplate.local(form, original: template, exercises: state.exercises)
+            if let template {
+                guard let i = state.templates.firstIndex(where: { $0.id == template.id }) else { return false }
+                state.templates[i] = plan
+            } else {
+                state.templates.append(plan)
             }
+            if let first = state.planChanges?.first, first.id == state.planConflict,
+               case .save(let edit) = first.action, edit.client_id == plan.id, edit.workout_template.lockVersion == nil {
+                state.planChanges?.removeAll { $0.edits(plan.id) }
+                state.planChanges?.insert(.init(action: .save(.init(plan: plan, original: nil))), at: 0)
+                state.planConflict = nil
+            } else {
+                state.queue(.init(action: .save(.init(plan: plan, original: template))))
+            }
+            try saveLibrary(state)
             return true
         } catch {
-            errorMessage = "Could not save workout template."
+            errorMessage = "Could not save the workout on this iPhone."
             return false
         }
     }
 
-    private func saveTemplate(
-        _ payload: WorkoutTemplatePayload,
-        existingTemplate: WorkoutTemplate?
-    ) async throws -> WorkoutTemplate {
-        if let existingTemplate {
-            return try await templateAPIClient.updateWorkoutTemplate(id: existingTemplate.id, payload: payload)
-        }
-
-        return try await templateAPIClient.createWorkoutTemplate(payload)
-    }
-
-    private func upsert(_ template: WorkoutTemplate) {
-        if let index = templates.firstIndex(where: { $0.id == template.id }) {
-            templates[index] = template
-        } else {
-            templates.append(template)
-        }
-    }
 }
 
 extension WorkoutTemplate {

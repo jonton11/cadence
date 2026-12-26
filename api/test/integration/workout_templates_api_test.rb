@@ -1,6 +1,37 @@
 require "test_helper"
 
 class WorkoutTemplatesApiTest < AuthenticatedApiTest
+  test "offline saves preserve nested ids and protect newer edits including removed slots" do
+    payload = template_payload.merge(client_id: SecureRandom.uuid)
+    slot = payload[:workout_template][:slots].first
+    slot[:id] = SecureRandom.uuid
+    slot[:exercise_options].each { |row| row[:id] = SecureRandom.uuid }
+    slot[:set_prescriptions].each { |row| row[:id] = SecureRandom.uuid }
+    post "/api/v1/workout_templates/offline", params: payload, as: :json
+    assert_response :success
+    template = WorkoutTemplate.find(payload[:client_id])
+    assert_equal slot[:id], template.slots.first.id
+    assert_equal slot[:set_prescriptions].pluck(:id), template.slots.first.set_prescriptions.pluck(:id)
+    assert_equal slot[:exercise_options].pluck(:id), template.slots.first.exercise_options.pluck(:id)
+    post "/api/v1/workout_templates/offline", params: payload, as: :json
+    assert_response :conflict
+    assert_equal 1, WorkoutTemplate.count
+
+    payload[:workout_template][:lock_version] = template.lock_version
+    payload[:base_slots] = template.slots.map { |row| row.slice(:id, :lock_version) }
+    slot[:set_prescriptions].last[:rep_max] = 10
+    post "/api/v1/workout_templates/offline", params: payload, as: :json
+    assert_response :success
+    assert_equal 10, template.reload.slots.first.set_prescriptions.last.rep_max
+    post "/api/v1/workout_templates/offline", params: payload, as: :json
+    assert_response :conflict
+    payload[:workout_template][:lock_version] = template.lock_version
+    template.slots.first.update!(label: "Changed on Mac")
+    post "/api/v1/workout_templates/offline", params: payload, as: :json
+    assert_response :conflict
+    assert_equal "Changed on Mac", template.reload.slots.first.label
+  end
+
   test "saves active workout order independently of slots and restores archived workouts at the end" do
     core = create_template(name: "Core")
     upper = create_template(name: "Upper")

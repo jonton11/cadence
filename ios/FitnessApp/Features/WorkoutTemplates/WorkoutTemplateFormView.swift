@@ -87,7 +87,7 @@ struct WorkoutTemplateFormView: View {
             .alert("Couldn’t save workout", isPresented: $saveFailed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Check your connection and try again. Your edits are still here.")
+                Text("Check your exercises and try again. Your edits are still here.")
             }
             .task { await refreshExercises() }
             .sheet(isPresented: $creatingFirstExercise) {
@@ -105,10 +105,8 @@ struct WorkoutTemplateFormView: View {
     }
 
     private func refreshExercises() async {
-        let cached = (try? viewModel.sync.store.load()) != nil
-        exerciseStatus = cached ? .ready : .loading
-        let result = await viewModel.refreshExercises()
-        exerciseStatus = cached && result == .offline ? .ready : result
+        exerciseStatus = .ready
+        _ = await viewModel.refreshExercises()
     }
 
     private func select(_ exercise: Exercise) {
@@ -123,10 +121,7 @@ struct WorkoutTemplateFormView: View {
         case .loading:
             ProgressView("Loading exercises…")
         case .offline:
-            Section {
-                Text("Couldn’t load your exercises. Check your connection.")
-                Button("Try again") { Task { await refreshExercises() } }
-            }
+            Button("Add exercise") { creatingFirstExercise = true }
         case .ready where viewModel.exercises.isEmpty:
             Section {
                 Text("Your exercise library is empty. Create an exercise to use in this workout.")

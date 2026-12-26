@@ -22,24 +22,42 @@ struct WorkoutTemplateAPIClient {
     func listWorkoutTemplates() async throws -> [WorkoutTemplate] {
         let envelope: WorkoutTemplateListEnvelope = try await request(
             path: "/api/v1/workout_templates",
-            method: "GET"
+            method: "GET", queryItems: [URLQueryItem(name: "limit", value: "100")]
         )
 
         return envelope.workoutTemplates
     }
 
-    func reorder(_ templates: [WorkoutTemplate]) async throws -> [WorkoutTemplate] {
-        struct Entry: Encodable {
-            let id: String
-            let lock_version: Int
+    func uploadPlan(_ action: PlanChange.Action) async throws -> [WorkoutTemplate] {
+        switch action {
+        case .save(let edit):
+            do {
+                let envelope: WorkoutTemplateEnvelope = try await request(
+                    path: "/api/v1/workout_templates/offline", method: "POST", body: edit
+                )
+                guard envelope.workoutTemplate.id == edit.client_id else { throw WorkoutTemplateAPIError.requestFailed }
+                return [envelope.workoutTemplate]
+            } catch WorkoutTemplateAPIError.rejected(statusCode: 409) {
+                let current: WorkoutTemplateEnvelope = try await request(
+                    path: "/api/v1/workout_templates/\(edit.client_id)", method: "GET"
+                )
+                guard edit.matches(current.workoutTemplate) else { throw WorkoutTemplateAPIError.rejected(statusCode: 409) }
+                return [current.workoutTemplate]
+            }
+        case .order(let rows):
+            struct Entry: Encodable { var id: String; var lock_version: Int }
+            let entries = rows.map { Entry(id: $0.id.uuidString.lowercased(), lock_version: $0.lock_version) }
+            do {
+                let envelope: WorkoutTemplateListEnvelope = try await request(
+                    path: "/api/v1/workout_templates/reorder", method: "PATCH", body: ["workout_templates": entries]
+                )
+                return envelope.workoutTemplates
+            } catch WorkoutTemplateAPIError.rejected(statusCode: 409) {
+                let current = try await listWorkoutTemplates()
+                guard current.map(\.id) == rows.map(\.id) else { throw WorkoutTemplateAPIError.rejected(statusCode: 409) }
+                return current
+            }
         }
-        let entries = templates.map { Entry(id: $0.id.uuidString.lowercased(), lock_version: $0.lockVersion) }
-        let envelope: WorkoutTemplateListEnvelope = try await request(
-            path: "/api/v1/workout_templates/reorder",
-            method: "PATCH",
-            body: ["workout_templates": entries]
-        )
-        return envelope.workoutTemplates
     }
 
     func getWorkoutSuggestion() async throws -> WorkoutSuggestion? {
@@ -102,9 +120,10 @@ struct WorkoutTemplateAPIClient {
     private func request<Response: Decodable, Body: Encodable>(
         path: String,
         method: String,
+        queryItems: [URLQueryItem] = [],
         body: Body? = Optional<String>.none
     ) async throws -> Response {
-        var request = try configuration.makeRequest(path: path)
+        var request = try configuration.makeRequest(path: path, queryItems: queryItems)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 

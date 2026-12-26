@@ -162,6 +162,9 @@ final class FitnessAppTests: XCTestCase {
         let second = exercise("", ["Back"])
         let third = exercise("triceps")
         let library = [first, unassigned, second, third]
+        XCTAssertEqual(library.swapFilters(preferred: "chest"),
+                       [.all, .group("Chest"), .group("Back"), .group("Triceps"), .unassigned])
+        XCTAssertEqual(library.swapFilters(preferred: nil), library.muscleGroupFilters)
         XCTAssertEqual(library.muscleGroupFilters, [.all, .group("Back"), .group("Chest"), .group("Triceps"), .unassigned])
         XCTAssertEqual(library.filter(MuscleGroupFilter.group("Triceps").matches), [first, third])
         XCTAssertEqual(library.filter(MuscleGroupFilter.group("Back").matches), [second])
@@ -174,6 +177,19 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(MuscleGroupFilter.group("Triceps").detail(for: first), "Triceps (secondary)")
         XCTAssertEqual([unassigned].muscleGroupFilters, [.all])
         XCTAssertEqual([first].muscleGroupFilters, [.all, .group("Chest"), .group("Triceps")])
+    }
+
+    func testCompletionFeedbackOnlyWhenFinalSetWasPerformed() {
+        let pending = workoutSessionFixture()
+        var finished = pending
+        for i in finished.exercises[0].workoutSessionSets.indices {
+            finished.exercises[0].workoutSessionSets[i].completionState = .completed
+        }
+        XCTAssertTrue(finished.completedExercise(since: pending))
+        XCTAssertFalse(finished.completedExercise(since: finished))
+        XCTAssertFalse(pending.completedExercise(since: finished))
+        finished.exercises[0].workoutSessionSets[0].completionState = .notPerformed
+        XCTAssertFalse(finished.completedExercise(since: pending))
     }
 
     func testExerciseRowsHideOnlyAUniformWeightUnit() {

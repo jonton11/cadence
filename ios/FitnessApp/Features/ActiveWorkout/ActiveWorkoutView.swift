@@ -9,6 +9,8 @@ struct ActiveWorkoutView: View {
     @State private var isConfirmingSkip = false
     @State private var isShowingExerciseSwap = false
     @State private var isShowingNewExercise = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var completionCount = 0
     @State private var entry: SetEntry?
     @State private var sessionDuringEntry: WorkoutSession?
     private let store: ActiveWorkoutStore
@@ -54,9 +56,16 @@ struct ActiveWorkoutView: View {
                     .accessibilityLabel("Options for \(exercise.selectedExercise.name)")
                 }
             } else {
-                Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Done" : "Skipped")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.accent)
+                Group {
+                    if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
+                        Label("Done", systemImage: "checkmark.circle.fill")
+                            .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
+                    } else {
+                        Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Done" : "Skipped")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FitnessPalette.accent)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -116,7 +125,15 @@ struct ActiveWorkoutView: View {
             sessionDuringEntry = viewModel.session
             entry = next
         }
-        .sheet(item: $entry, onDismiss: { sessionDuringEntry = nil }) { selection in
+        .sensoryFeedback(.impact(weight: .light), trigger: completionCount)
+        .sheet(item: $entry, onDismiss: {
+            if let before = sessionDuringEntry, viewModel.session.completedExercise(since: before) {
+                completionCount += 1
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.32)) { sessionDuringEntry = nil }
+            } else {
+                sessionDuringEntry = nil
+            }
+        }) { selection in
             RepEntryView(entry: selection, viewModel: viewModel)
         }
         .sheet(isPresented: $isShowingExerciseSwap) {
@@ -286,9 +303,21 @@ struct WorkoutPreview: View {
     }
 }
 
+extension WorkoutSession {
+    func completedExercise(since previous: WorkoutSession) -> Bool {
+        guard id == previous.id else { return false }
+        let pending = Set(previous.exercises.filter(\.hasRemainingSets).map(\.id))
+        return exercises.contains { row in
+            pending.contains(row.id) && !row.workoutSessionSets.isEmpty &&
+                row.workoutSessionSets.allSatisfy { $0.completionState.isPerformed }
+        }
+    }
+}
+
 private struct WorkoutSheet<Header: View, Actions: View>: View {
     let session: WorkoutSession
     let store: ActiveWorkoutStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onEntry: ((SetEntry) -> Void)?
     @ViewBuilder let header: () -> Header
     @ViewBuilder let actions: (WorkoutSessionExercise) -> Actions
@@ -312,11 +341,11 @@ private struct WorkoutSheet<Header: View, Actions: View>: View {
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .animation(.default, value: exercises.map(\.id))
+                .animation(reduceMotion ? nil : .default, value: exercises.map(\.id))
             }
             .onChange(of: remaining.map(\.id)) { old, new in
                 guard onEntry != nil, !new.isEmpty else { return }
-                withAnimation {
+                withAnimation(reduceMotion ? nil : .default) {
                     if let reopened = new.first(where: { !old.contains($0) }), reopened != new.first {
                         scroll.scrollTo(reopened, anchor: .top)
                     } else {

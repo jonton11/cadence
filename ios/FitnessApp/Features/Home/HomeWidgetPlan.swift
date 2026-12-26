@@ -75,7 +75,7 @@ enum HomeWidgetPlan {
             guard let step = rotation.next,
                   let template = ready.first(where: { $0.id == step.templateID }),
                   let index = rotation.steps.firstIndex(where: { $0.id == step.id }) else {
-                return face(.unavailable, title: "Workout unavailable", detail: "Update the rotation in Cadence.")
+                return face(.unavailable, title: "Workout unavailable", detail: "Update your split in Cadence.")
             }
             let exercises = template.slots.count
             return HomeWidgetSnapshot.Workout(

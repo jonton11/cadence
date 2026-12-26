@@ -32,9 +32,9 @@ Drag sections to reorder them or turn them off, then tap **Save**.
 Hiding a section keeps its data and settings. **Resume workout** stays
 available during an active session.
 
-Tap **Rotation** to arrange workouts and choose the next one. You can add
+Tap **Split** to arrange workouts and choose the next one. You can add
 the same workout more than once. Completing the next workout advances the
-rotation on this iPhone, even offline. Logging a rest day leaves it in place.
+split on this iPhone, even offline. Logging a rest day leaves it in place.
 
 ## Daily check-in
 
@@ -121,7 +121,7 @@ exercise. You can also finish the workout early from the workout menu.
 warm-ups. If you tapped a rep count by mistake, clear it to get **Swap**
 back. Logged or skipped sets keep the exercise locked.
 
-Pick a saved alternative or search your library. A library choice becomes
+Pick a saved alternative or filter your library by muscle group and search. A library choice becomes
 a saved alternative on sync. The usual default stays in place next time.
 Both lists work from the phone's cache while offline.
 
@@ -137,7 +137,7 @@ or pin another routine to replace it.
 
 Start or resume from either screen. Tap an item to check or uncheck it,
 then finish once all items are checked. Leaving with **Done** saves your
-place. Routines are independent of workout rotation.
+place. Routines are independent of your split.
 
 The checklist works while the Mac sleeps. You can finish several routines
 offline. **History → Routine History** shows pending finishes and the last

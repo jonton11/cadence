@@ -443,6 +443,7 @@ struct HomeView: View {
 
     private func pinnedRoutine(_ routine: Routine) -> some View {
         let active = routines.active(for: routine)
+        let done = active == nil && routines.completedToday(routine)
         return Button {
             presentedRoutine = routines.start(routine: routine)
         } label: {
@@ -454,13 +455,13 @@ struct HomeView: View {
                     Text(routine.name)
                         .font(.headline)
                         .foregroundStyle(FitnessPalette.ink)
-                    Text(active.map { "\($0.completedItemCount) of \($0.items.count) complete" } ?? routine.itemCountLabel)
+                    Text(active.map { "\($0.completedItemCount) of \($0.items.count) complete" } ?? (done ? "✓ Completed today" : routine.itemCountLabel))
                         .font(.subheadline)
                         .foregroundStyle(FitnessPalette.muted)
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 4) {
-                    Text(active == nil ? "Start" : "Resume")
+                    Text(done ? "Repeat" : (active == nil ? "Start" : "Resume"))
                     Image(systemName: "chevron.right").font(.caption.bold())
                 }
                 .font(.subheadline.weight(.semibold))

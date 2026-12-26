@@ -51,6 +51,17 @@ struct RoutineJournal: Codable {
     var sessions: [RoutineSession] = []
     var pending: [UUID: [Change]] = [:]
     var recent: [RoutineSession] = []
+    // Optional for journals saved before offline renaming.
+    var renamed: Set<UUID>?
+    var conflicts: [UUID: Routine]?
+
+    func completed(_ id: UUID, on day: Date, calendar: Calendar = .current) -> Bool {
+        recent.contains { session in
+            guard session.routineID == id, session.status == .completed,
+                  let date = session.completedAt?.workoutHistoryDate else { return false }
+            return calendar.isDate(date, inSameDayAs: day)
+        }
+    }
 }
 
 struct RoutineJournalStore {

@@ -119,7 +119,15 @@ private struct SignedInTabs: View {
             if !connectionSettings.hasCredentials { routines.stopSync() }
         }
         .task(id: scenePhase) {
-            if scenePhase == .active { await routines.load() }
+            guard scenePhase == .active else { return }
+            await routines.load()
+        }
+        .task(id: routines.hasPending && scenePhase == .active && connectionSettings.hasCredentials) {
+            guard routines.hasPending, scenePhase == .active, connectionSettings.hasCredentials else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                await routines.sync()
+            }
         }
         .toolbarBackground(FitnessPalette.canvas, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)

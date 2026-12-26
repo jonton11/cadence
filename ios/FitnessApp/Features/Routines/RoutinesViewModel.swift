@@ -13,7 +13,10 @@ final class RoutinesViewModel: ObservableObject {
     var pinned: Routine? { routines.first { $0.id == journal.pin } }
     var activeSessions: [RoutineSession] { journal.sessions.filter { $0.status == .active } }
     var recent: [RoutineSession] { journal.recent }
-    var hasPending: Bool { !journal.pending.isEmpty }
+    var hasPending: Bool { !journal.pending.isEmpty || journal.renamed?.isEmpty == false }
+    var nameConflicts: [Routine] { routines.filter { journal.conflicts?[$0.id] != nil } }
+    func serverName(_ id: UUID) -> String? { journal.conflicts?[id]?.name }
+    func completedToday(_ routine: Routine) -> Bool { journal.completed(routine.id, on: now()) }
     func isPending(_ id: UUID) -> Bool { journal.pending[id] != nil }
 
     private var refreshID: UUID?
@@ -103,23 +106,63 @@ final class RoutinesViewModel: ObservableObject {
         let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return "Enter a routine name." }
         guard name != routine.name else { return nil }
-        do {
-            let saved = try await renameRoutine(routine, name)
-            guard !Task.isCancelled, let index = routines.firstIndex(where: { $0.id == saved.id }),
-                  routines[index].lockVersion <= saved.lockVersion else {
-                return "The routine changed. Reopen it to see the latest version."
-            }
-            libraryRevision += 1
-            guard commit({ state in
-                state.library[index] = saved
-                state.library.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            }) else { return "Name saved on the Mac. Pull down to refresh your iPhone." }
-            return nil
-        } catch RoutineAPIError.requestFailed(statusCode: 409) {
-            return "The routine changed. Cancel and pull down to refresh before renaming."
-        } catch {
-            return "Couldn’t confirm the change. Check your Mac connection and try again."
+        guard let index = routines.firstIndex(of: routine) else {
+            return "The routine changed. Reopen it to see the latest version."
         }
+        guard commit({ state in
+            state.library[index].name = name
+            state.renamed = (state.renamed ?? []).union([routine.id])
+            state.sortLibrary()
+        }) else { return "Couldn’t save the name on this iPhone." }
+        libraryRevision += 1
+        scheduleSync()
+        return nil
+    }
+
+    func resolveName(_ id: UUID, keepLocal: Bool) {
+        guard let remote = journal.conflicts?[id], let index = routines.firstIndex(where: { $0.id == id }) else { return }
+        let name = routines[index].name
+        guard commit({ state in
+            state.library[index] = remote
+            if keepLocal { state.library[index].name = name }
+            else { state.renamed?.remove(id) }
+            state.conflicts?[id] = nil
+            state.sortLibrary()
+        }) else { return }
+        libraryRevision += 1
+        scheduleSync()
+    }
+
+    private func uploadName(_ routine: Routine) async throws {
+        let remote: Routine
+        do {
+            remote = try await renameRoutine(routine, routine.name)
+        } catch RoutineAPIError.requestFailed(statusCode: 409) {
+            guard let latest = try await listRoutines().first(where: { $0.id == routine.id }) else {
+                throw RoutineAPIError.invalidResponse
+            }
+            remote = latest
+        }
+        try Task.checkCancellation()
+        guard remote.id == routine.id, let index = routines.firstIndex(where: { $0.id == routine.id }) else {
+            throw RoutineAPIError.invalidResponse
+        }
+        let current = routines[index].name
+        guard commit({ state in
+            if remote.name == current {
+                state.library[index] = remote
+                state.renamed?.remove(routine.id)
+            } else if remote.name == routine.name {
+                // A newer local edit arrived during this request.
+                state.library[index] = remote
+                state.library[index].name = current
+            } else {
+                if state.conflicts == nil { state.conflicts = [:] }
+                state.conflicts?[routine.id] = remote
+            }
+            state.sortLibrary()
+        }) else { throw RoutineAPIError.invalidResponse }
+        libraryRevision += 1
     }
 
     func togglePin(_ routine: Routine) {
@@ -158,8 +201,11 @@ final class RoutinesViewModel: ObservableObject {
             guard revision == libraryRevision else { return true }
             guard id == refreshID, !Task.isCancelled else { return false }
             return commit { state in
-                state.library = available
-                if !available.contains(where: { $0.id == state.pin }) { state.pin = nil }
+                let pending = state.renamed ?? []
+                state.library = available.filter { !pending.contains($0.id) } +
+                    state.library.filter { pending.contains($0.id) }
+                state.sortLibrary()
+                if !state.library.contains(where: { $0.id == state.pin }) { state.pin = nil }
             }
         } catch {
             return false
@@ -281,6 +327,19 @@ final class RoutinesViewModel: ObservableObject {
         defer { syncTask = nil }
         var failed = Set<UUID>()
         needsAttention = false
+        var failedNames = Set<UUID>()
+        while !Task.isCancelled, let routine = routines.first(where: {
+            journal.renamed?.contains($0.id) == true && journal.conflicts?[$0.id] == nil && !failedNames.contains($0.id)
+        }) {
+            do {
+                try await uploadName(routine)
+            } catch is URLError {
+                return
+            } catch {
+                failedNames.insert(routine.id)
+                needsAttention = true
+            }
+        }
         while !Task.isCancelled, let id = journal.sessions.reversed().first(where: {
             journal.pending[$0.id] != nil && !failed.contains($0.id)
         })?.id, let change = journal.pending[id]?.first {
@@ -368,5 +427,11 @@ private extension RoutineSessionItem {
         id == other.id && routineItemID == other.routineItemID && exerciseID == other.exerciseID &&
             position == other.position && targetMode == other.targetMode && sets == other.sets &&
             targetReps == other.targetReps && targetDurationSeconds == other.targetDurationSeconds
+    }
+}
+
+private extension RoutineJournal {
+    mutating func sortLibrary() {
+        library.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 }

@@ -4144,7 +4144,8 @@ final class FitnessAppTests: XCTestCase {
     func testRenameUpdatesPinnedRoutineWithoutReplacingItemsOrHistory() async throws {
         let routine = routineFixture()
         let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "rename")
-        let session = routineSessionFixture(routineID: routine.id)
+        var session = routineSessionFixture(routineID: routine.id, status: .completed)
+        session.completedAt = Date().apiTimestamp
         try store.save(RoutineJournal(library: [routine], pin: routine.id, recent: [session]))
         let model = RoutinesViewModel(
             listRoutines: { [routine] },
@@ -4154,6 +4155,7 @@ final class FitnessAppTests: XCTestCase {
             completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
             routineSessionStartStore: .live, store: store,
             renameRoutine: { source, name in
+                if name == "Offline" { throw URLError(.notConnectedToInternet) }
                 if name == "Conflict" { throw RoutineAPIError.requestFailed(statusCode: 409) }
                 var updated = source
                 updated.name = name
@@ -4163,11 +4165,27 @@ final class FitnessAppTests: XCTestCase {
         )
         let blank = await model.rename(routine, to: "  ")
         XCTAssertNotNil(blank)
-        let conflict = await model.rename(routine, to: "Conflict")
-        XCTAssertNotNil(conflict)
+        let offline = await model.rename(routine, to: "Offline")
+        XCTAssertNil(offline)
+        await model.load()
+        await model.sync()
+        let journal = try store.load()
+        XCTAssertTrue(model.hasPending)
+        XCTAssertEqual(journal.library.first?.name, "Offline")
+        XCTAssertTrue(model.completedToday(routine))
+        XCTAssertEqual(HomeWidgetPlan.routine(journal).completedToday, true)
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
+        XCTAssertEqual(HomeWidgetPlan.routine(journal, now: tomorrow).completedToday, false)
+        let conflict = await model.rename(try XCTUnwrap(model.pinned), to: "Conflict")
+        XCTAssertNil(conflict)
+        await model.sync()
+        XCTAssertEqual(model.nameConflicts.first?.name, "Conflict")
+        model.resolveName(routine.id, keepLocal: false)
         XCTAssertEqual(model.pinned, routine)
         let result = await model.rename(routine, to: "  Mobility  ")
         XCTAssertNil(result)
+        await model.sync()
+        XCTAssertFalse(model.hasPending)
         XCTAssertEqual(model.pinned?.name, "Mobility")
         XCTAssertEqual(try store.load().library.first?.items, routine.items)
         XCTAssertEqual(try store.load().recent, [session])

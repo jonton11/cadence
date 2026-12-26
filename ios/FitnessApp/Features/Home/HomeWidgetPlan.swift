@@ -35,7 +35,7 @@ enum HomeWidgetPlan {
                 suggestionTemplateID: suggestionTemplateID,
                 history: history()
             ),
-            routine: routine(journal)
+            routine: routine(journal, now: now, calendar: calendar)
         )
     }
 
@@ -105,7 +105,7 @@ enum HomeWidgetPlan {
         return face(.choose, title: "Choose a workout", detail: "Open Cadence to pick a saved workout.")
     }
 
-    static func routine(_ journal: RoutineJournal) -> HomeWidgetSnapshot.Routine {
+    static func routine(_ journal: RoutineJournal, now: Date = .now, calendar: Calendar = .current) -> HomeWidgetSnapshot.Routine {
         guard let pin = journal.pin, let routine = journal.library.first(where: { $0.id == pin }) else {
             return HomeWidgetSnapshot.Routine(
                 kind: .empty,
@@ -136,7 +136,8 @@ enum HomeWidgetPlan {
             routineID: routine.id,
             sessionID: nil,
             completed: 0,
-            total: routine.items.count
+            total: routine.items.count,
+            completedToday: journal.completed(routine.id, on: now, calendar: calendar)
         )
     }
 

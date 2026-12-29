@@ -157,7 +157,7 @@ private struct WorkoutHistoryRow: View {
     }
 }
 
-private struct WorkoutHistoryDetailView: View {
+struct WorkoutHistoryDetailView: View {
     let entry: WorkoutHistoryEntry
 
     var body: some View {

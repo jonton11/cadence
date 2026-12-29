@@ -16,7 +16,16 @@ final class RoutinesViewModel: ObservableObject {
     var hasPending: Bool { !journal.pending.isEmpty || journal.renamed?.isEmpty == false }
     var nameConflicts: [Routine] { routines.filter { journal.conflicts?[$0.id] != nil } }
     func serverName(_ id: UUID) -> String? { journal.conflicts?[id]?.name }
-    func completedToday(_ routine: Routine) -> Bool { journal.completed(routine.id, on: now()) }
+    func completedToday(_ routine: Routine) -> Bool { latestToday(routine) != nil }
+
+    func latestToday(_ routine: Routine) -> RoutineSession? {
+        let day = now()
+        return recent.first { session in
+            guard session.routineID == routine.id, session.status == .completed,
+                  let date = session.completedAt?.workoutHistoryDate else { return false }
+            return Calendar.current.isDate(date, inSameDayAs: day)
+        }
+    }
     func isPending(_ id: UUID) -> Bool { journal.pending[id] != nil }
 
     private var refreshID: UUID?
@@ -252,13 +261,7 @@ final class RoutinesViewModel: ObservableObject {
         let id = recovering?.id ?? makeID()
         let time = recovering?.startedAt ?? now().apiTimestamp
         let rows = items.map { item in
-            RoutineSessionItem(
-                id: recovering?.items.first { $0.routineItemID == item.id }?.id ?? makeID(),
-                routineItemID: item.id, exerciseID: item.exerciseID, position: item.position,
-                exerciseName: item.exercise.name, targetMode: item.targetMode, sets: item.sets,
-                targetReps: item.targetReps, targetDurationSeconds: item.targetDurationSeconds,
-                notes: item.notesOverride, completedAt: nil, lockVersion: 0
-            )
+            item.sessionRow(id: recovering?.items.first { $0.routineItemID == item.id }?.id ?? makeID())
         }
         let session = RoutineSession(
             id: id, routineID: routine.id, routineName: routine.name, status: .active,

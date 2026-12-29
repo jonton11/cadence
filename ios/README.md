@@ -1,6 +1,6 @@
 # Cadence iOS
 
-Use the SwiftUI iPhone app to log workouts, follow routine checklists and
+Use the SwiftUI iPhone app to log workouts, track routine sets and
 check your daily Health and nutrition totals, even while the Mac sleeps.
 
 ## Sign in and sign out
@@ -53,8 +53,8 @@ of reminders scheduled and refills them when you open the app.
 ## Home Screen widgets
 
 Add **Workout** to see the next workout or tap through to enter reps for
-the next set during a session. **Pinned routine** opens the active
-checklist or takes you to the routine list. Both use data saved on the
+the next set during a session. **Dailies** opens the active
+session or takes you to the routine list. Both use data saved on the
 phone. If the widget looks out of date, open Cadence to check progress.
 
 ## Offline Health
@@ -127,20 +127,26 @@ Both lists work from the phone's cache while offline.
 
 ## Routines
 
-Tap the pencil to rename a routine even while offline. The name saves on
+Choose **Rename** from the routine menu even while offline. The name saves on
 this iPhone. If another edit conflicts when the Mac reconnects, choose the
 iPhone or Mac name in Routines. Past sessions keep their original name.
 
 Open Cadence once while signed in and connected to download your routines.
-In **Workouts → Routines**, tap the pin beside a routine to put it on Home.
-One routine can be pinned on this iPhone. Tap its pin again to remove it,
-or pin another routine to replace it.
+In **Workouts → Routines**, open the menu beside a routine and choose
+**Add to Today**. Dailies shows one whole routine on this phone. The same
+menu lets you replace it or remove it from Today.
 
-Start or resume from either screen. Tap an item to check or uncheck it,
-then finish once all items are checked. Leaving with **Done** saves your
-place. Routines are independent of your split.
+Tap the name to preview the exercises or review today's finish. **Start**
+opens a new session. **Resume** returns to your sets. Use the workout grid to log reps or seconds.
+Tap a weight to raise or lower it, or tap a logged set to edit or clear it.
+Last time uses recent results for the same exercise and unit. Timed sets
+stay separate from reps. Loads carry forward per set without automatic
+increases. Checklist exercises still take one tap. Back saves your place.
+Tap **Finish routine** after logging or skipping the remaining sets.
+This leaves your split unchanged.
 
-The checklist works while the Mac sleeps. You can finish several routines
+Empty starts from previous days stay in storage. Sessions with progress
+remain available across days. You can finish several routines
 offline. **History → Routine History** shows pending finishes and the last
 25 finishes on this phone. Reopen Cadence or pull down on Routines when the
 Mac is reachable to retry uploads. If the server rejects a change, the
@@ -148,7 +154,7 @@ phone retains the pending session. Check the routine on the Mac before
 retrying if the exercise or its targets changed.
 
 **Completed today** reflects a finish on this phone since local midnight.
-**Repeat** starts a separate checklist and keeps the earlier finish.
+**Repeat** starts a separate session and keeps the earlier finish.
 
 ## Training while the server is unavailable
 

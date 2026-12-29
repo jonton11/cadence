@@ -8,7 +8,7 @@ struct TodayLayout: Equatable {
             switch self {
             case .health: "Health"
             case .nutrition: "Nutrition"
-            case .pinnedRoutine: "Pinned routine"
+            case .pinnedRoutine: "Dailies"
             case .workout: "Workout"
             }
         }
@@ -17,7 +17,7 @@ struct TodayLayout: Equatable {
             switch self {
             case .health: "heart.fill"
             case .nutrition: "fork.knife"
-            case .pinnedRoutine: "pin.fill"
+            case .pinnedRoutine: "calendar"
             case .workout: "dumbbell.fill"
             }
         }

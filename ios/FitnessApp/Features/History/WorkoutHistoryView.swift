@@ -63,7 +63,7 @@ struct WorkoutHistoryView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Routine History")
                                     .font(.headline)
-                                Text("Completed mobility and rehab checklists")
+                                Text("Completed routines")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
@@ -298,7 +298,7 @@ private extension WorkoutSessionSetCompletionState {
     var tint: Color {
         switch self {
         case .completed:
-            .green
+            FitnessPalette.accent
         case .attemptedButTargetNotMet:
             .orange
         case .notPerformed, .pending:

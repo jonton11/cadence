@@ -96,7 +96,7 @@ struct HomeWidgetSnapshot: Codable, Equatable {
         var completedToday: Bool?
 
         var kicker: String {
-            kind == .pinned ? "Pinned" : "Routine"
+            kind == .pinned ? "Dailies" : "Routine"
         }
     }
 

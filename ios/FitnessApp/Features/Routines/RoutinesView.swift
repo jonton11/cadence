@@ -4,6 +4,7 @@ struct RoutinesView: View {
     @ObservedObject var viewModel: RoutinesViewModel
     @State private var presentedSession: RoutineSession?
     @State private var editing: Routine?
+    @State private var daily: DailyRoute?
 
     private var isEmpty: Bool {
         viewModel.routines.isEmpty && viewModel.activeSessions.isEmpty
@@ -62,8 +63,7 @@ struct RoutinesView: View {
                             }
                             .buttonStyle(.plain)
                             if let routine = viewModel.routines.first(where: { $0.id == session.routineID }) {
-                                renameButton(routine)
-                                pinButton(routine)
+                                options(routine)
                             }
                             Button("Resume") { presentedSession = session }
                                 .font(.subheadline.weight(.semibold))
@@ -79,27 +79,8 @@ struct RoutinesView: View {
                 Section("Available") {
                     ForEach(available) { routine in
                         HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(routine.name)
-                                    .font(.headline)
-                                Text(viewModel.completedToday(routine) ? "✓ Completed today" : routine.itemCountLabel)
-                                    .font(.subheadline)
-                                    .foregroundStyle(FitnessPalette.muted)
-                                if let notes = routine.notes {
-                                    Text(notes)
-                                        .font(.caption)
-                                        .foregroundStyle(FitnessPalette.muted)
-                                        .lineLimit(2)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            renameButton(routine)
-                            pinButton(routine)
-                            Button(viewModel.completedToday(routine) ? "Repeat" : "Start") { presentedSession = viewModel.start(routine: routine) }
-                                .font(.subheadline.weight(.semibold))
-                                .buttonStyle(.borderless)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .accessibilityLabel((viewModel.completedToday(routine) ? "Repeat " : "Start ") + routine.name)
+                            DailyRoutineRow(viewModel: viewModel, routine: routine, route: $daily)
+                            options(routine)
                         }
                     }
                 }
@@ -136,6 +117,9 @@ struct RoutinesView: View {
         .task {
             await viewModel.load()
         }
+        .sheet(item: $daily) { route in
+            DailySheet(viewModel: viewModel, route: route)
+        }
         .sheet(item: $editing) { routine in
             RenameRoutine(viewModel: viewModel, routine: routine, name: routine.name)
                 .presentationDetents([.medium, .large])
@@ -150,25 +134,124 @@ struct RoutinesView: View {
         }
     }
 
-    private func renameButton(_ routine: Routine) -> some View {
-        Button { editing = routine } label: {
-            Image(systemName: "pencil").frame(width: 44, height: 44).contentShape(Rectangle())
+    private func options(_ routine: Routine) -> some View {
+        let selected = viewModel.pinned?.id == routine.id
+        return Menu {
+            Button("Rename", systemImage: "pencil") { editing = routine }
+            Button(selected ? "Remove from Today" : (viewModel.pinned == nil ? "Add to Today" : "Replace daily routine"),
+                   systemImage: selected ? "calendar.badge.minus" : "calendar.badge.plus") {
+                viewModel.togglePin(routine)
+            }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44)
         }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("Rename \(routine.name)")
+        .accessibilityLabel("Options for \(routine.name)")
+    }
+}
+
+// Inspecting a routine must never create a session, even after a finish.
+struct DailyRoutineRow: View {
+    @ObservedObject var viewModel: RoutinesViewModel
+    let routine: Routine
+    @Binding var route: DailyRoute?
+
+    private var active: RoutineSession? { viewModel.active(for: routine) }
+    private var finished: RoutineSession? { viewModel.latestToday(routine) }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                route = DailyRoute(routine: routine, sessionID: active?.id)
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(routine.name).font(.headline).foregroundStyle(FitnessPalette.ink)
+                        if active == nil && finished != nil {
+                            Label("Completed today", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(FitnessPalette.accent)
+                        } else {
+                            Text(active?.progressLabel ?? routine.itemCountLabel)
+                                .font(.subheadline).foregroundStyle(FitnessPalette.muted)
+                        }
+                    }
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FitnessPalette.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if active != nil || finished == nil {
+                Button(active == nil ? "Start" : "Resume") {
+                    if let session = viewModel.start(routine: routine) {
+                        route = DailyRoute(routine: routine, sessionID: session.id)
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .buttonStyle(.borderless)
+                .tint(FitnessPalette.accent)
+            }
+        }
+    }
+}
+
+struct DailyRoute: Identifiable {
+    let routine: Routine
+    var sessionID: UUID?
+    var id: UUID { routine.id }
+}
+
+struct DailySheet: View {
+    @ObservedObject var viewModel: RoutinesViewModel
+    let route: DailyRoute
+    @State private var started: UUID?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let routine = route.routine
+        let finished = viewModel.latestToday(routine)
+        NavigationStack {
+            if let sessionID = started ?? route.sessionID {
+                ActiveRoutineView(viewModel: viewModel, sessionID: sessionID)
+            } else {
+                Group {
+                    if let finished {
+                        RoutineHistoryDetailView(session: finished, recent: viewModel.recent)
+                    } else {
+                        let snapshot = routine.preview()
+                        WorkoutSheet(session: snapshot.workout(in: [routine]), store: .live,
+                                     routineItems: snapshot.items, routineHistory: viewModel.recent, onEntry: nil) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(routine.itemCountLabel)
+                                if let notes = routine.notes { Text(notes) }
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(FitnessPalette.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } actions: { _ in EmptyView() }
+                        .navigationTitle(routine.name)
+                        .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
+                .fitnessChrome()
+                .toolbar { Button("Close") { dismiss() } }
+                .safeAreaInset(edge: .bottom) {
+                    VStack {
+                        if let error = viewModel.errorMessage { Text(error).foregroundStyle(.red) }
+                        SessionFinishButton(title: finished == nil ? "Start routine" : "Repeat", action: start)
+                    }
+                }
+            }
+        }
     }
 
-    private func pinButton(_ routine: Routine) -> some View {
-        let pinned = viewModel.pinned?.id == routine.id
-        return Button {
-            viewModel.togglePin(routine)
-        } label: {
-            Image(systemName: pinned ? "pin.fill" : "pin")
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+    private func start() {
+        guard let latest = viewModel.routines.first(where: { $0.id == route.id }), latest == route.routine else {
+            viewModel.errorMessage = "The routine changed. Close and reopen it before starting."
+            return
         }
-        .accessibilityLabel(pinned ? "Unpin \(routine.name) from Home" : "Pin \(routine.name) to Home")
-        .buttonStyle(.borderless)
+        started = viewModel.start(routine: latest)?.id
     }
 }
 
@@ -321,7 +404,9 @@ extension RoutineSessionItem {
 
 extension Routine {
     var itemCountLabel: String {
-        "\(items.count) \(items.count == 1 ? "item" : "items")"
+        let count = items.reduce(0) { $0 + ($1.targetMode == .completionOnly ? 1 : ($1.sets ?? 1)) }
+        let exercises = "\(items.count) \(items.count == 1 ? "exercise" : "exercises")"
+        return count == items.count ? exercises : "\(exercises) · \(count) sets"
     }
 }
 

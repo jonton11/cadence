@@ -126,7 +126,7 @@ struct HomeWidgetSheet: View {
                 if routines.activeSessions.contains(where: { $0.id == sessionID }) {
                     ActiveRoutineView(viewModel: routines, sessionID: sessionID)
                 } else {
-                    unavailable("That checklist is no longer in progress.")
+                    unavailable("That routine is no longer in progress.")
                 }
             }
         }

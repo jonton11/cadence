@@ -29,7 +29,7 @@ struct RoutineHistoryView: View {
 
             ForEach(entries) { session in
                 NavigationLink {
-                    RoutineHistoryDetailView(session: session)
+                    RoutineHistoryDetailView(session: session, recent: entries)
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         if routines.isPending(session.id) {
@@ -44,7 +44,7 @@ struct RoutineHistoryView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
-                        Text("\(session.items.count) \(session.items.count == 1 ? "item" : "items") completed")
+                        Text(session.progressLabel)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -94,51 +94,25 @@ struct RoutineHistoryView: View {
     }
 }
 
-private struct RoutineHistoryDetailView: View {
+struct RoutineHistoryDetailView: View {
     let session: RoutineSession
 
+    let recent: [RoutineSession]
+
     var body: some View {
-        List {
-            Section {
-                LabeledContent("Started", value: session.startedAt.routineHistoryDateLabel)
-
+        WorkoutSheet(session: session.workout(in: []), store: .live, routineItems: session.items,
+                     routineHistory: recent, onEntry: nil) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Started \(session.startedAt.routineHistoryDateLabel)")
                 if let completedAt = session.completedAt {
-                    LabeledContent("Completed", value: completedAt.routineHistoryDateLabel)
+                    Text("Completed \(completedAt.routineHistoryDateLabel)")
                 }
             }
-
-            Section("Exercises") {
-                ForEach(session.items.sorted { $0.position < $1.position }) { item in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(FitnessPalette.accent)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.exerciseName)
-                                .font(.body.weight(.medium))
-                            Text(item.targetSummary)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-
-                            if let results = item.setResults {
-                                ForEach(1...item.setCount, id: \.self) { number in
-                                    if let value = results[String(number)] {
-                                        LabeledContent("Set \(number)", value: value.summary(unit: item.unit))
-                                            .font(.subheadline)
-                                    }
-                                }
-                            }
-
-                            if let notes = item.notes {
-                                Text(notes)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
+            .font(.subheadline)
+            .foregroundStyle(FitnessPalette.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } actions: { exercise in
+            ExerciseCompletion(exercise: exercise)
         }
         .navigationTitle(session.routineName)
         .navigationBarTitleDisplayMode(.inline)

@@ -184,7 +184,7 @@ struct ActiveWorkoutView: View {
             }
             Button {
                 Task { _ = await viewModel.finishWorkout() }
-            } label: { Label("Finish Workout", systemImage: "checkmark.circle") }
+            } label: { Label("Finish workout", systemImage: "checkmark.circle") }
             Button(role: .destructive) {
                 isConfirmingCancel = true
             } label: { Label("Cancel Workout", systemImage: "xmark.circle") }
@@ -296,10 +296,10 @@ struct ExerciseCompletion: View {
     var body: some View {
         Group {
             if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
-                Label("Done", systemImage: "checkmark.circle.fill")
+                Label("Completed", systemImage: "checkmark.circle.fill")
                     .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
             } else {
-                Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Done" : "Skipped")
+                Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Partial" : "Skipped")
             }
         }
         .font(.subheadline.weight(.semibold))
@@ -437,9 +437,9 @@ private struct ExerciseTable<Actions: View>: View {
                         .font(.headline)
                         .foregroundStyle(FitnessPalette.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text(item?.notes ?? resting)
-                        .font(.subheadline)
-                        .foregroundStyle(FitnessPalette.muted)
+                    if let detail = item == nil ? resting : item?.notes {
+                        Text(detail).font(.subheadline).foregroundStyle(FitnessPalette.muted)
+                    }
                 }
                 Spacer(minLength: 0)
                 actions
@@ -449,6 +449,8 @@ private struct ExerciseTable<Actions: View>: View {
                 if let toggle {
                     Button(item.isCompleted ? "Clear" : "Mark complete") { toggle(item.id) }
                         .frame(minHeight: 44)
+                } else {
+                    Text(item.targetSummary).foregroundStyle(FitnessPalette.muted)
                 }
             } else {
                 Grid(horizontalSpacing: 5, verticalSpacing: 0) {
@@ -456,7 +458,7 @@ private struct ExerciseTable<Actions: View>: View {
                         column("Set")
                         column("Target")
                         column("Last time")
-                        if onEntry != nil { column(measure) }
+                        if onEntry != nil || item?.isCompleted == true { column(measure) }
                         if hasWeight { column(type.shortLabel) }
                     }
                     .font(.caption.weight(.semibold))
@@ -539,7 +541,7 @@ private struct ExerciseTable<Actions: View>: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(warm ? FitnessPalette.muted : FitnessPalette.ink)
                 .accessibilityLabel(label)
-            Text(set.targetRepMin == 0 ? "—" : range)
+            Text(set.targetRepMin == 0 ? "—" : timed ? range + "s" : range)
                 .accessibilityLabel("Target \(range) \(measure)")
             Text(previousText)
                 .foregroundStyle(FitnessPalette.muted)
@@ -564,6 +566,8 @@ private struct ExerciseTable<Actions: View>: View {
                     .accessibilityLabel("\(measure) for \(target)")
                     .accessibilityValue(set.actualReps.map(String.init) ?? "Empty")
                 }
+            } else if item?.isCompleted == true {
+                Text(skipped ? "Skip" : set.actualReps.map(String.init) ?? "—").fontWeight(.semibold)
             }
             if hasWeight {
                 if let onEntry, !skipped {

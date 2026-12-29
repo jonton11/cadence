@@ -14,7 +14,7 @@ struct HomeView: View {
     @State private var previousWorkoutID: UUID?
     @EnvironmentObject private var routines: RoutinesViewModel
     @EnvironmentObject private var widgetRouter: HomeWidgetRouter
-    @State private var presentedRoutine: RoutineSession?
+    @State private var daily: DailyRoute?
     @State private var health = TodayHealth()
     @EnvironmentObject private var activities: ActivityJournal
     @State private var backdatedEntry: ActivityJournal.Entry?
@@ -120,15 +120,13 @@ struct HomeView: View {
                 reloadLocal()
                 workoutViewModel.refreshActiveSession()
             }
+            .sheet(item: $daily) { route in
+                DailySheet(viewModel: routines, route: route)
+            }
             .sheet(item: $reviewedWorkout) { session in
                 NavigationStack {
                     WorkoutHistoryDetailView(entry: WorkoutHistoryEntry(session: session))
                         .toolbar { Button("Close") { reviewedWorkout = nil } }
-                }
-            }
-            .sheet(item: $presentedRoutine) { session in
-                NavigationStack {
-                    ActiveRoutineView(viewModel: routines, sessionID: session.id)
                 }
             }
             .sheet(isPresented: $editingLayout) {
@@ -168,7 +166,7 @@ struct HomeView: View {
     private var completion: some View {
         if let day = activities.entries.first(where: { Calendar.current.isDate($0.date, inSameDayAs: date) }) {
             VStack(alignment: .leading, spacing: 4) {
-                Label("Day complete · \(day.kind.title)", systemImage: "checkmark.circle.fill")
+                Label("\(day.kind.title) logged", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(FitnessPalette.accent)
                 if day.pending {
@@ -190,11 +188,12 @@ struct HomeView: View {
                 .foregroundStyle(FitnessPalette.accent)
                 .frame(minHeight: 44)
             }
-        } else if routines.recent.contains(where: {
+        } else if let session = routines.recent.first(where: {
+            if visibleCards.contains(.pinnedRoutine), $0.routineID == routines.pinned?.id { return false }
             guard let completed = $0.completedAt?.workoutHistoryDate else { return false }
             return Calendar.current.isDate(completed, inSameDayAs: date)
         }) {
-            Label("Routine complete", systemImage: "checkmark.circle.fill")
+            Label("\(session.routineName) completed", systemImage: "checkmark.circle.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(FitnessPalette.accent)
         }
@@ -473,38 +472,16 @@ struct HomeView: View {
     }
 
     private func pinnedRoutine(_ routine: Routine) -> some View {
-        let active = routines.active(for: routine)
-        let done = active == nil && routines.completedToday(routine)
-        return Button {
-            presentedRoutine = routines.start(routine: routine)
-        } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Label("Pinned routine", systemImage: "pin.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(FitnessPalette.accent)
-                    Text(routine.name)
-                        .font(.headline)
-                        .foregroundStyle(FitnessPalette.ink)
-                    Text(active?.progressLabel ?? (done ? "✓ Completed today" : routine.itemCountLabel))
-                        .font(.subheadline)
-                        .foregroundStyle(FitnessPalette.muted)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 4) {
-                    Text(done ? "Repeat" : (active == nil ? "Start" : "Resume"))
-                    Image(systemName: "chevron.right").font(.caption.bold())
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Dailies", systemImage: "calendar")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(FitnessPalette.accent)
-            }
-            .padding(18)
-            .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
-            .contentShape(Rectangle())
+            DailyRoutineRow(viewModel: routines, routine: routine, route: $daily)
         }
-        .buttonStyle(.plain)
+        .padding(18)
+        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
         .contextMenu {
-            Button("Unpin from Home", systemImage: "pin.slash") { routines.togglePin(routine) }
+            Button("Remove from Today", systemImage: "calendar.badge.minus") { routines.togglePin(routine) }
         }
     }
 

@@ -109,8 +109,8 @@ enum HomeWidgetPlan {
         guard let pin = journal.pin, let routine = journal.library.first(where: { $0.id == pin }) else {
             return HomeWidgetSnapshot.Routine(
                 kind: .empty,
-                title: "No pinned routine",
-                detail: "Pin one from Workouts.",
+                title: "No daily routine",
+                detail: "Add one in Routines.",
                 routineID: nil,
                 sessionID: nil,
                 completed: 0,

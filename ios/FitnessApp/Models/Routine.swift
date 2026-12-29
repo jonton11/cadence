@@ -172,12 +172,6 @@ struct RoutineSetResult: Codable, Equatable {
                       load: row.decodeIfPresent(Double.self, forKey: .load),
                       unit: row.decode(LoadType.self, forKey: .unit))
     }
-
-    func summary(unit label: String) -> String {
-        guard let value else { return "Skipped" }
-        let weight = load.map { " × \($0.formatted()) \(unit.shortLabel)" } ?? ""
-        return "\(value) \(label)" + weight
-    }
 }
 
 // A display snapshot only. Routine writes stay in the routine journal and never advance the Split.
@@ -236,5 +230,24 @@ extension RecentWorkouts {
             return snapshot.items.isEmpty ? nil : snapshot.workout(in: [])
         }
         return RecentWorkouts(sessions: past + sessions)
+    }
+}
+
+extension RoutineItem {
+    func sessionRow(id rowID: UUID) -> RoutineSessionItem {
+        RoutineSessionItem(
+            id: rowID, routineItemID: id, exerciseID: exerciseID, position: position,
+            exerciseName: exercise.name, targetMode: targetMode, sets: sets,
+            targetReps: targetReps, targetDurationSeconds: targetDurationSeconds,
+            notes: notesOverride, completedAt: nil, lockVersion: 0
+        )
+    }
+}
+
+extension Routine {
+    func preview() -> RoutineSession {
+        RoutineSession(id: id, routineID: id, routineName: name, status: .active,
+                       startedAt: Date.now.apiTimestamp, items: items.map { $0.sessionRow(id: $0.id) },
+                       createdAt: createdAt, updatedAt: updatedAt, lockVersion: lockVersion)
     }
 }

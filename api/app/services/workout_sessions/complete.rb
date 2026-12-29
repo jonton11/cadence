@@ -56,6 +56,9 @@ module WorkoutSessions
     end
 
     def exercise_performed?(exercise)
+      # A checked item has no inferred repetitions in legacy or completion-only sessions.
+      return exercise.status == "completed" if exercise.routine_session_item_id && exercise.workout_session_sets.empty?
+
       exercise.workout_session_sets.any? do |workout_session_set|
         WorkoutSessionSet::PERFORMED_COMPLETION_STATES.include?(workout_session_set.completion_state)
       end

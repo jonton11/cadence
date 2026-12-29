@@ -22,7 +22,7 @@ module Api
       private
 
       def workout_session_exercise
-        @workout_session_exercise ||= WorkoutSessionExercise
+        @workout_session_exercise ||= WorkoutSessionExercise.where(routine_session_item_id: nil)
                                         .includes(:workout_session, :workout_session_sets)
                                         .find(params[:id])
       end

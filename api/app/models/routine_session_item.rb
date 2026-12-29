@@ -3,6 +3,8 @@ class RoutineSessionItem < ApplicationRecord
   belongs_to :routine_item, optional: true
   belongs_to :exercise, optional: true
 
+  has_one :workout_session_exercise
+
   before_validation :normalize_fields
 
   validates :position, numericality: { only_integer: true, greater_than: 0 }, uniqueness: { scope: :routine_session_id }
@@ -12,37 +14,27 @@ class RoutineSessionItem < ApplicationRecord
   validates :target_reps, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :target_duration_seconds, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
 
-  validate :check_set_results, unless: -> { set_results.nil? }
+  # The offline API keeps its positional payload. Only workout rows store results.
+  def set_results
+    exercise = workout_session_exercise
+    sets = exercise&.workout_session_sets
+    return if sets.blank?
+
+    sets.each_with_object({}) do |set, results|
+      next if set.completion_state == "pending"
+
+      result = { "unit" => exercise.selected_exercise_load_type }
+      if set.completion_state == "not_performed"
+        result["skipped"] = true
+      else
+        result["value"] = set.actual_seconds || set.actual_reps
+        result["load"] = set.actual_load_value.to_f if set.actual_load_value
+      end
+      results[set.position.to_s] = result
+    end
+  end
 
   private
-
-  def check_set_results
-    count = sets || 1
-    valid = set_results.is_a?(Hash) && set_results.all? do |position, value|
-      position.to_i.to_s == position && position.to_i.between?(1, count) &&
-        valid_result?(value)
-    end
-    valid &&= set_results.values.grep(Hash).pluck("unit").uniq.size <= 1
-    unless valid && (set_results.size == count) == completed_at.present?
-      errors.add(:set_results, "must match the planned sets and completion status")
-    end
-  end
-
-  def valid_result?(result)
-    return valid_count?(result) if result.is_a?(Integer)
-    return false unless result.is_a?(Hash)
-    return false unless Exercise::LOAD_TYPES.include?(result["unit"])
-    return true if result == { "unit" => result["unit"], "skipped" => true }
-    return false unless result.except("unit", "value", "load").empty?
-    return false unless valid_count?(result["value"])
-
-    load = result["load"]
-    load.nil? || (load.is_a?(Numeric) && load.finite? && load.between?(0, 99_999_999.99) && load.round(2) == load)
-  end
-
-  def valid_count?(value)
-    value.is_a?(Integer) && value.between?(0, 2_147_483_647)
-  end
 
   def normalize_fields
     self.exercise_name = exercise_name.to_s.strip.presence

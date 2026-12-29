@@ -18,8 +18,11 @@ module RoutineSessions
           status: "completed",
           completed_at: attributes.fetch(:completed_at, completed_at)
         ))
+        workout = WorkoutSession.includes(exercises: :workout_session_sets).find_by!(routine_session: routine_session)
+        WorkoutSessions::Complete.call(workout_session: workout,
+                                       attributes: { completed_at: routine_session.completed_at })
       end
-      routine_session.reload
+      RoutineSession.with_results.find(routine_session.id)
     end
 
     private

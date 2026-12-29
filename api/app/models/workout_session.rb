@@ -1,7 +1,13 @@
 class WorkoutSession < ApplicationRecord
   STATUSES = %w[active completed canceled].freeze
 
-  belongs_to :workout_template
+  scope :from_templates, -> { where(routine_session_id: nil) }
+
+  belongs_to :workout_template, optional: true
+  belongs_to :routine_session, optional: true
+  validates :workout_template, presence: true, unless: :routine_session_id
+  validates :routine_session, presence: true, if: :routine_session_id
+  validates :workout_template_id, absence: true, if: :routine_session_id
   has_many :exercises,
            -> { order(:position) },
            class_name: "WorkoutSessionExercise",

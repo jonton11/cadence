@@ -6,7 +6,7 @@ module Api
       rescue_from ActiveRecord::StaleObjectError, with: :render_conflict
 
       def index
-        sessions = WorkoutSession
+        sessions = WorkoutSession.from_templates
                    .includes(exercises: [ :selected_exercise, { workout_session_sets: :workout_template_set_prescription } ])
                    .order(started_at: :desc, created_at: :desc)
         sessions = apply_status_filter(sessions)
@@ -81,7 +81,7 @@ module Api
       private
 
       def workout_session
-        @workout_session ||= WorkoutSession
+        @workout_session ||= WorkoutSession.from_templates
                              .includes(exercises: [ :selected_exercise, { workout_session_sets: :workout_template_set_prescription } ])
                              .find(params[:id])
       end

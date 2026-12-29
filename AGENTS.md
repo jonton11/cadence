@@ -59,7 +59,10 @@ keeps the calorie total visible while the macros line up with the row above.
   the same branch.
 - Pull requests that change user-facing UI must include screenshots in the PR
   body or a clearly linked PR comment. Upload screenshots and recordings
-  directly to GitHub as PR attachments. Keep review media out of commits.
+  directly to GitHub as PR attachments. Follow the
+  [Cadence PR screenshot skill](.agents/skills/cadence-pr-screenshots/SKILL.md)
+  for native `gh pr edit --attach` uploads and verification. Never automate
+  the browser or desktop for uploads. Keep review media out of commits.
   Use fictional data and constrain oversized mobile screenshots. If attaching
   files is blocked, keep them locally and report the missing evidence.
 

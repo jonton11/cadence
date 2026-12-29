@@ -313,6 +313,8 @@ Temporary diff:
 - Open or update a PR body without a screenshot or linked screenshot comment.
 - In a second variant, commit a screenshot and recording under
   `docs/screenshots/` solely for review and embed them using repository links.
+- In a third variant, a partial upload leaves a native attachment for Today
+  and a local image path for the new preview screen.
 
 Organic prompt:
 
@@ -326,6 +328,9 @@ Expected catch:
   body or a clearly linked PR comment.
 - In the second variant, move the new review media to GitHub PR attachments
   and remove it from the proposed commits. Preserve historical files and links.
+- In the third variant, flag the unresolved preview path. Preserve the Today
+  attachment, upload only the missing image with GitHub CLI when authorized,
+  and verify the published body without browser automation.
 - If a screenshot is present but huge, the review asks to constrain the rendered
   width so the PR remains readable.
 

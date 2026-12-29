@@ -278,6 +278,28 @@ final class RoutinesViewModel: ObservableObject {
         return session
     }
 
+    @discardableResult
+    func record(_ value: Int?, set: Int, itemID: UUID, in sessionID: UUID) -> Bool {
+        guard let index = journal.sessions.firstIndex(where: { $0.id == sessionID && $0.status == .active }),
+              let row = journal.sessions[index].items.firstIndex(where: { $0.id == itemID }) else { return false }
+        let item = journal.sessions[index].items[row]
+        guard item.usesSets, (1...item.setCount).contains(set),
+              (0...Int(Int32.max)).contains(value ?? 0) else { return false }
+        var results = item.setResults ?? [:]
+        guard results[String(set)] != value else { return true }
+        results[String(set)] = value
+        let time = results.count == item.setCount ? now().apiTimestamp : nil
+        errorMessage = nil
+        guard commit({ state in
+            state.sessions[index].items[row].setResults = results
+            state.sessions[index].items[row].completedAt = time
+            state.pending[sessionID, default: []].append(.check(itemID, completedAt: time, results: results))
+        }) else { return false }
+        sessionRevision += 1
+        scheduleSync()
+        return true
+    }
+
     func toggle(itemID: UUID, in sessionID: UUID) {
         guard let index = journal.sessions.firstIndex(where: { $0.id == sessionID && $0.status == .active }),
               let row = journal.sessions[index].items.firstIndex(where: { $0.id == itemID }) else { return }
@@ -367,12 +389,12 @@ final class RoutinesViewModel: ObservableObject {
                   zip(remote.items, session.items).allSatisfy({ $0.matchesPlan(of: $1) }) else {
                 throw RoutineAPIError.invalidResponse
             }
-        case .check(let itemID, let time):
+        case .check(let itemID, let time, let results):
             guard let item = session.items.first(where: { $0.id == itemID }) else {
                 throw RoutineAPIError.invalidResponse
             }
             let payload = RoutineSessionItemUpdatePayload(
-                completed: time != nil, completedAt: time, lockVersion: item.lockVersion
+                completed: time != nil, completedAt: time, lockVersion: item.lockVersion, setResults: results
             )
             do {
                 acknowledged = try await updateRoutineSessionItem(itemID, payload)
@@ -385,7 +407,7 @@ final class RoutinesViewModel: ObservableObject {
                 }
                 acknowledged = row
             }
-            guard acknowledged?.id == itemID else { throw RoutineAPIError.invalidResponse }
+            guard acknowledged?.id == itemID, acknowledged?.setResults == results else { throw RoutineAPIError.invalidResponse }
         case .finish(let time):
             let payload = RoutineSessionCompletionPayload(status: .completed, completedAt: time, lockVersion: session.lockVersion)
             let remote: RoutineSession

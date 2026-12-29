@@ -455,7 +455,7 @@ struct HomeView: View {
                     Text(routine.name)
                         .font(.headline)
                         .foregroundStyle(FitnessPalette.ink)
-                    Text(active.map { "\($0.completedItemCount) of \($0.items.count) complete" } ?? (done ? "✓ Completed today" : routine.itemCountLabel))
+                    Text(active?.progressLabel ?? (done ? "✓ Completed today" : routine.itemCountLabel))
                         .font(.subheadline)
                         .foregroundStyle(FitnessPalette.muted)
                 }

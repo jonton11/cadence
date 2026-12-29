@@ -122,11 +122,11 @@ enum HomeWidgetPlan {
             return HomeWidgetSnapshot.Routine(
                 kind: .pinned,
                 title: routine.name,
-                detail: "\(active.completedItemCount) of \(active.items.count) complete",
+                detail: active.progressLabel,
                 routineID: routine.id,
                 sessionID: active.id,
-                completed: active.completedItemCount,
-                total: active.items.count
+                completed: active.loggedSets,
+                total: active.totalSets
             )
         }
         return HomeWidgetSnapshot.Routine(

@@ -107,11 +107,11 @@ private struct RoutineHistoryDetailView: View {
                 }
             }
 
-            Section("Checklist") {
+            Section("Exercises") {
                 ForEach(session.items.sorted { $0.position < $1.position }) { item in
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(FitnessPalette.accent)
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.exerciseName)
@@ -119,6 +119,15 @@ private struct RoutineHistoryDetailView: View {
                             Text(item.targetSummary)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+
+                            if let results = item.setResults {
+                                ForEach(1...item.setCount, id: \.self) { number in
+                                    if let value = results[String(number)] {
+                                        LabeledContent("Set \(number)", value: "\(value) \(item.unit)")
+                                            .font(.subheadline)
+                                    }
+                                }
+                            }
 
                             if let notes = item.notes {
                                 Text(notes)

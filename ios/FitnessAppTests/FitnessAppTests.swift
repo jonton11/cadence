@@ -4465,6 +4465,49 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testOfflineSetResultsSurviveRelaunchAndReplayInOrder() async throws {
+        let routine = routineFixture()
+        var session = routineSessionFixture(routineID: routine.id)
+        let item = session.items[0]
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "sets")
+        try store.save(RoutineJournal(library: [routine], pin: routine.id, sessions: [session]))
+        var online = false
+        func launch() -> RoutinesViewModel {
+            RoutinesViewModel(
+                listRoutines: { [routine] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+                startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+                updateRoutineSessionItem: { _, payload in
+                    guard online else { throw URLError(.notConnectedToInternet) }
+                    XCTAssertEqual(payload.lockVersion, session.items[0].lockVersion)
+                    session.items[0].lockVersion += 1
+                    session.items[0].completedAt = payload.completedAt
+                    session.items[0].setResults = payload.setResults
+                    return session.items[0]
+                },
+                completeRoutineSession: { _, _ in throw URLError(.notConnectedToInternet) },
+                routineSessionStartStore: routineSessionStartStore(), store: store
+            )
+        }
+        let model = launch()
+        XCTAssertFalse(model.record(-1, set: 1, itemID: item.id, in: session.id))
+        XCTAssertTrue(model.record(0, set: 1, itemID: item.id, in: session.id))
+        XCTAssertTrue(model.record(8, set: 3, itemID: item.id, in: session.id))
+        await model.sync()
+        XCTAssertEqual(HomeWidgetPlan.routine(try store.load()).detail, "2 of 3 sets")
+        let reopened = launch()
+        XCTAssertFalse(reopened.complete(sessionID: session.id))
+        XCTAssertTrue(reopened.record(nil, set: 3, itemID: item.id, in: session.id))
+        XCTAssertTrue(reopened.record(7, set: 2, itemID: item.id, in: session.id))
+        XCTAssertTrue(reopened.record(6, set: 3, itemID: item.id, in: session.id))
+        online = true
+        await reopened.sync()
+        XCTAssertEqual(session.items[0].setResults, ["1": 0, "2": 7, "3": 6])
+        XCTAssertTrue(session.items[0].isCompleted)
+        XCTAssertTrue(reopened.complete(sessionID: session.id))
+        XCTAssertEqual(try store.load().recent.first?.items.first?.setResults, session.items[0].setResults)
+    }
+
+    @MainActor
     func testOfflineRoutinePinResumeUndoFinishAndReplayAcrossLaunches() async throws {
         let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "test")
         let routine = routineFixture()

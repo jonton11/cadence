@@ -42,7 +42,7 @@ struct RoutineSessionStartStore: Sendable {
 struct RoutineJournal: Codable {
     enum Change: Codable {
         case start(RoutineSessionStartPayload)
-        case check(UUID, completedAt: String?)
+        case check(UUID, completedAt: String?, results: [String: Int]? = nil)
         case finish(String)
     }
 
@@ -61,7 +61,7 @@ struct RoutineJournal: Codable {
         var result: [RoutineSession] = []
         var empty: [RoutineSession] = []
         for session in sessions where session.status == .active {
-            guard !session.items.contains(where: \.isCompleted),
+            guard !session.items.contains(where: { $0.loggedCount > 0 }),
                   let start = session.startedAt.workoutHistoryDate,
                   let id = session.routineID else {
                 result.append(session)

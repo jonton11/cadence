@@ -53,7 +53,7 @@ struct RoutinesView: View {
                                     Text(viewModel.routines.first { $0.id == session.routineID }?.name ?? session.routineName)
                                         .font(.headline)
                                         .foregroundStyle(FitnessPalette.ink)
-                                    Text("\(session.completedItemCount) of \(session.items.count) complete")
+                                    Text(session.progressLabel)
                                         .font(.subheadline)
                                         .foregroundStyle(FitnessPalette.muted)
                                 }
@@ -238,7 +238,7 @@ struct ActiveRoutineView: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("\(session.completedItemCount) of \(session.items.count) complete")
+                            Text(session.progressLabel)
                                 .font(.subheadline.weight(.semibold))
                             Spacer()
                             if viewModel.isPending(session.id) {
@@ -248,14 +248,26 @@ struct ActiveRoutineView: View {
                             }
                         }
                         ProgressView(
-                            value: Double(session.completedItemCount),
-                            total: Double(max(session.items.count, 1))
+                            value: Double(session.loggedSets),
+                            total: Double(max(session.totalSets, 1))
                         )
                     }
                     .padding(.vertical, 6)
 
-                    Section {
-                        ForEach(session.items.sorted { $0.position < $1.position }) { item in
+                    ForEach(session.items.sorted { $0.position < $1.position }) { item in
+                        if item.usesSets {
+                            Section {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.exerciseName).font(.headline)
+                                    if let notes = item.notes { Text(notes).foregroundStyle(FitnessPalette.muted) }
+                                }
+                                ForEach(1...item.setCount, id: \.self) { number in
+                                    RoutineSetRow(item: item, number: number) { value in
+                                        viewModel.record(value, set: number, itemID: item.id, in: session.id)
+                                    }
+                                }
+                            }
+                        } else {
                             Button {
                                 viewModel.toggle(itemID: item.id, in: session.id)
                             } label: {
@@ -298,6 +310,55 @@ struct ActiveRoutineView: View {
                     description: Text("This routine is no longer active.")
                 )
             }
+        }
+    }
+}
+
+private struct RoutineSetRow: View {
+    let item: RoutineSessionItem
+    let number: Int
+    let save: (Int?) -> Void
+    @State private var editing = false
+    @State private var draft = ""
+
+    private var value: Int? { item.setResults?[String(number)] }
+    private var valid: Bool { Int(draft).map { $0 >= 0 && $0 <= Int32.max } ?? false }
+
+    private func edit() {
+        draft = (value ?? item.target).map(String.init) ?? ""
+        editing = true
+    }
+
+    var body: some View {
+        HStack {
+            Text("Set \(number)")
+            Spacer()
+            Button(action: edit) {
+                Text((value ?? item.target).map { "\($0) \(item.unit)" } ?? "Enter \(item.unit)")
+                    .fontWeight(.semibold)
+                    .frame(minWidth: 86, minHeight: 44)
+                    .background(FitnessPalette.canvas, in: RoundedRectangle(cornerRadius: 10))
+            }
+            .accessibilityLabel("Edit set \(number), \((value ?? item.target).map(String.init) ?? "no") \(item.unit)")
+            Button {
+                if value != nil { save(nil) }
+                else if let target = item.target { save(target) }
+                else { edit() }
+            } label: {
+                Image(systemName: value == nil ? "circle" : "checkmark.circle.fill")
+                    .font(.title2)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(value == nil ? "Log set \(number)" : "Clear set \(number)")
+        }
+        .buttonStyle(.borderless)
+        .tint(FitnessPalette.accent)
+        .alert("Set \(number) · \(item.unit)", isPresented: $editing) {
+            TextField(item.unit, text: $draft).keyboardType(.numberPad)
+            Button("Save") { if valid { save(Int(draft)) } }.disabled(!valid)
+            if value != nil { Button("Clear", role: .destructive) { save(nil) } }
+            Button("Cancel", role: .cancel) {}
         }
     }
 }

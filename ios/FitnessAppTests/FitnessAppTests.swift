@@ -4191,6 +4191,20 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(try store.load().recent, [session])
     }
 
+    func testOldUntouchedStartsDoNotOverrideTodayOrEraseProgress() {
+        let routine = routineFixture()
+        var old = routineSessionFixture(routineID: routine.id)
+        old.startedAt = Date().addingTimeInterval(-172800).apiTimestamp
+        var journal = RoutineJournal(library: [routine], pin: routine.id, sessions: [old])
+        XCTAssertNil(HomeWidgetPlan.routine(journal).sessionID)
+        XCTAssertEqual(journal.sessions, [old])
+        let fresh = routineSessionFixture(routineID: routine.id)
+        journal.sessions.append(fresh)
+        XCTAssertEqual(journal.resumable(on: .now), [fresh])
+        journal.sessions[0].items[0].completedAt = old.startedAt
+        XCTAssertEqual(HomeWidgetPlan.routine(journal).sessionID, old.id)
+    }
+
     @MainActor
     func testRoutinesShowActiveSessionWhileAvailableListIsStillLoading() async throws {
         let routine = routineFixture()
@@ -5174,7 +5188,7 @@ final class FitnessAppTests: XCTestCase {
             routineID: routineID,
             routineName: "Daily Mobility",
             status: status,
-            startedAt: "2026-10-07T12:00:00.000Z",
+            startedAt: status == .active ? Date().apiTimestamp : "2026-10-07T12:00:00.000Z",
             completedAt: completedAt,
             items: [
                 RoutineSessionItem(

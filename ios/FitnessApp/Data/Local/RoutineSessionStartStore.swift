@@ -55,6 +55,31 @@ struct RoutineJournal: Codable {
     var renamed: Set<UUID>?
     var conflicts: [UUID: Routine]?
 
+    // Keep old records and queued writes intact. An untouched start from
+    // a previous day must not take over today's shortcut after a refresh.
+    func resumable(on day: Date, calendar: Calendar = .current) -> [RoutineSession] {
+        var result: [RoutineSession] = []
+        var empty: [RoutineSession] = []
+        for session in sessions where session.status == .active {
+            guard !session.items.contains(where: \.isCompleted),
+                  let start = session.startedAt.workoutHistoryDate,
+                  let id = session.routineID else {
+                result.append(session)
+                continue
+            }
+            guard start >= calendar.startOfDay(for: day),
+                  !recent.contains(where: {
+                      $0.routineID == id && ($0.completedAt?.workoutHistoryDate ?? .distantPast) > start
+                  }) else { continue }
+            empty.append(session)
+        }
+        for session in empty.sorted(by: { $0.startedAt > $1.startedAt })
+            where !result.contains(where: { $0.routineID == session.routineID }) {
+            result.append(session)
+        }
+        return result
+    }
+
     func completed(_ id: UUID, on day: Date, calendar: Calendar = .current) -> Bool {
         recent.contains { session in
             guard session.routineID == id, session.status == .completed,

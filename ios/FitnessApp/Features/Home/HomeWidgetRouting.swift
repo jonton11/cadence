@@ -33,7 +33,7 @@ final class HomeWidgetRouter: ObservableObject {
         let journal = (try? RoutineJournalStore.live.load()) ?? RoutineJournal()
         let pinned = journal.library.first { $0.id == journal.pin }
         let checklist = pinned.flatMap { routine in
-            journal.sessions.first { $0.status == .active && $0.routineID == routine.id }
+            journal.resumable(on: .now).first { $0.routineID == routine.id }
         }
         let next = HomeWidgetPlan.nextTemplateID(
             active: active,

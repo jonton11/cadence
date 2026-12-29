@@ -18,6 +18,10 @@ final class RoutinesViewModel: ObservableObject {
     func serverName(_ id: UUID) -> String? { journal.conflicts?[id]?.name }
     func completedToday(_ routine: Routine) -> Bool { latestToday(routine) != nil }
 
+    func displayName(for session: RoutineSession) -> String {
+        routines.first { $0.id == session.routineID }?.name ?? session.routineName
+    }
+
     func latestToday(_ routine: Routine) -> RoutineSession? {
         let day = now()
         return recent.first { session in

@@ -29,7 +29,7 @@ struct RoutineHistoryView: View {
 
             ForEach(entries) { session in
                 NavigationLink {
-                    RoutineHistoryDetailView(session: session, recent: entries)
+                    RoutineHistoryDetailView(routines: routines, session: session, recent: entries)
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         if routines.isPending(session.id) {
@@ -37,7 +37,7 @@ struct RoutineHistoryView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        Text(session.routineName)
+                        Text(routines.displayName(for: session))
                             .font(.headline)
 
                         Text(session.startedAt.routineHistoryDateLabel)
@@ -95,6 +95,7 @@ struct RoutineHistoryView: View {
 }
 
 struct RoutineHistoryDetailView: View {
+    @ObservedObject var routines: RoutinesViewModel
     let session: RoutineSession
 
     let recent: [RoutineSession]
@@ -114,7 +115,7 @@ struct RoutineHistoryDetailView: View {
         } actions: { exercise in
             ExerciseCompletion(exercise: exercise)
         }
-        .navigationTitle(session.routineName)
+        .navigationTitle(routines.displayName(for: session))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -128,7 +128,7 @@ struct HomeView: View {
             }
             .sheet(item: $reviewedRoutine) { session in
                 NavigationStack {
-                    RoutineHistoryDetailView(session: session, recent: routines.recent)
+                    RoutineHistoryDetailView(routines: routines, session: session, recent: routines.recent)
                         .toolbar { Button("Close") { reviewedRoutine = nil } }
                 }
             }
@@ -205,7 +205,7 @@ struct HomeView: View {
         if !others.isEmpty {
             resultCard("Routines", icon: "calendar") {
                 ForEach(others) { session in
-                    CompletedRow(title: session.routineName, detail: session.resultSummary) {
+                    CompletedRow(title: routines.displayName(for: session), detail: session.resultSummary) {
                         reviewedRoutine = session
                     }
                 }

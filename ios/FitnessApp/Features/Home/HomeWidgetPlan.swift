@@ -117,7 +117,7 @@ enum HomeWidgetPlan {
                 total: 0
             )
         }
-        let active = journal.sessions.first { $0.status == .active && $0.routineID == routine.id }
+        let active = journal.resumable(on: now, calendar: calendar).first { $0.routineID == routine.id }
         if let active {
             return HomeWidgetSnapshot.Routine(
                 kind: .pinned,

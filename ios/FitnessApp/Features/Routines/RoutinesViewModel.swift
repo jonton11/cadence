@@ -11,7 +11,7 @@ final class RoutinesViewModel: ObservableObject {
 
     var routines: [Routine] { journal.library }
     var pinned: Routine? { routines.first { $0.id == journal.pin } }
-    var activeSessions: [RoutineSession] { journal.sessions.filter { $0.status == .active } }
+    var activeSessions: [RoutineSession] { journal.resumable(on: now()) }
     var recent: [RoutineSession] { journal.recent }
     var hasPending: Bool { !journal.pending.isEmpty || journal.renamed?.isEmpty == false }
     var nameConflicts: [Routine] { routines.filter { journal.conflicts?[$0.id] != nil } }

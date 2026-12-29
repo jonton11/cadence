@@ -24,7 +24,8 @@ module Api
       private
 
       def workout_session_set
-        @workout_session_set ||= WorkoutSessionSet.find(params[:id])
+        @workout_session_set ||= WorkoutSessionSet.joins(:workout_session_exercise)
+          .where(workout_session_exercises: { routine_session_item_id: nil }).find(params[:id])
       end
 
       def workout_session_set_payload

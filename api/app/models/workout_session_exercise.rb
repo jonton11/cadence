@@ -2,6 +2,7 @@ class WorkoutSessionExercise < ApplicationRecord
   STATUSES = %w[pending completed skipped].freeze
 
   belongs_to :workout_session, inverse_of: :exercises
+  belongs_to :routine_session_item, optional: true
   belongs_to :workout_template_slot, optional: true
   belongs_to :workout_template_exercise_option, optional: true
   belongs_to :selected_exercise, class_name: "Exercise"

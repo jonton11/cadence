@@ -6,7 +6,7 @@ module Api
       rescue_from ActiveRecord::StaleObjectError, with: :render_conflict
 
       def index
-        sessions = RoutineSession.includes(:items).order(started_at: :desc, created_at: :desc)
+        sessions = RoutineSession.with_results.order(started_at: :desc, created_at: :desc)
         sessions = apply_status_filter(sessions)
         total = sessions.count
         sessions = sessions.limit(limit).offset(offset)
@@ -30,7 +30,7 @@ module Api
 
         render_resource(
           :routine_session,
-          result.routine_session.reload,
+          RoutineSession.with_results.find(result.routine_session.id),
           serializer: Api::V1::RoutineSessionSerializer,
           status: result.created ? :created : :ok
         )
@@ -77,7 +77,7 @@ module Api
       end
 
       def routine_session
-        @routine_session ||= RoutineSession.includes(:items).find(params[:id])
+        @routine_session ||= RoutineSession.with_results.find(params[:id])
       end
 
       def session_payload

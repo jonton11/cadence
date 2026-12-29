@@ -57,7 +57,7 @@ module WorkoutSuggestions
     end
 
     def completed_workouts
-      WorkoutSession
+      WorkoutSession.from_templates
         .includes(:workout_template)
         .where(status: "completed", completed_at: lookback_range)
     end

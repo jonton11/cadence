@@ -1,6 +1,9 @@
 class RoutineSession < ApplicationRecord
   STATUSES = %w[active completed].freeze
 
+  scope :with_results, -> { includes(items: { workout_session_exercise: :workout_session_sets }) }
+
+  has_one :workout_session
   belongs_to :routine, optional: true
   has_many :items,
            -> { order(:position) },

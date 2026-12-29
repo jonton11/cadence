@@ -32,8 +32,16 @@ module RoutineSessions
         routine_name: routine.name,
         started_at: attributes[:started_at]
       ).tap do |routine_session|
+        workout = routine_session.create_workout_session!(
+          workout_template_name: routine.name, started_at: routine_session.started_at
+        )
         routine.items.each do |routine_item|
-          create_session_item!(routine_session, routine_item)
+          item = create_session_item!(routine_session, routine_item)
+          workout.exercises.create!(
+            routine_session_item: item, selected_exercise: routine_item.exercise, position: item.position,
+            label: item.exercise_name, selected_exercise_name: item.exercise_name,
+            selected_exercise_load_type: routine_item.exercise.load_type, rest_seconds: 0
+          )
         end
       end
     end

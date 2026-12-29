@@ -80,8 +80,8 @@ struct RoutineJournal: Codable {
         return result
     }
 
-    func completed(_ id: UUID, on day: Date, calendar: Calendar = .current) -> Bool {
-        recent.contains { session in
+    func latestResult(_ id: UUID, on day: Date, calendar: Calendar = .current) -> RoutineSession? {
+        recent.first { session in
             guard session.routineID == id, session.status == .completed,
                   let date = session.completedAt?.workoutHistoryDate else { return false }
             return calendar.isDate(date, inSameDayAs: day)

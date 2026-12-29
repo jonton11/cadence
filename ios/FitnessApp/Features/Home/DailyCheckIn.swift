@@ -110,6 +110,15 @@ final class DailyCheckIn: NSObject, ObservableObject {
         return calendar
     }
 
+    private func trainingToday() -> Bool {
+        if (try? ActiveWorkoutStore.live.loadActive())?.session.status == .active { return true }
+        guard let routines = try? RoutineJournalStore.live.load() else { return false }
+        return routines.resumable(on: .now).contains { session in
+            guard let started = session.startedAt.workoutHistoryDate else { return false }
+            return calendar.isDateInToday(started)
+        }
+    }
+
     private func loggedDates() -> [Date] {
         let workouts = ActiveWorkoutStore.live.recentWorkouts().sessions.compactMap { $0.completedAt?.workoutHistoryDate }
         let routines = (try? RoutineJournalStore.live.load().recent) ?? []
@@ -148,7 +157,7 @@ final class DailyCheckIn: NSObject, ObservableObject {
         let token = defaults.string(forKey: "checkIn.token")
         let active = enabled && !denied && status != .notDetermined && token != nil && (try? APICredentialsStorage.load()) != nil
         let dates = active ? loggedDates() : []
-        let training = active && (try? ActiveWorkoutStore.live.loadActive()) != nil
+        let training = active && trainingToday()
         let plan = active ? CheckInPlan.requests(now: now, calendar: calendar, minute: minute, logged: dates,
                                                 workingOut: training, alreadySent: defaults.string(forKey: "checkIn.sent")) : [:]
         let stale = delivered.filter { id in
@@ -190,7 +199,8 @@ final class DailyCheckIn: NSObject, ObservableObject {
             route = Route()
             return
         }
-        guard !loggedDates().contains(where: { calendar.isDate($0, inSameDayAs: date) }) else { return }
+        guard !(calendar.isDateInToday(date) && trainingToday()),
+              !loggedDates().contains(where: { calendar.isDate($0, inSameDayAs: date) }) else { return }
         if action == Self.rest {
             error = journal.record(ActivityDraft(kind: .restDay, startedAt: date))
         } else if action == Self.movement {
@@ -228,7 +238,7 @@ extension DailyCheckIn: UNUserNotificationCenterDelegate {
 
     private func shouldPresent(_ id: String) -> Bool {
         enabled && id == CheckInPlan.identifier(.now, calendar: calendar) &&
-            (try? ActiveWorkoutStore.live.loadActive()) == nil && !loggedDates().contains(where: calendar.isDateInToday)
+            !trainingToday() && !loggedDates().contains(where: calendar.isDateInToday)
     }
 }
 

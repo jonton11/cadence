@@ -94,6 +94,8 @@ struct HomeWidgetSnapshot: Codable, Equatable {
         var total: Int
 
         var completedToday: Bool?
+        var readyToFinish: Bool?
+        var resultSummary: String?
 
         var kicker: String {
             kind == .pinned ? "Dailies" : "Routine"
@@ -127,6 +129,7 @@ enum HomeWidgetLink: Equatable {
     case review(template: UUID, step: UUID?)
     case resume(UUID)
     case checklist(routine: UUID, session: UUID)
+    case daily(UUID)
     case picker
     case home
 
@@ -151,6 +154,9 @@ enum HomeWidgetLink: Equatable {
                 URLQueryItem(name: "routine", value: routine.uuidString),
                 URLQueryItem(name: "session", value: session.uuidString)
             ]
+        case .daily(let routine):
+            components.path = "/routine/daily"
+            components.queryItems = [URLQueryItem(name: "routine", value: routine.uuidString)]
         case .picker:
             components.path = "/routine/picker"
         case .home:
@@ -175,6 +181,9 @@ enum HomeWidgetLink: Equatable {
         case "/routine/checklist":
             guard let routine = identifier("routine"), let session = identifier("session") else { return nil }
             self = .checklist(routine: routine, session: session)
+        case "/routine/daily":
+            guard let routine = identifier("routine") else { return nil }
+            self = .daily(routine)
         case "/routine/picker":
             self = .picker
         case "/open":
@@ -199,7 +208,7 @@ enum HomeWidgetLink: Equatable {
 
     static func routine(_ routine: HomeWidgetSnapshot.Routine) -> Self {
         guard routine.kind == .pinned, let routineID = routine.routineID else { return .picker }
-        guard let sessionID = routine.sessionID else { return .picker }
+        guard let sessionID = routine.sessionID else { return .daily(routineID) }
         return .checklist(routine: routineID, session: sessionID)
     }
 }

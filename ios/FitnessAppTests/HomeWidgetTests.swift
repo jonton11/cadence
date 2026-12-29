@@ -5,6 +5,28 @@ import XCTest
 final class HomeWidgetTests: XCTestCase {
     private let stamp = "2026-12-16T12:00:00.000Z"
 
+    func testDailyWidgetSeparatesReadyFromFinishedAndRevalidatesThePin() throws {
+        let routine = routineFixture(name: "Shoulder care", items: 2)
+        let session = routineSession(routine: routine, completed: 2)
+        var journal = RoutineJournal(library: [routine], pin: routine.id, sessions: [session])
+        let active = HomeWidgetPlan.routine(journal)
+        XCTAssertEqual(active.readyToFinish, true)
+        XCTAssertNotEqual(active.completedToday, true)
+        journal.sessions.removeAll()
+        var result = session
+        result.status = .completed
+        result.completedAt = Date.now.apiTimestamp
+        journal.recent = [result]
+        let finished = HomeWidgetPlan.routine(journal)
+        XCTAssertEqual(finished.resultSummary, result.resultSummary)
+        let url = HomeWidgetLink.routine(finished).url
+        XCTAssertEqual(destination(url, signedIn: true, active: nil, rotation: nil, next: nil, pin: routine.id), .daily(routine.id))
+        XCTAssertEqual(destination(url, signedIn: true, active: nil, rotation: nil, next: nil), .routines)
+        XCTAssertEqual(destination(url, signedIn: false, active: nil, rotation: nil, next: nil, pin: routine.id), .none)
+        XCTAssertEqual(destination(url, signedIn: true, active: nil, rotation: nil, next: nil, pin: routine.id, checklist: session.id),
+                       .checklist(session.id))
+    }
+
     func testRepeatedUpperStepsStayDistinctAndRestDoesNotAdvance() {
         let upper = template(name: "Upper", exercises: 7)
         let core = template(name: "Core & Arms", exercises: 4)

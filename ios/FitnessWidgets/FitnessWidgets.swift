@@ -131,11 +131,23 @@ struct HomeWidgetFace: View {
         case .routine:
             let routine = snapshot.routine
             let started = routine.sessionID != nil
+            if routine.completedToday == true && entry.date < snapshot.reloadAt {
+                return AnyView(HStack(spacing: 6) {
+                    layout(kicker: routine.kicker, title: routine.title, detail: routine.resultSummary ?? routine.detail,
+                           marks: Marks(completed: 0, current: nil, total: 0, showsSteps: false))
+                    Spacer(minLength: 0)
+                    Image(systemName: "checkmark.circle.fill").font(.title2)
+                        .foregroundStyle(accent).widgetAccentable().accessibilityLabel("Completed")
+                })
+            }
+            if routine.readyToFinish == true {
+                return AnyView(layout(kicker: "Ready to finish", title: routine.title, detail: "Review routine",
+                                      marks: Marks(completed: 0, current: nil, total: 0, showsSteps: false)))
+            }
             return AnyView(layout(
                 kicker: routine.kicker,
                 title: routine.title,
-                detail: routine.completedToday == true && entry.date < snapshot.reloadAt
-                    ? "Completed today" : routine.detail,
+                detail: routine.detail,
                 marks: Marks(
                     completed: routine.completed,
                     current: started ? min(routine.completed, max(routine.total - 1, 0)) : nil,

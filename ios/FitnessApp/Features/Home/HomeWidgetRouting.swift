@@ -6,11 +6,13 @@ final class HomeWidgetRouter: ObservableObject {
         case review(UUID)
         case resume(UUID)
         case checklist(UUID)
+        case daily(UUID)
 
         var id: String {
             switch self {
             case .review(let templateID): "review-\(templateID)"
             case .resume(let sessionID): "resume-\(sessionID)"
+            case .daily(let id): "daily-\(id)"
             case .checklist(let sessionID): "checklist-\(sessionID)"
             }
         }
@@ -81,6 +83,9 @@ final class HomeWidgetRouter: ObservableObject {
         case .checklist(let sessionID):
             showRoutines = false
             presentation = .checklist(sessionID)
+        case .daily(let id):
+            showRoutines = false
+            presentation = .daily(id)
         case .routines:
             presentation = nil
             showRoutines = true
@@ -98,8 +103,18 @@ struct HomeWidgetSheet: View {
     @StateObject private var workouts = WorkoutTemplatesViewModel()
 
     var body: some View {
+        if case .daily(let id) = presentation, let routine = routines.pinned, routine.id == id {
+            DailySheet(viewModel: routines, route: DailyRoute(routine: routine, sessionID: routines.active(for: routine)?.id))
+        } else {
+            sessionSheet
+        }
+    }
+
+    private var sessionSheet: some View {
         NavigationStack {
             switch presentation {
+            case .daily:
+                unavailable("This routine is no longer on Today.")
             case .review(let templateID):
                 if let template = storedTemplate(templateID) {
                     WorkoutPreview(

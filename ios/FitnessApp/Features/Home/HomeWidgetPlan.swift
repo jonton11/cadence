@@ -4,6 +4,7 @@ enum HomeWidgetDestination: Equatable {
     case review(UUID)
     case resume(UUID)
     case checklist(UUID)
+    case daily(UUID)
     case routines
     case none
 }
@@ -126,9 +127,11 @@ enum HomeWidgetPlan {
                 routineID: routine.id,
                 sessionID: active.id,
                 completed: active.loggedSets,
-                total: active.totalSets
+                total: active.totalSets,
+                readyToFinish: active.items.allSatisfy(\.isCompleted)
             )
         }
+        let result = journal.latestResult(routine.id, on: now, calendar: calendar)
         return HomeWidgetSnapshot.Routine(
             kind: .pinned,
             title: routine.name,
@@ -137,7 +140,8 @@ enum HomeWidgetPlan {
             sessionID: nil,
             completed: 0,
             total: routine.items.count,
-            completedToday: journal.completed(routine.id, on: now, calendar: calendar)
+            completedToday: result != nil,
+            resultSummary: result?.resultSummary
         )
     }
 
@@ -184,6 +188,10 @@ enum HomeWidgetPlan {
         case .checklist(let routineID, let sessionID):
             guard routineID == pinnedRoutineID, sessionID == activeRoutineSessionID else { return .routines }
             return .checklist(sessionID)
+        case .daily(let id):
+            guard id == pinnedRoutineID else { return .routines }
+            if let activeRoutineSessionID { return .checklist(activeRoutineSessionID) }
+            return .daily(id)
         case .picker:
             return .routines
         case .home:

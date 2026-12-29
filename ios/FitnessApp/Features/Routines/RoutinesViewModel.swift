@@ -19,13 +19,9 @@ final class RoutinesViewModel: ObservableObject {
     func completedToday(_ routine: Routine) -> Bool { latestToday(routine) != nil }
 
     func latestToday(_ routine: Routine) -> RoutineSession? {
-        let day = now()
-        return recent.first { session in
-            guard session.routineID == routine.id, session.status == .completed,
-                  let date = session.completedAt?.workoutHistoryDate else { return false }
-            return Calendar.current.isDate(date, inSameDayAs: day)
-        }
+        journal.latestResult(routine.id, on: now())
     }
+
     func isPending(_ id: UUID) -> Bool { journal.pending[id] != nil }
 
     private var refreshID: UUID?

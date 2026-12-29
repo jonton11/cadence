@@ -883,6 +883,30 @@ h2 {
   display: grid;
 }
 
+.history-grid .completion-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.history-grid .exercise-row,
+.history-exercise .compact-heading {
+  gap: 12px;
+}
+
+.history-exercise .compact-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.exercise-outcome {
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+
 .history-exercise {
   border-top: 1px solid var(--line);
   padding-top: 14px;

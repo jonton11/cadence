@@ -661,7 +661,9 @@ describe('App', () => {
     expect(screen.getByText('8 reps')).toBeInTheDocument()
     expect(screen.getByText('65 load')).toBeInTheDocument()
 
-    const notPerformedRow = screen.getByText('Not Performed').parentElement
+    expect(screen.getByText('Partial')).toBeInTheDocument()
+    expect(screen.getAllByRole('img', { name: 'Completed' })).toHaveLength(2)
+    const notPerformedRow = screen.getByText('Skipped').parentElement
     if (!notPerformedRow) {
       throw new Error('Expected a row for the not-performed set')
     }

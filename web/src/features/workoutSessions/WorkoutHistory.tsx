@@ -157,6 +157,7 @@ export function WorkoutHistory() {
                       {sessionSummary(session)}
                     </small>
                   </span>
+                  <CompletionMark />
                 </button>
               ))}
 
@@ -231,7 +232,7 @@ function SessionDetail({
               : ''}
           </p>
         </div>
-        <span className="status-pill">{statusLabel(session.status)}</span>
+        <CompletionMark />
       </div>
 
       <div className="session-summary-grid" aria-label="Workout summary">
@@ -276,6 +277,42 @@ function SessionDetail({
   )
 }
 
+function CompletionMark() {
+  return (
+    <svg
+      className="completion-mark"
+      viewBox="0 0 20 20"
+      role="img"
+      aria-label="Completed"
+    >
+      <circle cx="10" cy="10" r="10" fill="currentColor" />
+      <path
+        d="m5.5 10 3 3.5 6-7.5"
+        fill="none"
+        stroke="var(--accent-ink)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function ExerciseOutcome({ exercise }: { exercise: WorkoutSessionExercise }) {
+  const sets = exercise.workout_session_sets
+  if (!sets.length || sets.some((set) => set.completion_state === 'pending'))
+    return null
+  const logged = sets.filter((set) =>
+    performedCompletionState(set.completion_state),
+  ).length
+  if (logged === sets.length) return <CompletionMark />
+  return (
+    <strong className="exercise-outcome">
+      {logged ? 'Partial' : 'Skipped'}
+    </strong>
+  )
+}
+
 function ExerciseDetail({
   editingSetId,
   exercise,
@@ -298,8 +335,13 @@ function ExerciseDetail({
   return (
     <section className="history-exercise" aria-labelledby={exercise.id}>
       <div className="compact-heading">
-        <h3 id={exercise.id}>{exercise.label}</h3>
-        <span>{exercise.selected_exercise.name}</span>
+        <div>
+          <h3 id={exercise.id}>{exercise.label}</h3>
+          {exercise.label !== exercise.selected_exercise.name && (
+            <span>{exercise.selected_exercise.name}</span>
+          )}
+        </div>
+        <ExerciseOutcome exercise={exercise} />
       </div>
 
       <div className="set-result-list">
@@ -368,8 +410,8 @@ function SetResult({
             }
           >
             <option value="completed">Completed</option>
-            <option value="attempted_but_target_not_met">Attempted</option>
-            <option value="not_performed">Not Performed</option>
+            <option value="attempted_but_target_not_met">Target not met</option>
+            <option value="not_performed">Skipped</option>
           </select>
         </label>
 
@@ -601,18 +643,14 @@ function formatNumber(value: number) {
     : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
 }
 
-function statusLabel(status: WorkoutSession['status']) {
-  return status[0].toUpperCase() + status.slice(1)
-}
-
 function completionStateLabel(state: WorkoutSessionSet['completion_state']) {
   switch (state) {
     case 'completed':
       return 'Completed'
     case 'attempted_but_target_not_met':
-      return 'Attempted'
+      return 'Target not met'
     case 'not_performed':
-      return 'Not Performed'
+      return 'Skipped'
     case 'pending':
       return 'Pending'
   }

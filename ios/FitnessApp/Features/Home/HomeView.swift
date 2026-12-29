@@ -18,6 +18,9 @@ struct HomeView: View {
     @State private var health = TodayHealth()
     @EnvironmentObject private var activities: ActivityJournal
     @State private var backdatedEntry: ActivityJournal.Entry?
+    @State private var reviewedRoutine: RoutineSession?
+    @State private var reviewedActivity: ActivityJournal.Entry?
+    @State private var repeatPlan: WorkoutTemplate?
     @State private var reviewedWorkout: WorkoutSession?
     @State private var completedWorkouts: [WorkoutSession] = []
     @State private var date = Date.now
@@ -45,7 +48,6 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     dateHeader
-                    completion
                     if let backdatedEntry {
                         Label("\(backdatedEntry.kind.title) saved for \(backdatedEntry.date.formatted(date: .abbreviated, time: .omitted))",
                               systemImage: "checkmark.circle")
@@ -54,6 +56,7 @@ struct HomeView: View {
                     ForEach(visibleCards, id: \.self) { card in
                         todayCard(card)
                     }
+                    otherResults
                     journalActions
                 }
                 .padding(.horizontal, 20)
@@ -123,9 +126,32 @@ struct HomeView: View {
             .sheet(item: $daily) { route in
                 DailySheet(viewModel: routines, route: route)
             }
-            .sheet(item: $reviewedWorkout) { session in
+            .sheet(item: $reviewedRoutine) { session in
                 NavigationStack {
-                    WorkoutHistoryDetailView(entry: WorkoutHistoryEntry(session: session))
+                    RoutineHistoryDetailView(session: session, recent: routines.recent)
+                        .toolbar { Button("Close") { reviewedRoutine = nil } }
+                }
+            }
+            .sheet(item: $reviewedActivity) { entry in
+                NavigationStack {
+                    List {
+                        Text(entry.date.formatted(date: .long, time: entry.kind == .restDay ? .omitted : .shortened))
+                        if let notes = entry.notes { Text(notes) }
+                        if let tags = entry.focusTags, !tags.isEmpty { Text(tags.joined(separator: ", ")) }
+                    }
+                    .navigationTitle(entry.kind.title)
+                    .toolbar { Button("Close") { reviewedActivity = nil } }
+                }
+            }
+            .sheet(item: $reviewedWorkout, onDismiss: {
+                guard let plan = repeatPlan else { return }
+                repeatPlan = nil
+                Task { activeWorkoutSession = await workoutViewModel.startWorkout(template: plan) }
+            }) { session in
+                NavigationStack {
+                    WorkoutResult(session: session, plans: ready, canRepeat: workoutViewModel.activeSession == nil) {
+                        repeatPlan = $0
+                    }
                         .toolbar { Button("Close") { reviewedWorkout = nil } }
                 }
             }
@@ -162,40 +188,76 @@ struct HomeView: View {
         }
     }
 
+    private var todayWorkouts: [WorkoutSession] {
+        completedWorkouts.finished(on: date)
+    }
+
     @ViewBuilder
-    private var completion: some View {
-        if let day = activities.entries.first(where: { Calendar.current.isDate($0.date, inSameDayAs: date) }) {
-            VStack(alignment: .leading, spacing: 4) {
-                Label("\(day.kind.title) logged", systemImage: "checkmark.circle.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(FitnessPalette.accent)
-                if day.pending {
-                    Text(activities.needsAttention ? "Saved on iPhone · Sync needs attention" : "Saved on iPhone · Sync pending")
-                        .font(.caption)
-                        .foregroundStyle(FitnessPalette.muted)
+    private var otherResults: some View {
+        let pinned = routines.pinned
+        let onCard = visibleCards.contains(.pinnedRoutine) ? pinned.flatMap {
+            routines.active(for: $0) == nil ? routines.latestToday($0)?.id : nil
+        } : nil
+        let others = routines.recent.filter { session in
+            guard session.id != onCard, let end = session.completedAt?.workoutHistoryDate else { return false }
+            return Calendar.current.isDate(end, inSameDayAs: date)
+        }
+        if !others.isEmpty {
+            resultCard("Routines", icon: "calendar") {
+                ForEach(others) { session in
+                    CompletedRow(title: session.routineName, detail: session.resultSummary) {
+                        reviewedRoutine = session
+                    }
                 }
             }
-        } else if let finished = completedWorkouts.first(where: {
-            guard let completed = $0.completedAt?.workoutHistoryDate else { return false }
-            return Calendar.current.isDate(completed, inSameDayAs: date)
-        }) {
-            Button { reviewedWorkout = finished } label: {
-                HStack {
-                    Label("\(finished.workoutTemplateName) completed", systemImage: "checkmark.circle.fill")
-                    Image(systemName: "chevron.right").font(.caption)
+        }
+        let entries = activities.entries.filter { Calendar.current.isDate($0.date, inSameDayAs: date) }
+        if !entries.isEmpty {
+            resultCard("Rest & movement", icon: "figure.walk") {
+                ForEach(entries) { day in
+                    CompletedRow(title: day.kind.title, detail: day.notes) { reviewedActivity = day }
+                    if day.pending {
+                        Text(activities.needsAttention ? "Saved on iPhone · Sync needs attention" : "Saved on iPhone · Sync pending")
+                            .font(.caption).foregroundStyle(FitnessPalette.muted)
+                    }
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FitnessPalette.accent)
-                .frame(minHeight: 44)
             }
-        } else if let session = routines.recent.first(where: {
-            if visibleCards.contains(.pinnedRoutine), $0.routineID == routines.pinned?.id { return false }
-            guard let completed = $0.completedAt?.workoutHistoryDate else { return false }
-            return Calendar.current.isDate(completed, inSameDayAs: date)
-        }) {
-            Label("\(session.routineName) completed", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FitnessPalette.accent)
+        }
+    }
+
+    private func resultCard<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(FitnessPalette.accent)
+            content()
+        }
+        .padding(18)
+        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    @ViewBuilder
+    private var finishedTraining: some View {
+        resultCard("Workout", icon: "dumbbell.fill") {
+            ForEach(todayWorkouts) { session in
+                CompletedRow(title: session.workoutTemplateName, detail: session.historySummary) {
+                    reviewedWorkout = session
+                }
+            }
+            if workoutViewModel.activeSession == nil {
+                Divider()
+                if let next = nextWorkout, !todayWorkouts.contains(where: { $0.workoutTemplateID == next.id }) || rotation != nil {
+                    HStack {
+                        Button("Up next · \(next.name)") { widgetRouter.presentation = .review(next.id) }
+                            .buttonStyle(.plain).frame(minHeight: 44, alignment: .leading)
+                        Spacer()
+                        Button("Start") {
+                            Task { activeWorkoutSession = await workoutViewModel.startWorkout(template: next) }
+                        }.disabled(workoutViewModel.startingTemplateID != nil).fontWeight(.semibold)
+                    }.font(.subheadline)
+                } else {
+                    Button("Choose another", action: onShowWorkouts).frame(minHeight: 44)
+                }
+            }
         }
     }
 
@@ -249,7 +311,8 @@ struct HomeView: View {
                 }
             }
         case .workout:
-            training
+            if !todayWorkouts.isEmpty { finishedTraining }
+            if todayWorkouts.isEmpty || workoutViewModel.activeSession != nil { training }
             if let message = workoutViewModel.errorMessage {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(FitnessPalette.danger)
@@ -357,12 +420,9 @@ struct HomeView: View {
         let description = Group {
             if let previewID {
                 Button { widgetRouter.presentation = .review(previewID) } label: {
-                    HStack {
-                        summary
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FitnessPalette.muted)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    summary
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Preview workout")
@@ -472,14 +532,9 @@ struct HomeView: View {
     }
 
     private func pinnedRoutine(_ routine: Routine) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Dailies", systemImage: "calendar")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FitnessPalette.accent)
+        resultCard("Dailies", icon: "calendar") {
             DailyRoutineRow(viewModel: routines, routine: routine, route: $daily)
         }
-        .padding(18)
-        .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 18))
         .contextMenu {
             Button("Remove from Today", systemImage: "calendar.badge.minus") { routines.togglePin(routine) }
         }

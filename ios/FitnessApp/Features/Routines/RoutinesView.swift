@@ -159,29 +159,24 @@ struct DailyRoutineRow: View {
     private var finished: RoutineSession? { viewModel.latestToday(routine) }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                route = DailyRoute(routine: routine, sessionID: active?.id)
-            } label: {
-                HStack {
+        if active == nil, let finished {
+            CompletedRow(title: finished.routineName, detail: finished.resultSummary) {
+                route = DailyRoute(routine: routine)
+            }
+        } else {
+            HStack(spacing: 10) {
+                Button {
+                    route = DailyRoute(routine: routine, sessionID: active?.id)
+                } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(routine.name).font(.headline).foregroundStyle(FitnessPalette.ink)
-                        if active == nil && finished != nil {
-                            Label("Completed today", systemImage: "checkmark.circle.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(FitnessPalette.accent)
-                        } else {
-                            Text(active?.progressLabel ?? routine.itemCountLabel)
-                                .font(.subheadline).foregroundStyle(FitnessPalette.muted)
-                        }
+                        Text(active?.progressLabel ?? routine.itemCountLabel)
+                            .font(.subheadline).foregroundStyle(FitnessPalette.muted)
                     }
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FitnessPalette.muted)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if active != nil || finished == nil {
+                .buttonStyle(.plain)
                 Button(active == nil ? "Start" : "Resume") {
                     if let session = viewModel.start(routine: routine) {
                         route = DailyRoute(routine: routine, sessionID: session.id)

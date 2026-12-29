@@ -9,6 +9,9 @@ struct WorkoutTemplatesView: View {
     @State private var reordering = false
     @State private var reviewing = false
     @State private var path: [UUID] = []
+    @State private var completed: [WorkoutSession] = []
+    @State private var repeatPlan: WorkoutTemplate?
+    @State private var result: WorkoutSession?
     @State private var activeWorkoutSession: WorkoutSession?
 
     var body: some View {
@@ -114,10 +117,37 @@ struct WorkoutTemplatesView: View {
                 }
             }
             .onChange(of: library.revision) { _, _ in viewModel.reloadLibrary() }
-            .refreshable { await viewModel.load() }
+            .refreshable {
+                await viewModel.load()
+                loadResults()
+            }
+            .onAppear { loadResults() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                loadResults()
+            }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
+                loadResults()
                 await viewModel.load()
+                loadResults()
+            }
+            .sheet(item: $result, onDismiss: {
+                guard let plan = repeatPlan else { return }
+                repeatPlan = nil
+                Task { activeWorkoutSession = await viewModel.startWorkout(template: plan) }
+            }) { session in
+                NavigationStack {
+                    WorkoutResult(session: session, plans: viewModel.templates, canRepeat: viewModel.activeSession == nil) {
+                        repeatPlan = $0
+                    }
+                        .toolbar {
+                            Button("Close") { result = nil }
+                            Button("View plan") {
+                                result = nil
+                                path.append(session.workoutTemplateID)
+                            }
+                        }
+                }
             }
             .sheet(isPresented: $reordering) {
                 WorkoutOrderView(viewModel: viewModel, workouts: viewModel.templates)
@@ -126,6 +156,7 @@ struct WorkoutTemplatesView: View {
                 WorkoutTemplateFormView(template: destination.record, viewModel: viewModel)
             }
             .sheet(item: $activeWorkoutSession, onDismiss: {
+                loadResults()
                 viewModel.refreshActiveSession()
                 path.removeAll()
             }) { session in
@@ -147,7 +178,21 @@ struct WorkoutTemplatesView: View {
         editor = .create
     }
 
+    private func loadResults() {
+        completed = ActiveWorkoutStore.live.recentWorkouts().sessions.finished(on: .now)
+    }
+
+    @ViewBuilder
     private func workoutRow(_ template: WorkoutTemplate) -> some View {
+        if viewModel.activeSession?.workoutTemplateID != template.id,
+           let session = completed.first(where: { $0.workoutTemplateID == template.id }) {
+            CompletedRow(title: template.name, detail: session.historySummary) { result = session }
+        } else {
+            planRow(template)
+        }
+    }
+
+    private func planRow(_ template: WorkoutTemplate) -> some View {
         HStack(spacing: 12) {
             Button {
                 if template.canStart {

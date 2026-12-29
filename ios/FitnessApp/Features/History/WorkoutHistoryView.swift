@@ -330,7 +330,7 @@ private extension LoadType {
     }
 }
 
-private extension WorkoutSession {
+extension WorkoutSession {
     var historySummary: String {
         let completedSets = exercises
             .flatMap(\.workoutSessionSets)
@@ -340,7 +340,7 @@ private extension WorkoutSession {
         let exerciseLabel = exerciseCount == 1 ? "exercise" : "exercises"
         let setLabel = completedSets == 1 ? "set" : "sets"
 
-        return "\(exerciseCount) \(exerciseLabel) - \(completedSets) \(setLabel) logged"
+        return "\(exerciseCount) \(exerciseLabel) · \(completedSets) \(setLabel) logged"
     }
 }
 
@@ -351,5 +351,51 @@ private extension String {
         }
 
         return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+struct CompletedRow: View {
+    let title: String
+    let detail: String?
+    let review: () -> Void
+
+    var body: some View {
+        Button(action: review) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline).foregroundStyle(FitnessPalette.ink)
+                    if let detail, !detail.isEmpty {
+                        Text(detail).font(.subheadline).foregroundStyle(FitnessPalette.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "checkmark.circle.fill").font(.title2)
+                    .foregroundStyle(FitnessPalette.accent).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue("Completed")
+        .accessibilityHint("Review results")
+    }
+}
+
+struct WorkoutResult: View {
+    let session: WorkoutSession
+    let plans: [WorkoutTemplate]
+    let canRepeat: Bool
+    let repeatPlan: (WorkoutTemplate) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        WorkoutHistoryDetailView(entry: WorkoutHistoryEntry(session: session))
+            .safeAreaInset(edge: .bottom) {
+                if canRepeat, let plan = plans.first(where: { $0.id == session.workoutTemplateID && $0.canStart }) {
+                    SessionFinishButton(title: "Repeat") {
+                        repeatPlan(plan)
+                        dismiss()
+                    }
+                }
+            }
     }
 }

@@ -200,3 +200,12 @@ extension String {
         return ISO8601DateFormatter().date(from: self)
     }
 }
+
+extension Array where Element == WorkoutSession {
+    func finished(on day: Date, calendar: Calendar = .current) -> [WorkoutSession] {
+        filter {
+            guard $0.status == .completed, let end = $0.completedAt?.workoutHistoryDate else { return false }
+            return calendar.isDate(end, inSameDayAs: day)
+        }
+    }
+}

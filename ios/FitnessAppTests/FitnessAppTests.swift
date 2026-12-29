@@ -5334,6 +5334,23 @@ final class FitnessAppTests: XCTestCase {
         )
     }
 
+    func testTodayUsesFinishDateAndKeepsRepeatedSessionsSeparate() throws {
+        var first = workoutSessionFixture()
+        first.status = .completed
+        first.completedAt = "2026-10-04T02:00:00.000Z"
+        var second = workoutSessionFixture(templateID: first.workoutTemplateID)
+        second.status = .completed
+        second.completedAt = first.completedAt
+        var canceled = second
+        canceled.status = .canceled
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let end = try XCTUnwrap(first.completedAt?.workoutHistoryDate)
+        let sessions = [first, second, canceled, workoutSessionFixture()]
+        XCTAssertEqual(sessions.finished(on: end, calendar: calendar), [first, second])
+        XCTAssertTrue(sessions.finished(on: end.addingTimeInterval(86400), calendar: calendar).isEmpty)
+    }
+
     private func workoutSessionFixture(
         id sessionID: UUID = UUID(),
         templateID: UUID = UUID()

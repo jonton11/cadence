@@ -137,6 +137,14 @@ extension RoutineSessionItem {
 }
 
 extension RoutineSession {
+    var resultSummary: String {
+        let count = items.count
+        let label = "\(count) \(count == 1 ? "exercise" : "exercises")"
+        guard items.contains(where: { $0.setResults != nil }) else { return label }
+        let logged = items.compactMap(\.setResults).flatMap(\.values).filter { $0.skipped != true }.count
+        return "\(label) · \(logged) \(logged == 1 ? "set" : "sets") logged"
+    }
+
     var totalSets: Int { items.reduce(0) { $0 + $1.setCount } }
     var loggedSets: Int { items.reduce(0) { $0 + $1.loggedCount } }
     var progressLabel: String {

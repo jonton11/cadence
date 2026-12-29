@@ -30,7 +30,7 @@ module RoutineSessionItems
     end
 
     def update_attributes
-      attributes.slice(:lock_version).merge(
+      attributes.slice(:lock_version, :set_results).merge(
         completed_at: completed? ? attributes.fetch(:completed_at, completed_at) || completed_at : nil
       )
     end

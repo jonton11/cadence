@@ -10,6 +10,7 @@ module Api
           exercise_name: record.exercise_name,
           target_mode: record.target_mode,
           sets: record.sets,
+          set_results: record.set_results,
           target_reps: record.target_reps,
           target_duration_seconds: record.target_duration_seconds,
           notes: record.notes,

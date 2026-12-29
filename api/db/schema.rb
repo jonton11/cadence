@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -113,12 +113,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
     t.integer "lock_version", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "set_results"
     t.index ["exercise_id"], name: "index_routine_session_items_on_exercise_id"
     t.index ["routine_item_id"], name: "index_routine_session_items_on_routine_item_id"
     t.index ["routine_session_id", "position"], name: "index_routine_session_items_on_routine_session_id_and_position", unique: true
     t.index ["routine_session_id"], name: "index_routine_session_items_on_routine_session_id"
     t.check_constraint "\"position\" > 0", name: "routine_session_items_position_positive"
     t.check_constraint "exercise_name::text <> ''::text", name: "routine_session_items_exercise_name_present"
+    t.check_constraint "jsonb_typeof(set_results) = 'object'::text", name: "routine_session_item_set_results_object"
     t.check_constraint "sets IS NULL OR sets > 0", name: "routine_session_items_sets_positive"
     t.check_constraint "target_duration_seconds IS NULL OR target_duration_seconds > 0", name: "routine_session_items_target_duration_positive"
     t.check_constraint "target_mode::text = ANY (ARRAY['completion_only'::character varying, 'reps'::character varying, 'duration'::character varying, 'load_optional'::character varying]::text[])", name: "routine_session_items_target_mode_valid"

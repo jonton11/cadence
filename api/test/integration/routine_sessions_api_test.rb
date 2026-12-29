@@ -47,6 +47,34 @@ class RoutineSessionsApiTest < AuthenticatedApiTest
     assert_equal "routine_id", response.parsed_body.dig("errors", 0, "field")
   end
 
+  test "tracks set results including zero without overwriting history or accepting inconsistent completion" do
+    item = start_session.items.last
+    url = "/api/v1/routine_session_items/#{item.id}"
+    save = lambda do |results, completed, version|
+      patch url, params: { routine_session_item: { completed:, set_results: results, lock_version: version } }, as: :json
+    end
+
+    save.call({ "1" => 0, "3" => 7 }, false, 0)
+    assert_response :success
+    assert_equal({ "1" => 0, "3" => 7 }, response.parsed_body.dig("routine_session_item", "set_results"))
+    assert_nil item.reload.completed_at
+    save.call({}, false, 0)
+    assert_response :conflict
+    [ { "4" => 8 }, { "1" => -1 }, { "0" => 3 }, [] ].each do |invalid|
+      save.call(invalid, false, 1)
+      assert_response :unprocessable_content
+    end
+    save.call({ "2" => 9 }, true, 1)
+    assert_response :unprocessable_content
+    save.call({ "1" => 8, "2" => 7, "3" => 0 }, true, 1)
+    assert_response :success
+    assert_not_nil item.reload.completed_at
+    save.call({}, false, 2)
+    assert_response :success
+    assert_equal({}, item.reload.set_results)
+    assert_nil item.completed_at
+  end
+
   test "updates checklist completion and detects stale writes" do
     session = start_session
     item = session.items.first

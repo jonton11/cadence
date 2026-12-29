@@ -4465,6 +4465,47 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testRoutineSharesWorkoutEntryHistoryAndKeepsSecondsSeparate() throws {
+        var routine = routineFixture()
+        routine.items[0].exercise.loadType = .lb
+        let id = routine.items[0].exerciseID
+        var previous = routineSessionFixture(routineID: routine.id, exerciseID: id, status: .completed)
+        let next = routineSessionFixture(routineID: routine.id, exerciseID: id).workout(in: [routine])
+        let exercise = try XCTUnwrap(next.exercises.first)
+        XCTAssertEqual(exercise.selectedExerciseID, id)
+        XCTAssertEqual(exercise.workoutSessionSets.count, 3)
+        let legacy = RecentWorkouts().including([previous], timed: false)
+        XCTAssertNil(SetEntry.next(in: next, history: legacy)?.weight)
+        previous.items[0].setResults = ["1": .init(value: 8, load: 17.5, unit: .lb)]
+        let history = RecentWorkouts().including([previous], timed: false)
+        XCTAssertEqual(SetEntry.next(in: next, history: history)?.weight, 17.5)
+        XCTAssertTrue(RecentWorkouts().including([previous], timed: true).sessions.isEmpty)
+        routine.items[0].exercise.loadType = .kg
+        let changed = routineSessionFixture(routineID: routine.id, exerciseID: id).workout(in: [routine])
+        XCTAssertNil(SetEntry.next(in: changed, history: history)?.weight)
+    }
+
+    @MainActor
+    func testRoutineSkippingPreservesFailedAttemptAndLoad() throws {
+        let session = routineSessionFixture()
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "skip")
+        try store.save(RoutineJournal(sessions: [session]))
+        let model = RoutinesViewModel(
+            listRoutines: { [] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+            startRoutineSession: { _ in throw URLError(.notConnectedToInternet) },
+            updateRoutineSessionItem: { _, _ in throw URLError(.notConnectedToInternet) },
+            completeRoutineSession: { _, _ in throw URLError(.notConnectedToInternet) },
+            routineSessionStartStore: routineSessionStartStore(), store: store
+        )
+        XCTAssertTrue(model.record(0, load: 25, unit: .lb, set: 1, itemID: session.items[0].id, in: session.id))
+        model.skipRemaining(session.workout(in: []).exercises[0], in: session.id)
+        XCTAssertTrue(model.complete(sessionID: session.id))
+        let rows = try XCTUnwrap(store.load().recent.first).workout(in: []).exercises[0].workoutSessionSets
+        XCTAssertEqual(rows.map(\.completionState), [.attemptedButTargetNotMet, .notPerformed, .notPerformed])
+        XCTAssertEqual(rows.first?.actualLoadValue, 25)
+    }
+
+    @MainActor
     func testOfflineSetResultsSurviveRelaunchAndReplayInOrder() async throws {
         let routine = routineFixture()
         var session = routineSessionFixture(routineID: routine.id)
@@ -4490,18 +4531,19 @@ final class FitnessAppTests: XCTestCase {
         }
         let model = launch()
         XCTAssertFalse(model.record(-1, set: 1, itemID: item.id, in: session.id))
-        XCTAssertTrue(model.record(0, set: 1, itemID: item.id, in: session.id))
-        XCTAssertTrue(model.record(8, set: 3, itemID: item.id, in: session.id))
+        XCTAssertTrue(model.record(0, unit: .lb, set: 1, itemID: item.id, in: session.id))
+        XCTAssertTrue(model.record(8, unit: .lb, set: 3, itemID: item.id, in: session.id))
         await model.sync()
         XCTAssertEqual(HomeWidgetPlan.routine(try store.load()).detail, "2 of 3 sets")
         let reopened = launch()
         XCTAssertFalse(reopened.complete(sessionID: session.id))
-        XCTAssertTrue(reopened.record(nil, set: 3, itemID: item.id, in: session.id))
-        XCTAssertTrue(reopened.record(7, set: 2, itemID: item.id, in: session.id))
-        XCTAssertTrue(reopened.record(6, set: 3, itemID: item.id, in: session.id))
+        XCTAssertTrue(reopened.record(nil, unit: .lb, set: 3, itemID: item.id, in: session.id))
+        XCTAssertTrue(reopened.record(7, load: 12.5, unit: .lb, set: 2, itemID: item.id, in: session.id))
+        XCTAssertTrue(reopened.record(6, unit: .lb, set: 3, itemID: item.id, in: session.id))
         online = true
         await reopened.sync()
-        XCTAssertEqual(session.items[0].setResults, ["1": 0, "2": 7, "3": 6])
+        XCTAssertEqual(session.items[0].setResults?.compactMapValues(\.value), ["1": 0, "2": 7, "3": 6])
+        XCTAssertEqual(session.items[0].setResults?["2"]?.load, 12.5)
         XCTAssertTrue(session.items[0].isCompleted)
         XCTAssertTrue(reopened.complete(sessionID: session.id))
         XCTAssertEqual(try store.load().recent.first?.items.first?.setResults, session.items[0].setResults)

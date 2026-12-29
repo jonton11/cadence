@@ -32,7 +32,7 @@ struct ActiveWorkoutView: View {
             sessionDuringEntry = viewModel.session
             entry = selection
         }) {
-            status
+            SessionProgress(session: viewModel.session, pending: viewModel.pendingSyncCount > 0, error: viewModel.errorMessage)
         } actions: { exercise in
             if exercise.hasRemainingSets {
                 HStack(spacing: 0) {
@@ -56,28 +56,14 @@ struct ActiveWorkoutView: View {
                     .accessibilityLabel("Options for \(exercise.selectedExercise.name)")
                 }
             } else {
-                Group {
-                    if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
-                        Label("Done", systemImage: "checkmark.circle.fill")
-                            .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
-                    } else {
-                        Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Done" : "Skipped")
-                    }
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FitnessPalette.accent)
+                ExerciseCompletion(exercise: exercise)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if viewModel.isSessionComplete {
-                Button {
+                SessionFinishButton(title: "Finish workout") {
                     Task { _ = await viewModel.finishWorkout() }
-                } label: {
-                    Text("Finish workout").font(.headline).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(FitnessFilledButtonStyle())
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(FitnessPalette.canvas)
             } else if let until = viewModel.restEndsAt {
                 RestBar(until: until, end: viewModel.dismissRest)
             }
@@ -134,7 +120,16 @@ struct ActiveWorkoutView: View {
                 sessionDuringEntry = nil
             }
         }) { selection in
-            RepEntryView(entry: selection, viewModel: viewModel)
+            RepEntryView(entry: selection, error: { viewModel.errorMessage }) { reps, load in
+                let saved: Bool
+                if let reps {
+                    saved = viewModel.record(set: selection.set, exerciseID: selection.exercise.id, reps: reps, load: load)
+                } else {
+                    saved = viewModel.clearSet(selection.set, exerciseID: selection.exercise.id)
+                }
+                if saved { Task { await viewModel.retryPendingSync() } }
+                return saved
+            }
         }
         .sheet(isPresented: $isShowingExerciseSwap) {
             WorkoutExerciseSubstitutionView(viewModel: viewModel)
@@ -164,40 +159,6 @@ struct ActiveWorkoutView: View {
         } message: {
             Text("Logged sets are preserved, but this workout will not affect progression.")
         }
-    }
-
-    private var status: some View {
-        let sets = viewModel.session.exercises.flatMap(\.workoutSessionSets)
-        let logged = sets.filter { $0.completionState.isPerformed }.count
-        let skipped = sets.filter { $0.completionState == .notPerformed }.count
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text("\(logged) of \(sets.count) sets")
-                    .fontWeight(.semibold)
-                if skipped > 0 { Text("· \(skipped) skipped") }
-                Spacer()
-                if viewModel.pendingSyncCount > 0 {
-                    Label("Saved on iPhone", systemImage: "icloud.slash")
-                        .font(.caption.weight(.medium))
-                        .accessibilityHint("Changes are waiting to sync")
-                }
-            }
-            .font(.subheadline)
-            ProgressView(value: Double(logged + skipped), total: Double(max(1, sets.count)))
-                .tint(FitnessPalette.accent)
-            if let message = viewModel.errorMessage {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(FitnessPalette.danger)
-            }
-        }
-        .padding(.horizontal, 4)
-    }
-
-    private func skipTitle(for exercise: WorkoutSessionExercise?) -> String {
-        guard let sets = exercise?.workoutSessionSets,
-              sets.contains(where: { $0.completionState.isPerformed }) else { return "Skip exercise" }
-        return sets.filter { $0.completionState == .pending }.count == 1 ? "Skip remaining set" : "Skip remaining sets"
     }
 
     @ViewBuilder
@@ -314,27 +275,109 @@ extension WorkoutSession {
     }
 }
 
-private struct WorkoutSheet<Header: View, Actions: View>: View {
+struct SessionFinishButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.headline).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(FitnessFilledButtonStyle())
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(FitnessPalette.canvas)
+    }
+}
+
+struct ExerciseCompletion: View {
+    let exercise: WorkoutSessionExercise
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
+                Label("Done", systemImage: "checkmark.circle.fill")
+                    .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
+            } else {
+                Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Done" : "Skipped")
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(FitnessPalette.accent)
+    }
+}
+
+struct SessionProgress: View {
+    let session: WorkoutSession
+    let pending: Bool
+    let error: String?
+
+    var body: some View {
+        let sets = session.exercises.flatMap(\.workoutSessionSets)
+        let logged = sets.filter { $0.completionState.isPerformed }.count
+        let skipped = sets.filter { $0.completionState == .notPerformed }.count
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("\(logged) of \(sets.count) sets")
+                    .fontWeight(.semibold)
+                if skipped > 0 { Text("· \(skipped) skipped") }
+                Spacer()
+                if pending {
+                    Label("Saved on iPhone", systemImage: "icloud.slash")
+                        .font(.caption.weight(.medium))
+                        .accessibilityHint("Changes are waiting to sync")
+                }
+            }
+            .font(.subheadline)
+            ProgressView(value: Double(logged + skipped), total: Double(max(1, sets.count)))
+                .tint(FitnessPalette.accent)
+            if let message = error {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(FitnessPalette.danger)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+}
+
+struct WorkoutSheet<Header: View, Actions: View>: View {
     let session: WorkoutSession
     let store: ActiveWorkoutStore
+    var routineItems: [RoutineSessionItem] = []
+    var routineHistory: [RoutineSession]? = nil
+    var toggle: ((UUID) -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onEntry: ((SetEntry) -> Void)?
     @ViewBuilder let header: () -> Header
     @ViewBuilder let actions: (WorkoutSessionExercise) -> Actions
     @State private var history = RecentWorkouts()
+    @State private var timedHistory = RecentWorkouts()
+
+    private func reloadHistory() {
+        let routines = routineHistory ?? (try? RoutineJournalStore.live.load().recent) ?? []
+        history = store.recentWorkouts().including(routines, timed: false)
+        timedHistory = RecentWorkouts().including(routines, timed: true)
+    }
 
     var body: some View {
         let exercises = onEntry == nil ? session.exercises.sorted { $0.position < $1.position } : session.trainingOrder
         let remaining = exercises.filter(\.hasRemainingSets)
+        let reps = history
+        let seconds = timedHistory
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 16) {
                     header().id("progress")
                     ForEach(exercises) { exercise in
+                        let item = routineItems.first { $0.id == exercise.id }
                         ExerciseTable(
+                            item: item, toggle: toggle,
                             exercise: exercise,
                             isCurrent: exercise.id == remaining.first?.id,
-                            previous: history.performances(for: exercise, before: session),
+                            previous: (item?.targetMode == .duration ? seconds : reps)
+                                .performances(for: exercise, before: session),
                             onEntry: onEntry,
                             actions: actions(exercise)
                         )
@@ -356,14 +399,18 @@ private struct WorkoutSheet<Header: View, Actions: View>: View {
         }
         .background(FitnessPalette.canvas)
         .task {
-            history = store.recentWorkouts()
+            reloadHistory()
             await store.refreshRecentWorkouts()
-            history = store.recentWorkouts()
+            reloadHistory()
         }
     }
 }
 
 private struct ExerciseTable<Actions: View>: View {
+    let item: RoutineSessionItem?
+    let toggle: ((UUID) -> Void)?
+    private var timed: Bool { item?.targetMode == .duration }
+    private var measure: String { timed ? "Sec" : "Reps" }
     let exercise: WorkoutSessionExercise
     let isCurrent: Bool
     let previous: [RecentWorkouts.Performance]
@@ -390,7 +437,7 @@ private struct ExerciseTable<Actions: View>: View {
                         .font(.headline)
                         .foregroundStyle(FitnessPalette.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text(resting)
+                    Text(item?.notes ?? resting)
                         .font(.subheadline)
                         .foregroundStyle(FitnessPalette.muted)
                 }
@@ -398,24 +445,31 @@ private struct ExerciseTable<Actions: View>: View {
                 actions
             }
             .padding(.bottom, 12)
-            Grid(horizontalSpacing: 5, verticalSpacing: 0) {
-                GridRow {
-                    column("Set")
-                    column("Target")
-                    column("Last time")
-                    if onEntry != nil { column("Reps") }
-                    if hasWeight { column(type.shortLabel) }
+            if let item, !item.usesSets {
+                if let toggle {
+                    Button(item.isCompleted ? "Clear" : "Mark complete") { toggle(item.id) }
+                        .frame(minHeight: 44)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(FitnessPalette.muted)
-                .padding(.bottom, 6)
-                ForEach(sets) { set in
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    setRow(set)
+            } else {
+                Grid(horizontalSpacing: 5, verticalSpacing: 0) {
+                    GridRow {
+                        column("Set")
+                        column("Target")
+                        column("Last time")
+                        if onEntry != nil { column(measure) }
+                        if hasWeight { column(type.shortLabel) }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(FitnessPalette.muted)
+                    .padding(.bottom, 6)
+                    ForEach(sets) { set in
+                        Divider().gridCellUnsizedAxes(.horizontal)
+                        setRow(set)
+                    }
                 }
+                .monospacedDigit()
             }
-            .monospacedDigit()
-            if let last = previous.first {
+            if let last = previous.first, item?.usesSets != false {
                 Button {
                     withAnimation { expanded.toggle() }
                 } label: {
@@ -485,8 +539,8 @@ private struct ExerciseTable<Actions: View>: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(warm ? FitnessPalette.muted : FitnessPalette.ink)
                 .accessibilityLabel(label)
-            Text(range)
-                .accessibilityLabel("Target \(range) reps")
+            Text(set.targetRepMin == 0 ? "—" : range)
+                .accessibilityLabel("Target \(range) \(measure)")
             Text(previousText)
                 .foregroundStyle(FitnessPalette.muted)
                 .lineLimit(1).minimumScaleFactor(0.76)
@@ -507,7 +561,7 @@ private struct ExerciseTable<Actions: View>: View {
                             .frame(minHeight: 46)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Reps for \(target)")
+                    .accessibilityLabel("\(measure) for \(target)")
                     .accessibilityValue(set.actualReps.map(String.init) ?? "Empty")
                 }
             }
@@ -569,9 +623,12 @@ struct SetEntry: Identifiable {
     }
 }
 
-private struct RepEntryView: View {
+struct RepEntryView: View {
     let entry: SetEntry
-    let viewModel: ActiveWorkoutViewModel
+    var timed = false
+    let error: () -> String?
+    let save: (Int?, Double?) -> Bool
+    private var measure: String { timed ? "seconds" : "reps" }
     @Environment(\.dismiss) private var dismiss
     @State private var weight = ""
     @State private var reps = ""
@@ -582,6 +639,9 @@ private struct RepEntryView: View {
     private enum Input { case load, reps }
 
     private var type: LoadType { entry.exercise.selectedExercise.loadType }
+    private var targetLabel: String {
+        timed ? "\(entry.set.targetRepMin) sec" : prescribedRepsText(min: entry.set.targetRepMin, max: entry.set.targetRepMax)
+    }
     private var choices: [Int] {
         let lower = entry.set.targetRepMin
         let upper = entry.set.targetRepMax
@@ -595,7 +655,7 @@ private struct RepEntryView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(entry.exercise.selectedExercise.name).font(.headline)
-                        Text("\(entry.label) · \(prescribedRepsText(min: entry.set.targetRepMin, max: entry.set.targetRepMax))")
+                        Text(entry.set.targetRepMin == 0 ? entry.label : "\(entry.label) · \(targetLabel)")
                             .font(.subheadline).foregroundStyle(FitnessPalette.muted)
                     }
                     Spacer()
@@ -627,13 +687,13 @@ private struct RepEntryView: View {
                 }
                 if custom {
                     HStack {
-                        TextField("Reps", text: $reps).keyboardType(.numberPad)
+                        TextField(measure.capitalized, text: $reps).keyboardType(.numberPad)
                             .focused($field, equals: .reps)
-                            .accessibilityLabel("Reps")
+                            .accessibilityLabel(measure.capitalized)
                             .onAppear { field = .reps }
                             .padding(.horizontal, 14).frame(height: 48)
                             .background(FitnessPalette.surface, in: RoundedRectangle(cornerRadius: 10))
-                        Button("Log reps") {
+                        Button("Log \(measure)") {
                             if let count = Int(reps) { commit(count) }
                         }
                         .disabled(Int(reps).map { $0 < 0 || $0 > Int32.max } ?? true)
@@ -641,7 +701,7 @@ private struct RepEntryView: View {
                     }
                 } else {
                     HStack {
-                        Text(entry.set.completionState.isPerformed ? "Change reps" : "Tap reps to log")
+                        Text(entry.set.completionState.isPerformed ? "Change \(measure)" : "Tap \(measure) to log")
                             .font(.subheadline.weight(.semibold))
                         Spacer()
                         Button {
@@ -662,17 +722,17 @@ private struct RepEntryView: View {
                                     .foregroundStyle(inRange ? FitnessPalette.accentInk : FitnessPalette.ink)
                                     .contentShape(Rectangle())
                             }
-                            .accessibilityLabel("\(value) repetitions")
+                            .accessibilityLabel("\(value) \(measure)")
                         }
                     }
                 }
                 if entry.set.setType == .working && !custom {
-                    Button("Failed attempt · 0 reps") { commit(0) }
+                    Button("Failed attempt · 0 \(measure)") { commit(0) }
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 if entry.set.completionState.isPerformed {
                     Button(role: .destructive) {
-                        submit(viewModel.clearSet(entry.set, exerciseID: entry.exercise.id))
+                        submit(save(nil, nil))
                     } label: {
                         Label("Clear set", systemImage: "eraser")
                             .font(.body.weight(.medium))
@@ -680,7 +740,7 @@ private struct RepEntryView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityHint("Remove the recorded reps and weight and return this set to the workout.")
+                    .accessibilityHint("Remove the recorded \(measure) and weight and return this set to the workout.")
                 }
             }
             .padding(20)
@@ -704,25 +764,24 @@ private struct RepEntryView: View {
         var load = type.hasLoad ? entry.weight : nil
         if type.hasLoad && !weight.isEmpty {
             let input = weight.replacingOccurrences(of: ",", with: ".")
-            guard let value = Double(input), input.allSatisfy({ $0.isNumber || $0 == "." }),
+            guard let value = Double(input), value.isFinite, input.allSatisfy({ $0.isNumber || $0 == "." }),
                   input.split(separator: ".", omittingEmptySubsequences: false).dropFirst().first?.count ?? 0 <= 2 else {
                 message = "Use a weight with up to two decimal places."
                 return
             }
             load = value
         }
-        submit(viewModel.record(set: entry.set, exerciseID: entry.exercise.id, reps: reps, load: load))
+        submit(save(reps, load))
     }
 
     private func submit(_ save: @autoclosure () -> Bool) {
         guard !saved else { return }
         guard save() else {
-            message = viewModel.errorMessage ?? "Could not save set."
+            message = error() ?? "Could not save set."
             return
         }
         saved = true
         dismiss()
-        Task { await viewModel.retryPendingSync() }
     }
 }
 
@@ -737,7 +796,7 @@ private func formatLoad(_ value: Double) -> String {
     value.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
 }
 
-private extension LoadType {
+extension LoadType {
     var shortLabel: String {
         switch self {
         case .lb:
@@ -780,4 +839,10 @@ private extension String {
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: self)
     }
+}
+
+func skipTitle(for exercise: WorkoutSessionExercise?) -> String {
+    guard let sets = exercise?.workoutSessionSets,
+          sets.contains(where: { $0.completionState.isPerformed }) else { return "Skip exercise" }
+    return sets.filter { $0.completionState == .pending }.count == 1 ? "Skip remaining set" : "Skip remaining sets"
 }

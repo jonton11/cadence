@@ -20,11 +20,28 @@ class RoutineSessionItem < ApplicationRecord
     count = sets || 1
     valid = set_results.is_a?(Hash) && set_results.all? do |position, value|
       position.to_i.to_s == position && position.to_i.between?(1, count) &&
-        value.is_a?(Integer) && value.between?(0, 2_147_483_647)
+        valid_result?(value)
     end
+    valid &&= set_results.values.grep(Hash).pluck("unit").uniq.size <= 1
     unless valid && (set_results.size == count) == completed_at.present?
       errors.add(:set_results, "must match the planned sets and completion status")
     end
+  end
+
+  def valid_result?(result)
+    return valid_count?(result) if result.is_a?(Integer)
+    return false unless result.is_a?(Hash)
+    return false unless Exercise::LOAD_TYPES.include?(result["unit"])
+    return true if result == { "unit" => result["unit"], "skipped" => true }
+    return false unless result.except("unit", "value", "load").empty?
+    return false unless valid_count?(result["value"])
+
+    load = result["load"]
+    load.nil? || (load.is_a?(Numeric) && load.finite? && load.between?(0, 99_999_999.99) && load.round(2) == load)
+  end
+
+  def valid_count?(value)
+    value.is_a?(Integer) && value.between?(0, 2_147_483_647)
   end
 
   def normalize_fields

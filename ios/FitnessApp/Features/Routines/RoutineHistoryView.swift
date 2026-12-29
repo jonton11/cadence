@@ -123,7 +123,7 @@ private struct RoutineHistoryDetailView: View {
                             if let results = item.setResults {
                                 ForEach(1...item.setCount, id: \.self) { number in
                                     if let value = results[String(number)] {
-                                        LabeledContent("Set \(number)", value: "\(value) \(item.unit)")
+                                        LabeledContent("Set \(number)", value: value.summary(unit: item.unit))
                                             .font(.subheadline)
                                     }
                                 }

@@ -47,6 +47,26 @@ class RoutineSessionsApiTest < AuthenticatedApiTest
     assert_equal "routine_id", response.parsed_body.dig("errors", 0, "field")
   end
 
+  test "early finish can skip a checklist item without recording a performance" do
+    session = start_session
+    item = session.items.first
+    url = "/api/v1/routine_session_items/#{item.id}"
+    payload = { completed: true, lock_version: 0 }
+    patch url, params: { routine_session_item: payload.merge(set_results: { "1" => { value: 8, unit: "none" } }) }, as: :json
+    assert_response :unprocessable_content
+    assert_nil item.reload.completed_at
+
+    skipped = { "1" => { "skipped" => true, "unit" => "none" } }
+    patch url, params: { routine_session_item: payload.merge(set_results: skipped) }, as: :json
+    assert_response :success
+    assert_equal skipped, item.reload.set_results
+    RoutineSessionItems::Update.call(routine_session_item: session.items.last, attributes: payload)
+    RoutineSessions::Complete.call(routine_session: session, attributes: {})
+    assert_equal "skipped", item.reload.workout_session_exercise.status
+    assert_nil item.workout_session_exercise.workout_session_sets.sole.actual_reps
+    assert_equal skipped, item.set_results
+  end
+
   test "tracks set results including zero without overwriting history or accepting inconsistent completion" do
     item = start_session.items.last
     url = "/api/v1/routine_session_items/#{item.id}"

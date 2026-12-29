@@ -4142,6 +4142,41 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testFinishEarlyPersistsSkippedChecksAndPreservesFailedSetsOffline() throws {
+        let routine = routineFixture()
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "early")
+        var session = routineSessionFixture(routineID: routine.id, exerciseID: routine.items[0].exerciseID)
+        let failed = RoutineSetResult(value: 0, load: 25, unit: .lb)
+        session.items[0].setResults = ["1": failed]
+        var check = routineSessionFixture().items[0]
+        check.targetMode = .completionOnly
+        check.position = 2
+        check.sets = nil
+        check.targetReps = nil
+        session.items.append(check)
+        try store.save(RoutineJournal(library: [routine], pin: routine.id, sessions: [session]))
+        let model = RoutinesViewModel(
+            listRoutines: { [routine] }, listActiveSessions: { throw RoutineAPIError.invalidResponse },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw URLError(.notConnectedToInternet) },
+            completeRoutineSession: { _, _ in throw URLError(.notConnectedToInternet) },
+            routineSessionStartStore: routineSessionStartStore(), store: store
+        )
+        XCTAssertFalse(model.complete(sessionID: session.id))
+        XCTAssertTrue(model.complete(sessionID: session.id, skippingRemaining: true))
+        XCTAssertFalse(model.complete(sessionID: session.id, skippingRemaining: true))
+        let restored = try store.load()
+        let result = try XCTUnwrap(restored.recent.first)
+        XCTAssertEqual(result.items.first?.setResults?["1"], failed)
+        XCTAssertEqual(result.items.last?.setResults?["1"]?.skipped, true)
+        XCTAssertEqual(result.progressLabel, "1 of 4 sets · 3 skipped")
+        XCTAssertTrue(restored.resumable(on: .now).isEmpty)
+        let writes = try XCTUnwrap(restored.pending[session.id])
+        XCTAssertEqual(writes.count, 3)
+        guard case .finish = writes.last else { return XCTFail("Finish must follow all item writes") }
+    }
+
+    @MainActor
     func testRenameUpdatesPinnedRoutineWithoutReplacingItemsOrHistory() async throws {
         let routine = routineFixture()
         let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "rename")

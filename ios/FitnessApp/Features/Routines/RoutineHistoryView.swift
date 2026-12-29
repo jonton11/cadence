@@ -44,7 +44,7 @@ struct RoutineHistoryView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
-                        Text(session.progressLabel)
+                        Text(session.resultSummary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -100,17 +100,10 @@ struct RoutineHistoryDetailView: View {
     let recent: [RoutineSession]
 
     var body: some View {
-        WorkoutSheet(session: session.workout(in: []), store: .live, routineItems: session.items,
+        let workout = session.workout(in: [])
+        WorkoutSheet(session: workout, store: .live, routineItems: session.items,
                      routineHistory: recent, onEntry: nil) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Started \(session.startedAt.routineHistoryDateLabel)")
-                if let completedAt = session.completedAt {
-                    Text("Completed \(completedAt.routineHistoryDateLabel)")
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(FitnessPalette.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            ResultHeader(session: workout)
         } actions: { exercise in
             ExerciseCompletion(exercise: exercise)
         }

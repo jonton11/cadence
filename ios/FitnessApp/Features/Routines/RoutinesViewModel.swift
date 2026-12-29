@@ -321,11 +321,7 @@ final class RoutinesViewModel: ObservableObject {
               let row = journal.sessions[index].items.firstIndex(where: { $0.id == exercise.id }) else { return }
         let item = journal.sessions[index].items[row]
         guard item.usesSets, !item.isCompleted else { return }
-        var results = item.setResults ?? [:]
-        let unit = results.values.first?.unit ?? exercise.selectedExercise.loadType
-        for number in 1...item.setCount where results[String(number)] == nil {
-            results[String(number)] = RoutineSetResult(value: nil, load: nil, unit: unit)
-        }
+        let results = item.skippingRemaining(unit: exercise.selectedExercise.loadType)
         _ = save(results, sessionID: sessionID, index: index, row: row)
     }
 
@@ -357,12 +353,27 @@ final class RoutinesViewModel: ObservableObject {
         scheduleSync()
     }
 
-    func complete(sessionID: UUID) -> Bool {
+    func complete(sessionID: UUID, skippingRemaining: Bool = false) -> Bool {
         guard let index = journal.sessions.firstIndex(where: { $0.id == sessionID && $0.status == .active }),
-              journal.sessions[index].items.allSatisfy(\.isCompleted) else { return false }
+              skippingRemaining || journal.sessions[index].items.allSatisfy(\.isCompleted) else { return false }
+        let session = journal.sessions[index]
+        let unresolved = session.items.indices.filter { !session.items[$0].isCompleted }
+        let rows = session.workout(in: routines).exercises
+        guard unresolved.allSatisfy({ session.items[$0].exerciseID != nil }) else {
+            errorMessage = "A deleted exercise can’t be skipped. Review it before finishing."
+            return false
+        }
         errorMessage = nil
         let time = now().apiTimestamp
         guard commit({ state in
+            // Persist the skips and finish together. Replay the item writes before closing the session.
+            for row in unresolved {
+                let item = session.items[row]
+                let results = item.skippingRemaining(unit: rows[row].selectedExercise.loadType)
+                state.sessions[index].items[row].setResults = results
+                state.sessions[index].items[row].completedAt = time
+                state.pending[sessionID, default: []].append(.check(item.id, completedAt: time, results: results))
+            }
             state.sessions[index].status = .completed
             state.sessions[index].completedAt = time
             state.pending[sessionID, default: []].append(.finish(time))

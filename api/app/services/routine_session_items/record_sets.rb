@@ -10,7 +10,11 @@ module RoutineSessionItems
     end
 
     def call
-      invalid! unless exercise && item.target_mode != "completion_only"
+      invalid! unless exercise
+      if item.target_mode == "completion_only"
+        # A skipped check has no invented reps, duration or load.
+        invalid! unless results == { "1" => { "skipped" => true, "unit" => exercise.selected_exercise_load_type } }
+      end
       invalid! unless (results.size == (item.sets || 1)) == item.completed_at.present?
       invalid! if results.value?(nil)
       previous = item.set_results || {}

@@ -161,81 +161,32 @@ struct WorkoutHistoryDetailView: View {
     let entry: WorkoutHistoryEntry
 
     var body: some View {
-        List {
-            Section {
-                LabeledContent("Started", value: entry.session.startedAt.historyDateLabel)
-
-                if let completedAt = entry.session.completedAt {
-                    LabeledContent("Completed", value: completedAt.historyDateLabel)
-                }
-
-                if let syncState = entry.syncState {
-                    Label(syncState.detailLabel, systemImage: syncState.systemImage)
-                        .foregroundStyle(syncState == .needsAttention ? .red : .orange)
-                }
-            }
-
-            ForEach(entry.session.exercises.sorted { $0.position < $1.position }) { exercise in
-                Section {
-                    ForEach(exercise.workoutSessionSets.sorted { $0.position < $1.position }) { set in
-                        WorkoutHistorySetRow(
-                            set: set, number: exercise.setNumber(for: set), loadType: exercise.selectedExercise.loadType
-                        )
-                    }
-                } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(exercise.selectedExercise.name)
-                        if exercise.label != exercise.selectedExercise.name {
-                            Text("Planned as \(exercise.label)").font(.caption)
-                        }
-                    }
-                }
-            }
+        WorkoutSheet(session: entry.session, store: .live, onEntry: nil) {
+            ResultHeader(session: entry.session, syncState: entry.syncState)
+        } actions: { exercise in
+            ExerciseCompletion(exercise: exercise)
         }
         .navigationTitle(entry.session.workoutTemplateName)
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-private struct WorkoutHistorySetRow: View {
-    let set: WorkoutSessionSet
-    let number: Int
-    let loadType: LoadType
+struct ResultHeader: View {
+    let session: WorkoutSession
+    var syncState: WorkoutHistoryEntry.SyncState?
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: set.completionState.systemImage)
-                .foregroundStyle(set.completionState.tint)
-                .frame(width: 20)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(set.setType == .warmup ? "Warm-up \(number)" : "Set \(number)")
-                    .font(.body.weight(.medium))
-                Text("Target \(set.targetRepMin)-\(set.targetRepMax) reps")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Started \(session.startedAt.historyDateLabel)")
+            if let end = session.completedAt { Text("Completed \(end.historyDateLabel)") }
+            if let syncState {
+                Label(syncState.detailLabel, systemImage: syncState.systemImage)
+                    .foregroundStyle(syncState == .needsAttention ? .red : .orange)
             }
-
-            Spacer()
-
-            Text(resultLabel)
-                .font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.trailing)
         }
-    }
-
-    private var resultLabel: String {
-        guard set.completionState.isPerformed,
-              let actualReps = set.actualReps else {
-            return set.completionState.label
-        }
-
-        guard let actualLoadValue = set.actualLoadValue else {
-            return "\(actualReps) reps"
-        }
-
-        let unit = loadType.historyUnitLabel
-        return "\(actualReps) x \(actualLoadValue.formatted())\(unit.isEmpty ? "" : " \(unit)")"
+        .font(.subheadline)
+        .foregroundStyle(FitnessPalette.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -268,68 +219,6 @@ private extension WorkoutHistoryEntry.SyncState {
     }
 }
 
-private extension WorkoutSessionSetCompletionState {
-    var label: String {
-        switch self {
-        case .pending:
-            "Pending"
-        case .completed:
-            "Completed"
-        case .attemptedButTargetNotMet:
-            "Target not met"
-        case .notPerformed:
-            "Not performed"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .completed:
-            "checkmark.circle.fill"
-        case .attemptedButTargetNotMet:
-            "exclamationmark.circle.fill"
-        case .notPerformed:
-            "minus.circle"
-        case .pending:
-            "circle"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .completed:
-            FitnessPalette.accent
-        case .attemptedButTargetNotMet:
-            .orange
-        case .notPerformed, .pending:
-            .secondary
-        }
-    }
-}
-
-private extension LoadType {
-    var historyUnitLabel: String {
-        switch self {
-        case .lb:
-            "lb"
-        case .kg:
-            "kg"
-        case .machineStack:
-            "stack"
-        case .plateCount:
-            "plates"
-        case .bodyweight:
-            "bodyweight"
-        case .bodyweightPlusAdded:
-            "added"
-        case .assisted:
-            "assisted"
-        case .none:
-            ""
-        }
-    }
-}
-
 extension WorkoutSession {
     var historySummary: String {
         let completedSets = exercises
@@ -354,6 +243,14 @@ private extension String {
     }
 }
 
+struct CompletionMark: View {
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.title2).foregroundStyle(FitnessPalette.accent)
+            .accessibilityLabel("Completed")
+    }
+}
+
 struct CompletedRow: View {
     let title: String
     let detail: String?
@@ -369,8 +266,7 @@ struct CompletedRow: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "checkmark.circle.fill").font(.title2)
-                    .foregroundStyle(FitnessPalette.accent).accessibilityHidden(true)
+                CompletionMark().accessibilityHidden(true)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }

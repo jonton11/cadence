@@ -5,6 +5,7 @@ struct ActiveWorkoutView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var widgetRouter: HomeWidgetRouter
     @StateObject private var viewModel: ActiveWorkoutViewModel
+    @State private var finishingEarly = false
     @State private var isConfirmingCancel = false
     @State private var isConfirmingSkip = false
     @State private var isShowingExerciseSwap = false
@@ -152,6 +153,9 @@ struct ActiveWorkoutView: View {
         } message: {
             Text("Sets you already logged will be kept.")
         }
+        .finishEarlyConfirmation($finishingEarly) {
+            Task { _ = await viewModel.finishWorkout() }
+        }
         .confirmationDialog("Cancel this workout?", isPresented: $isConfirmingCancel, titleVisibility: .visible) {
             Button("Cancel Workout", role: .destructive) {
                 Task { _ = await viewModel.cancelWorkout() }
@@ -182,9 +186,9 @@ struct ActiveWorkoutView: View {
             if let selected = viewModel.session.trainingOrder.first, selected.hasRemainingSets {
                 Section(selected.selectedExercise.name) { exerciseActions(selected) }
             }
-            Button {
-                Task { _ = await viewModel.finishWorkout() }
-            } label: { Label("Finish workout", systemImage: "checkmark.circle") }
+            if !viewModel.isSessionComplete {
+                Button("Finish early", systemImage: "checkmark.circle") { finishingEarly = true }
+            }
             Button(role: .destructive) {
                 isConfirmingCancel = true
             } label: { Label("Cancel Workout", systemImage: "xmark.circle") }
@@ -275,6 +279,17 @@ extension WorkoutSession {
     }
 }
 
+extension View {
+    func finishEarlyConfirmation(_ presented: Binding<Bool>, action: @escaping () -> Void) -> some View {
+        confirmationDialog("Finish early?", isPresented: presented, titleVisibility: .visible) {
+            Button("Finish early", action: action)
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text("Your logged sets will be kept. Everything remaining will be marked skipped.")
+        }
+    }
+}
+
 struct SessionFinishButton: View {
     let title: String
     let action: () -> Void
@@ -296,7 +311,7 @@ struct ExerciseCompletion: View {
     var body: some View {
         Group {
             if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
-                Label("Completed", systemImage: "checkmark.circle.fill")
+                CompletionMark()
                     .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
             } else {
                 Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Partial" : "Skipped")
@@ -375,6 +390,7 @@ struct WorkoutSheet<Header: View, Actions: View>: View {
                         ExerciseTable(
                             item: item, toggle: toggle,
                             exercise: exercise,
+                            reviewing: session.status == .completed,
                             isCurrent: exercise.id == remaining.first?.id,
                             previous: (item?.targetMode == .duration ? seconds : reps)
                                 .performances(for: exercise, before: session),
@@ -412,6 +428,7 @@ private struct ExerciseTable<Actions: View>: View {
     private var timed: Bool { item?.targetMode == .duration }
     private var measure: String { timed ? "Sec" : "Reps" }
     let exercise: WorkoutSessionExercise
+    let reviewing: Bool
     let isCurrent: Bool
     let previous: [RecentWorkouts.Performance]
     let onEntry: ((SetEntry) -> Void)?
@@ -437,6 +454,9 @@ private struct ExerciseTable<Actions: View>: View {
                         .font(.headline)
                         .foregroundStyle(FitnessPalette.ink)
                         .accessibilityAddTraits(.isHeader)
+                    if reviewing && exercise.label != exercise.selectedExercise.name {
+                        Text("Planned as \(exercise.label)").font(.caption).foregroundStyle(FitnessPalette.muted)
+                    }
                     if let detail = item == nil ? resting : item?.notes {
                         Text(detail).font(.subheadline).foregroundStyle(FitnessPalette.muted)
                     }
@@ -458,7 +478,7 @@ private struct ExerciseTable<Actions: View>: View {
                         column("Set")
                         column("Target")
                         column("Last time")
-                        if onEntry != nil || item?.isCompleted == true { column(measure) }
+                        if onEntry != nil || reviewing { column(measure) }
                         if hasWeight { column(type.shortLabel) }
                     }
                     .font(.caption.weight(.semibold))
@@ -528,7 +548,7 @@ private struct ExerciseTable<Actions: View>: View {
         let last = previous.first?.result(for: set, in: exercise)
         let selection = SetEntry(exercise: exercise, set: set, last: last)
         let label = selection.label
-        let load = selection.weight
+        let load = reviewing ? set.actualLoadValue : selection.weight
         let skipped = set.completionState == .notPerformed
         let complete = set.completionState.isPerformed
         let next = isCurrent && sets.first { $0.completionState == .pending }?.id == set.id
@@ -549,7 +569,7 @@ private struct ExerciseTable<Actions: View>: View {
                 .accessibilityLabel("Last time \(previousText)")
             if let onEntry {
                 if skipped {
-                    Text("Skip").font(.caption).foregroundStyle(FitnessPalette.muted)
+                    Text("Skipped").font(.caption2).foregroundStyle(FitnessPalette.muted)
                 } else {
                     Button {
                         onEntry(selection)
@@ -566,8 +586,18 @@ private struct ExerciseTable<Actions: View>: View {
                     .accessibilityLabel("\(measure) for \(target)")
                     .accessibilityValue(set.actualReps.map(String.init) ?? "Empty")
                 }
-            } else if item?.isCompleted == true {
-                Text(skipped ? "Skip" : set.actualReps.map(String.init) ?? "—").fontWeight(.semibold)
+            } else if reviewing {
+                if skipped {
+                    Text("Skipped").font(.caption2).foregroundStyle(FitnessPalette.muted)
+                } else {
+                    HStack(spacing: 2) {
+                        Text(set.actualReps.map(String.init) ?? "—").fontWeight(.semibold)
+                        if set.completionState == .attemptedButTargetNotMet {
+                            Image(systemName: "exclamationmark.circle").font(.caption)
+                                .foregroundStyle(.orange).accessibilityLabel("Target not met")
+                        }
+                    }
+                }
             }
             if hasWeight {
                 if let onEntry, !skipped {

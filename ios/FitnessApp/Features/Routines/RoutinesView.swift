@@ -302,6 +302,7 @@ struct ActiveRoutineView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entry: SetEntry?
     @State private var before: WorkoutSession?
+    @State private var finishingEarly = false
     @State private var skipping: WorkoutSessionExercise?
     @State private var completionCount = 0
 
@@ -343,9 +344,20 @@ struct ActiveRoutineView: View {
                     }
                 }
             }
+            .finishEarlyConfirmation($finishingEarly) {
+                if viewModel.complete(sessionID: sessionID, skippingRemaining: true) { dismiss() }
+            }
             .navigationTitle(session.routineName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !session.items.allSatisfy(\.isCompleted) {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            Button("Finish early", systemImage: "checkmark.circle") { finishingEarly = true }
+                        } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel("Routine actions")
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "chevron.left") }
                         .accessibilityLabel("Close routine")

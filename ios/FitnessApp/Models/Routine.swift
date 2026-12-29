@@ -130,6 +130,15 @@ extension RoutineSessionItem {
         targetMode != .completionOnly && (!isCompleted || setResults != nil)
     }
 
+    func skippingRemaining(unit: LoadType) -> [String: RoutineSetResult] {
+        var results = setResults ?? [:]
+        let recordedUnit = results.values.first?.unit ?? unit
+        for number in 1...setCount where results[String(number)] == nil {
+            results[String(number)] = RoutineSetResult(value: nil, load: nil, unit: recordedUnit)
+        }
+        return results
+    }
+
     var setCount: Int { targetMode == .completionOnly ? 1 : max(1, sets ?? 1) }
     var loggedCount: Int { setResults?.count ?? (isCompleted ? setCount : 0) }
     var unit: String { targetMode == .duration ? "sec" : "reps" }

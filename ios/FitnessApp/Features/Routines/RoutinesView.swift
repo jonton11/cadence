@@ -51,7 +51,7 @@ struct RoutinesView: View {
                                 presentedSession = session
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(viewModel.routines.first { $0.id == session.routineID }?.name ?? session.routineName)
+                                    Text(viewModel.displayName(for: session))
                                         .font(.headline)
                                         .foregroundStyle(FitnessPalette.ink)
                                     Text(session.progressLabel)
@@ -160,7 +160,7 @@ struct DailyRoutineRow: View {
 
     var body: some View {
         if active == nil, let finished {
-            CompletedRow(title: finished.routineName, detail: finished.resultSummary) {
+            CompletedRow(title: routine.name, detail: finished.resultSummary) {
                 route = DailyRoute(routine: routine)
             }
         } else {
@@ -212,7 +212,7 @@ struct DailySheet: View {
             } else {
                 Group {
                     if let finished {
-                        RoutineHistoryDetailView(session: finished, recent: viewModel.recent)
+                        RoutineHistoryDetailView(routines: viewModel, session: finished, recent: viewModel.recent)
                     } else {
                         let snapshot = routine.preview()
                         WorkoutSheet(session: snapshot.workout(in: [routine]), store: .live,
@@ -343,7 +343,7 @@ struct ActiveRoutineView: View {
                     }
                 }
             }
-            .navigationTitle(session.routineName)
+            .navigationTitle(viewModel.displayName(for: session))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

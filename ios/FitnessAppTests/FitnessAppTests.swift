@@ -4173,6 +4173,9 @@ final class FitnessAppTests: XCTestCase {
         let journal = try store.load()
         XCTAssertTrue(model.hasPending)
         XCTAssertEqual(journal.library.first?.name, "Offline")
+        XCTAssertEqual(model.displayName(for: session), "Offline")
+        let unrelated = routineSessionFixture()
+        XCTAssertEqual(model.displayName(for: unrelated), unrelated.routineName)
         XCTAssertTrue(model.completedToday(routine))
         XCTAssertEqual(HomeWidgetPlan.routine(journal).completedToday, true)
         let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
@@ -4188,6 +4191,7 @@ final class FitnessAppTests: XCTestCase {
         await model.sync()
         XCTAssertFalse(model.hasPending)
         XCTAssertEqual(model.pinned?.name, "Mobility")
+        XCTAssertEqual(model.displayName(for: session), "Mobility")
         XCTAssertEqual(try store.load().library.first?.items, routine.items)
         XCTAssertEqual(try store.load().recent, [session])
     }

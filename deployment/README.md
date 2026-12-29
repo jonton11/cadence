@@ -173,7 +173,8 @@ configuration and never attempts a deployment.
 On the host, the deployment script refuses a dirty managed checkout, verifies
 that the exact requested commit belongs to the configured repository's
 `origin/main`, builds the images, stops web and API traffic, creates a
-pre-migration backup, runs Rails migrations, updates the services, and requires
+pre-migration backup, runs Rails migrations and the repeatable routine backfill
+with `api/bin/prepare-release`, updates the services, and requires
 the database-backed health check to pass. Failures print container state and
 logs to the operator's terminal and never record a successful deployed commit.
 

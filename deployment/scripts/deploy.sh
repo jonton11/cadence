@@ -68,7 +68,7 @@ deployment_started=true
 "${compose[@]}" up -d postgres
 "${compose[@]}" stop web api
 "${compose[@]}" run --rm -e BACKUP_KIND=pre-deploy backup
-"${compose[@]}" run --rm api bin/rails db:migrate
+"${compose[@]}" run --rm api ./bin/prepare-release
 "${compose[@]}" up -d --wait --remove-orphans
 
 published_address=$("${compose[@]}" port web 8080 | head -n 1)

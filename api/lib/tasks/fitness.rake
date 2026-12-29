@@ -11,4 +11,10 @@ namespace :fitness do
 
     puts "Provisioned #{user.email_address}"
   end
+
+  desc "Link historical routine sessions to workout records without inferring sets"
+  task backfill_routine_workouts: :environment do
+    RoutineSessions::BackfillWorkouts.call
+    puts "Routine workout links verified."
+  end
 end

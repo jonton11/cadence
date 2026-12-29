@@ -101,10 +101,19 @@ browser can submit JSON and retain a session.
    the release. Build the artifacts before interrupting service.
 2. For an existing installation, pause writes and take a verified backup
    before migrations. The [image entrypoint](../api/bin/docker-entrypoint)
-   runs `db:prepare` when starting the default Rails server. A platform that
+   runs `db:prepare` and the routine backfill when starting the default Rails server. A platform that
    starts the new image early could migrate before the backup.
 3. With the production environment set, run `bin/rails db:prepare` for a new
-   database or `bin/rails db:migrate` for an existing one. Start the services,
+   database or `./bin/prepare-release` from the API directory for an existing one.
+   The Mac updater and VM deploy script run the release command automatically.
+   It migrates the schema, checks for pending migrations, then runs
+   `bin/rails fitness:backfill_routine_workouts` in a separate process.
+   The task creates only missing links and workout snapshots, one transaction
+   per routine session. It never creates results from old checkmarks.
+   If interrupted, rerun the release command before resuming writes.
+   Once linked sessions exist, keep the schema in place and fix forward.
+   Rolling back would require every workout to have a template again.
+   Start the services,
    check `/health` through the proxy and verify that an unauthenticated
    `GET /api/v1/workout_sessions` returns 401.
 4. For a new installation, [provision the owner](../README.md#single-user-authentication)

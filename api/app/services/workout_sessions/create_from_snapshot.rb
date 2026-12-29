@@ -12,7 +12,7 @@ module WorkoutSessions
     end
 
     def call
-      existing_session = WorkoutSession.find_by(id: attributes[:id])
+      existing_session = WorkoutSession.from_templates.find_by(id: attributes[:id])
       return Result.new(workout_session: existing_session, created: false) if existing_session
 
       workout_session = WorkoutSession.transaction do
@@ -21,7 +21,7 @@ module WorkoutSessions
 
       Result.new(workout_session:, created: true)
     rescue ActiveRecord::RecordNotUnique
-      Result.new(workout_session: WorkoutSession.find(attributes[:id]), created: false)
+      Result.new(workout_session: WorkoutSession.from_templates.find(attributes[:id]), created: false)
     end
 
     private

@@ -53,7 +53,7 @@ struct RoutinesView: View {
                                     Text(viewModel.routines.first { $0.id == session.routineID }?.name ?? session.routineName)
                                         .font(.headline)
                                         .foregroundStyle(FitnessPalette.ink)
-                                    Text("\(session.completedItemCount) of \(session.items.count) complete")
+                                    Text(session.progressLabel)
                                         .font(.subheadline)
                                         .foregroundStyle(FitnessPalette.muted)
                                 }
@@ -220,118 +220,78 @@ private struct RenameRoutine: View {
 struct ActiveRoutineView: View {
     @ObservedObject var viewModel: RoutinesViewModel
     let sessionID: UUID
-
     @Environment(\.dismiss) private var dismiss
-
-    private var session: RoutineSession? {
-        viewModel.activeSessions.first { $0.id == sessionID }
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entry: SetEntry?
+    @State private var before: WorkoutSession?
+    @State private var skipping: WorkoutSessionExercise?
+    @State private var completionCount = 0
 
     var body: some View {
-        Group {
-            if let session {
-                List {
-                    if let errorMessage = viewModel.errorMessage {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("\(session.completedItemCount) of \(session.items.count) complete")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            if viewModel.isPending(session.id) {
-                                Label("Saved on iPhone", systemImage: "iphone")
-                                    .font(.caption)
-                                    .foregroundStyle(FitnessPalette.muted)
-                            }
-                        }
-                        ProgressView(
-                            value: Double(session.completedItemCount),
-                            total: Double(max(session.items.count, 1))
-                        )
-                    }
-                    .padding(.vertical, 6)
-
-                    Section {
-                        ForEach(session.items.sorted { $0.position < $1.position }) { item in
-                            Button {
-                                viewModel.toggle(itemID: item.id, in: session.id)
-                            } label: {
-                                RoutineChecklistRow(item: item)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(
-                                "\(item.isCompleted ? "Mark incomplete" : "Mark complete") \(item.exerciseName)"
-                            )
-                        }
-                    }
-                }
-                .safeAreaInset(edge: .bottom) {
-                    Button {
-                        if viewModel.complete(sessionID: session.id) { dismiss() }
+        if let session = viewModel.activeSessions.first(where: { $0.id == sessionID }) {
+            let workout = session.workout(in: viewModel.routines)
+            WorkoutSheet(session: before ?? workout, store: .live, routineItems: session.items,
+                         routineHistory: viewModel.recent, toggle: { viewModel.toggle(itemID: $0, in: sessionID) },
+                         onEntry: { selection in
+                             before = workout
+                             entry = selection
+                         }) {
+                SessionProgress(session: workout, pending: viewModel.isPending(sessionID), error: viewModel.errorMessage)
+            } actions: { exercise in
+                if !exercise.hasRemainingSets {
+                    ExerciseCompletion(exercise: exercise)
+                } else if session.items.first(where: { $0.id == exercise.id })?.usesSets == true {
+                    Menu {
+                        Button(skipTitle(for: exercise), systemImage: "forward.end") { skipping = exercise }
                     } label: {
-                        Text("Finish Routine")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity)
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44)
                     }
-                    .buttonStyle(FitnessFilledButtonStyle())
-                    .disabled(!session.items.allSatisfy(\.isCompleted))
-                    .padding()
-                    .background(.bar)
-                }
-                .fitnessChrome()
-                .navigationTitle(session.routineName)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") {
-                            dismiss()
-                        }
-                    }
-                }
-            } else {
-                ContentUnavailableView(
-                    "Routine Unavailable",
-                    systemImage: "checklist",
-                    description: Text("This routine is no longer active.")
-                )
-            }
-        }
-    }
-}
-
-private struct RoutineChecklistRow: View {
-    let item: RoutineSessionItem
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                .font(.title2)
-                .foregroundStyle(item.isCompleted ? FitnessPalette.accent : FitnessPalette.muted)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.exerciseName)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .strikethrough(item.isCompleted)
-
-                Text(item.targetSummary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                if let notes = item.notes {
-                    Text(notes)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .accessibilityLabel("Options for \(exercise.selectedExercise.name)")
                 }
             }
+            .confirmationDialog(skipping?.selectedExercise.name ?? "Skip sets?",
+                                isPresented: Binding(get: { skipping != nil }, set: { if !$0 { skipping = nil } }),
+                                titleVisibility: .visible, presenting: skipping) { exercise in
+                Button(skipTitle(for: exercise), role: .destructive) {
+                    viewModel.skipRemaining(exercise, in: sessionID)
+                }
+            } message: { _ in
+                Text("Sets you already logged will be kept.")
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if session.items.allSatisfy(\.isCompleted) {
+                    SessionFinishButton(title: "Finish routine") {
+                        if viewModel.complete(sessionID: sessionID) { dismiss() }
+                    }
+                }
+            }
+            .navigationTitle(session.routineName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Close routine")
+                }
+            }
+            .fitnessChrome()
+            .sensoryFeedback(.impact(weight: .light), trigger: completionCount)
+            .sheet(item: $entry, onDismiss: {
+                if let before, workout.completedExercise(since: before) {
+                    completionCount += 1
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.32)) { self.before = nil }
+                } else {
+                    before = nil
+                }
+            }) { selection in
+                let item = session.items.first { $0.id == selection.exercise.id }
+                RepEntryView(entry: selection, timed: item?.targetMode == .duration,
+                             error: { viewModel.errorMessage }) { reps, load in
+                    viewModel.record(selection, reps: reps, load: load, in: sessionID)
+                }
+            }
+        } else {
+            ContentUnavailableView("Routine Unavailable", systemImage: "checklist")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
     }
 }
 

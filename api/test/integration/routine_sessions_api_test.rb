@@ -47,6 +47,92 @@ class RoutineSessionsApiTest < AuthenticatedApiTest
     assert_equal "routine_id", response.parsed_body.dig("errors", 0, "field")
   end
 
+  test "tracks set results including zero without overwriting history or accepting inconsistent completion" do
+    item = start_session.items.last
+    url = "/api/v1/routine_session_items/#{item.id}"
+    save = lambda do |results, completed, version|
+      patch url, params: { routine_session_item: { completed:, set_results: results, lock_version: version } }, as: :json
+    end
+
+    weighted = { "1" => { "value" => 0, "load" => 12.5, "unit" => "lb" }, "3" => { "value" => 7, "unit" => "lb" } }
+    [ { "load" => -1 }, { "unit" => "unknown" }, { "value" => -2 } ].each do |invalid|
+      save.call({ "1" => weighted["1"].merge(invalid) }, false, 0)
+      assert_response :unprocessable_content
+    end
+    save.call(weighted, false, 0)
+    assert_response :success
+    assert_equal(weighted, response.parsed_body.dig("routine_session_item", "set_results"))
+    assert_nil item.reload.completed_at
+    save.call({}, false, 0)
+    assert_response :conflict
+    [ { "4" => 8 }, { "1" => -1 }, { "0" => 3 }, [] ].each do |invalid|
+      save.call(invalid, false, 1)
+      assert_response :unprocessable_content
+    end
+    save.call({ "2" => 9 }, true, 1)
+    assert_response :unprocessable_content
+    save.call(weighted.merge("2" => { "value" => 8, "unit" => "lb" }, "3" => { "unit" => "lb", "skipped" => true }), true, 1)
+    assert_response :success
+    assert_not_nil item.reload.completed_at
+    rows = item.workout_session_exercise.workout_session_sets
+    assert_equal %w[attempted_but_target_not_met completed not_performed], rows.map(&:completion_state)
+    assert_equal [ 0, 8, nil ], rows.map(&:actual_reps)
+    assert_equal 12.5, rows.first.actual_load_value
+    save.call({}, false, 2)
+    assert_response :success
+    assert_equal({}, item.reload.set_results)
+    assert_nil item.completed_at
+  end
+
+  test "timed routine sets share workout storage without becoming reps or advancing the split" do
+    routine = create_routine
+    routine.items.last.update!(target_mode: "duration", target_duration_seconds: 30, target_reps: nil, sets: 1)
+    session = RoutineSessions::Start.call(routine:, attributes: { id: SecureRandom.uuid, started_at: Time.current }).routine_session
+    item = session.items.last
+    result = { "1" => { "unit" => "lb", "value" => 25, "load" => 5 } }
+    patch "/api/v1/routine_session_items/#{item.id}", params: {
+      routine_session_item: { completed: true, set_results: result, lock_version: 0 }
+    }, as: :json
+    assert_response :success
+    assert_equal result, response.parsed_body.dig("routine_session_item", "set_results")
+    row = item.reload.workout_session_exercise.workout_session_sets.sole
+    assert_equal [ 30, 25, nil, nil ], [ row.target_seconds, row.actual_seconds, row.target_rep_min, row.actual_reps ]
+    assert_equal "attempted_but_target_not_met", row.completion_state
+    assert_equal item.exercise_id, row.workout_session_exercise.selected_exercise_id
+
+    RoutineSessionItems::Update.call(routine_session_item: session.items.first, attributes: { completed: true, lock_version: 0 })
+    RoutineSessions::Complete.call(routine_session: session, attributes: { lock_version: 0 })
+    workout = session.reload.workout_session
+    assert_equal "completed", workout.status
+    assert_equal session.completed_at, workout.completed_at
+    assert_empty workout.exercises.first.workout_session_sets
+    get "/api/v1/workout_sessions"
+    assert_response :success
+    assert_empty response.parsed_body.fetch("workout_sessions")
+    get "/api/v1/workout_sessions/#{workout.id}"
+    assert_response :not_found
+    patch "/api/v1/workout_session_sets/#{row.id}", params: {
+      workout_session_set: { actual_reps: 4, lock_version: row.lock_version }
+    }
+    assert_response :not_found
+    assert_equal 25, row.reload.actual_seconds
+  end
+
+  test "rejects a partial replacement without dropping the previous results" do
+    item = start_session.items.last
+    url = "/api/v1/routine_session_items/#{item.id}"
+    results = { "1" => { "value" => 8, "unit" => "lb" } }
+    patch url, params: { routine_session_item: { completed: false, set_results: results, lock_version: 0 } }, as: :json
+    assert_response :success
+    patch url, params: { routine_session_item: { completed: true, lock_version: 1 } }, as: :json
+    assert_response :unprocessable_content
+    patch url, params: { routine_session_item: { completed: false, lock_version: 1,
+                                               set_results: { "2" => { "value" => 8, "unit" => "kg" } } } }, as: :json
+    assert_response :unprocessable_content
+    assert_equal results, item.reload.set_results
+    assert_equal 1, item.lock_version
+  end
+
   test "updates checklist completion and detects stale writes" do
     session = start_session
     item = session.items.first
@@ -177,7 +263,7 @@ class RoutineSessionsApiTest < AuthenticatedApiTest
       target_mode: "completion_only"
     )
     routine.items.create!(
-      exercise: Exercise.create!(name: "Dead Bug", primary_muscle_group: "Core", load_type: "none"),
+      exercise: Exercise.create!(name: "Dead Bug", primary_muscle_group: "Core", load_type: "lb"),
       position: 2,
       target_mode: "reps",
       sets: 3,

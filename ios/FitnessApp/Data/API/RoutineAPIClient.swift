@@ -202,10 +202,12 @@ struct RoutineSessionItemUpdatePayload: Codable, Equatable {
     var completed: Bool
     var completedAt: String?
     var lockVersion: Int
+    var setResults: [String: RoutineSetResult]?
 
     enum CodingKeys: String, CodingKey {
         case completed
         case completedAt = "completed_at"
+        case setResults = "set_results"
         case lockVersion = "lock_version"
     }
 }

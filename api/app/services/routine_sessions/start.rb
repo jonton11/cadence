@@ -32,9 +32,8 @@ module RoutineSessions
         routine_name: routine.name,
         started_at: attributes[:started_at]
       ).tap do |routine_session|
-        routine.items.each do |routine_item|
-          create_session_item!(routine_session, routine_item)
-        end
+        routine.items.each { |item| create_session_item!(routine_session, item) }
+        AttachWorkout.call(routine_session)
       end
     end
 

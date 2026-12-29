@@ -16,7 +16,12 @@ module Api
           return
         end
 
-        attributes = item_payload.slice(:completed, :lock_version)
+        if params[:routine_session_item].key?(:set_results) && !item_payload[:set_results].is_a?(ActionController::Parameters)
+          return render_api_error(field: "set_results", code: ERROR_CODE_INVALID,
+                                  message: "Expected set results by position", status: :unprocessable_content)
+        end
+
+        attributes = item_payload.slice(:completed, :lock_version, :set_results)
         attributes[:completed_at] = parsed_completed_at if item_payload.key?(:completed_at)
         return if performed?
 
@@ -42,7 +47,8 @@ module Api
         @item_payload ||= params.require(:routine_session_item).permit(
           :completed,
           :completed_at,
-          :lock_version
+          :lock_version,
+          set_results: {}
         )
       end
 

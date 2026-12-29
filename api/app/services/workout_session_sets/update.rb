@@ -45,6 +45,7 @@ module WorkoutSessionSets
         default_actuals!(update) unless was_performed
       else
         update[:actual_reps] = nil
+        update[:actual_seconds] = nil
         update[:actual_load_value] = nil
         update[:completed_at] = nil
       end

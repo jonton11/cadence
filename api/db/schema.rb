@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -186,6 +186,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "lock_version", default: 0, null: false
+    t.uuid "routine_session_item_id"
+    t.index ["routine_session_item_id"], name: "index_workout_session_exercises_on_routine_session_item_id", unique: true
     t.index ["selected_exercise_id"], name: "index_workout_session_exercises_on_selected_exercise_id"
     t.index ["workout_session_id", "position"], name: "index_session_exercises_on_session_and_position"
     t.index ["workout_session_id"], name: "index_workout_session_exercises_on_workout_session_id"
@@ -206,8 +208,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
     t.uuid "workout_template_set_prescription_id"
     t.integer "position", null: false
     t.string "set_type", null: false
-    t.integer "target_rep_min", null: false
-    t.integer "target_rep_max", null: false
+    t.integer "target_rep_min"
+    t.integer "target_rep_max"
     t.string "load_strategy", null: false
     t.decimal "prescribed_load_value", precision: 10, scale: 2
     t.decimal "planned_load_value", precision: 10, scale: 2
@@ -218,15 +220,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "lock_version", default: 0, null: false
+    t.string "measurement", default: "reps", null: false
+    t.integer "target_seconds"
+    t.integer "actual_seconds"
     t.index ["workout_session_exercise_id", "position"], name: "index_session_sets_on_exercise_and_position"
     t.index ["workout_session_exercise_id"], name: "index_workout_session_sets_on_workout_session_exercise_id"
     t.index ["workout_template_set_prescription_id"], name: "idx_on_workout_template_set_prescription_id_7c1a64c39d"
-    t.check_constraint "(completion_state::text = ANY (ARRAY['completed'::character varying, 'attempted_but_target_not_met'::character varying]::text[])) AND actual_reps IS NOT NULL AND completed_at IS NOT NULL OR (completion_state::text = ANY (ARRAY['pending'::character varying, 'not_performed'::character varying]::text[])) AND actual_reps IS NULL AND actual_load_value IS NULL AND completed_at IS NULL", name: "workout_session_sets_actuals_match_completion_state"
+    t.check_constraint "(completion_state::text = ANY (ARRAY['completed'::character varying, 'attempted_but_target_not_met'::character varying]::text[])) AND completed_at IS NOT NULL AND num_nonnulls(actual_reps, actual_seconds) = 1 OR (completion_state::text = ANY (ARRAY['pending'::character varying, 'not_performed'::character varying]::text[])) AND actual_reps IS NULL AND actual_load_value IS NULL AND completed_at IS NULL AND actual_seconds IS NULL", name: "workout_session_sets_actuals_match_completion_state"
     t.check_constraint "\"position\" > 0", name: "workout_session_sets_position_positive"
     t.check_constraint "actual_load_value IS NULL OR actual_load_value >= 0::numeric", name: "workout_session_sets_actual_load_non_negative"
     t.check_constraint "actual_reps IS NULL OR actual_reps >= 0", name: "workout_session_sets_actual_reps_non_negative"
     t.check_constraint "completion_state::text = ANY (ARRAY['pending'::character varying, 'completed'::character varying, 'attempted_but_target_not_met'::character varying, 'not_performed'::character varying]::text[])", name: "workout_session_sets_completion_state_valid"
     t.check_constraint "load_strategy::text = ANY (ARRAY['working_load'::character varying, 'percentage_of_working_load'::character varying, 'explicit'::character varying, 'bodyweight'::character varying, 'none'::character varying]::text[])", name: "workout_session_sets_load_strategy_valid"
+    t.check_constraint "measurement::text = 'reps'::text AND target_rep_min IS NOT NULL AND target_rep_max IS NOT NULL AND target_seconds IS NULL AND actual_seconds IS NULL OR measurement::text = 'open_reps'::text AND target_rep_min IS NULL AND target_rep_max IS NULL AND target_seconds IS NULL AND actual_seconds IS NULL OR measurement::text = 'seconds'::text AND target_rep_min IS NULL AND target_rep_max IS NULL AND actual_reps IS NULL AND (target_seconds IS NULL OR target_seconds > 0) AND (actual_seconds IS NULL OR actual_seconds >= 0)", name: "workout_set_measurement"
     t.check_constraint "planned_load_value IS NULL OR planned_load_value >= 0::numeric", name: "workout_session_sets_planned_load_non_negative"
     t.check_constraint "prescribed_load_value IS NULL OR prescribed_load_value >= 0::numeric", name: "workout_session_sets_prescribed_load_non_negative"
     t.check_constraint "set_type::text = ANY (ARRAY['warmup'::character varying, 'working'::character varying]::text[])", name: "workout_session_sets_type_valid"
@@ -235,7 +241,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
   end
 
   create_table "workout_sessions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.uuid "workout_template_id", null: false
+    t.uuid "workout_template_id"
     t.string "workout_template_name", null: false
     t.string "status", default: "active", null: false
     t.datetime "started_at", null: false
@@ -244,10 +250,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
     t.integer "lock_version", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "routine_session_id"
+    t.index ["routine_session_id"], name: "index_workout_sessions_on_routine_session_id", unique: true
     t.index ["started_at"], name: "index_workout_sessions_on_started_at"
     t.index ["status", "completed_at"], name: "index_workout_sessions_on_status_and_completed_at"
     t.index ["status"], name: "index_workout_sessions_on_status"
     t.index ["workout_template_id"], name: "index_workout_sessions_on_workout_template_id"
+    t.check_constraint "num_nonnulls(workout_template_id, routine_session_id) = 1", name: "workout_session_single_source"
     t.check_constraint "status::text = ANY (ARRAY['active'::character varying, 'completed'::character varying, 'canceled'::character varying]::text[])", name: "workout_sessions_status_valid"
     t.check_constraint "workout_template_name::text <> ''::text", name: "workout_sessions_template_name_present"
   end
@@ -336,11 +345,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_000000) do
   add_foreign_key "routine_sessions", "routines", on_delete: :nullify
   add_foreign_key "sessions", "users"
   add_foreign_key "workout_session_exercises", "exercises", column: "selected_exercise_id"
+  add_foreign_key "workout_session_exercises", "routine_session_items"
   add_foreign_key "workout_session_exercises", "workout_sessions", on_delete: :cascade
   add_foreign_key "workout_session_exercises", "workout_template_exercise_options", on_delete: :nullify
   add_foreign_key "workout_session_exercises", "workout_template_slots", on_delete: :nullify
   add_foreign_key "workout_session_sets", "workout_session_exercises", on_delete: :cascade
   add_foreign_key "workout_session_sets", "workout_template_set_prescriptions", on_delete: :nullify
+  add_foreign_key "workout_sessions", "routine_sessions"
   add_foreign_key "workout_sessions", "workout_templates"
   add_foreign_key "workout_template_exercise_options", "exercises"
   add_foreign_key "workout_template_exercise_options", "workout_template_slots", on_delete: :cascade

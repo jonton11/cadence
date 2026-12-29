@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+
+# Called with writes paused, after verifying the pre-deploy backup.
+./bin/rails db:migrate db:abort_if_pending_migrations
+exec ./bin/rails fitness:backfill_routine_workouts

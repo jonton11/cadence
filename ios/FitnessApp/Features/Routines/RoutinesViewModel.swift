@@ -430,7 +430,9 @@ final class RoutinesViewModel: ObservableObject {
             let remote = try await startRoutineSession(payload)
             guard remote.id == id, remote.routineID == session.routineID, remote.status == .active,
                   remote.items.count == session.items.count,
-                  zip(remote.items, session.items).allSatisfy({ $0.matchesPlan(of: $1) }) else {
+                  zip(remote.items, session.items).allSatisfy({ $0.sameMovement(as: $1) }),
+                  zip(remote.items, session.items).allSatisfy({ $0.sameTargets(as: $1) }) ||
+                    journal.canReplayChecklist(session, onto: remote) else {
                 throw RoutineAPIError.invalidResponse
             }
         case .check(let itemID, let time, let results):
@@ -486,17 +488,41 @@ final class RoutinesViewModel: ObservableObject {
     }
 }
 
-// Rails snapshots the current template at start. Never replay an offline check
-// onto a replacement movement or a different prescription.
 private extension RoutineSessionItem {
-    func matchesPlan(of other: Self) -> Bool {
+    func sameMovement(as other: Self) -> Bool {
         id == other.id && routineItemID == other.routineItemID && exerciseID == other.exerciseID &&
-            position == other.position && targetMode == other.targetMode && sets == other.sets &&
+            position == other.position
+    }
+
+    func sameTargets(as other: Self) -> Bool {
+        targetMode == other.targetMode && sets == other.sets &&
             targetReps == other.targetReps && targetDurationSeconds == other.targetDurationSeconds
     }
 }
 
 private extension RoutineJournal {
+    // Rails snapshots the current targets at start. A finished legacy checklist
+    // can still replay its original timestamps onto the same untouched movements.
+    func canReplayChecklist(_ local: RoutineSession, onto remote: RoutineSession) -> Bool {
+        guard local.status == .completed, local.routineID != nil,
+              remote.lockVersion == 0, local.lockVersion == 0, remote.completedAt == nil,
+              let changes = pending[local.id], case .finish(let end) = changes.last,
+              end == local.completedAt else { return false }
+
+        var checks: [UUID: String] = [:]
+        for change in changes.dropFirst().dropLast() {
+            guard case .check(let id, let time?, nil) = change, checks[id] == nil else { return false }
+            checks[id] = time
+        }
+        return checks.count == local.items.count && zip(local.items, remote.items).allSatisfy { item, server in
+            item.routineItemID != nil && item.exerciseID != nil && item.targetMode == .completionOnly &&
+                item.sets == nil && item.targetReps == nil && item.targetDurationSeconds == nil &&
+                item.isCompleted && item.completedAt == checks[item.id] && item.setResults == nil &&
+                server.targetMode == .reps && !server.isCompleted && server.setResults == nil &&
+                server.lockVersion == 0 && item.lockVersion == 0
+        }
+    }
+
     mutating func sortLibrary() {
         library.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }

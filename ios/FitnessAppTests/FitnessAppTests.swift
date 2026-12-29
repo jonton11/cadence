@@ -4662,6 +4662,82 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testFinishedOfflineChecklistReplaysOnlyOntoUntouchedMatchingExercises() async throws {
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "test")
+        let routineID = UUID()
+        var remote = routineSessionFixture(routineID: routineID)
+        var second = routineSessionFixture().items[0]
+        second.position = 2
+        remote.items.append(second)
+        var local = remote
+        local.status = .completed
+        local.completedAt = "2026-10-07T12:15:00.000Z"
+        local.startedAt = "2026-10-07T12:00:00.000Z"
+        remote.startedAt = local.startedAt
+        for i in local.items.indices {
+            local.items[i].targetMode = .completionOnly
+            local.items[i].sets = nil
+            local.items[i].targetReps = nil
+            local.items[i].completedAt = "2026-10-07T12:0\(i):30.000Z"
+        }
+        let start = RoutineSessionStartPayload(id: local.id, routineID: routineID, startedAt: local.startedAt,
+            items: try local.items.map { RoutineSessionItemStartPayload(id: $0.id, routineItemID: try XCTUnwrap($0.routineItemID)) })
+        let changes: [RoutineJournal.Change] = [.start(start)] + local.items.map {
+            .check($0.id, completedAt: $0.completedAt)
+        } + [.finish(try XCTUnwrap(local.completedAt))]
+        let result = RoutineSetResult(value: 6, load: 10, unit: .kg)
+        var history = routineSessionFixture(status: .completed)
+        history.items[0].setResults = ["1": result]
+        try store.save(RoutineJournal(sessions: [local], pending: [local.id: changes], recent: [local, history]))
+
+        var writes: [UUID] = []
+        let model = RoutinesViewModel(
+            listRoutines: { [] },
+            listActiveSessions: { RoutineSessionPage(sessions: [], limit: 50, offset: 0, total: 0) },
+            startRoutineSession: { payload in
+                XCTAssertEqual(payload, start)
+                return remote
+            },
+            updateRoutineSessionItem: { id, payload in
+                let i = try XCTUnwrap(remote.items.firstIndex { $0.id == id })
+                XCTAssertEqual(payload.completedAt, local.items[i].completedAt)
+                XCTAssertNil(payload.setResults)
+                writes.append(id)
+                remote.items[i].completedAt = payload.completedAt
+                remote.items[i].lockVersion += 1
+                return remote.items[i]
+            },
+            completeRoutineSession: { id, payload in
+                XCTAssertEqual(id, local.id)
+                XCTAssertEqual(payload.completedAt, local.completedAt)
+                remote.status = .completed
+                remote.completedAt = payload.completedAt
+                return remote
+            },
+            routineSessionStartStore: routineSessionStartStore(), store: store
+        )
+
+        remote.items[1].exerciseID = UUID()
+        await model.sync()
+        XCTAssertTrue(model.needsAttention)
+        remote.items[1] = second
+        remote.items[1].setResults = ["1": result]
+        await model.sync()
+        XCTAssertTrue(model.needsAttention)
+        XCTAssertTrue(writes.isEmpty)
+        XCTAssertEqual(try store.load().pending[local.id]?.count, changes.count)
+
+        remote.items[1] = second
+        await model.sync()
+        await model.sync()
+        XCTAssertFalse(model.hasPending)
+        XCTAssertFalse(model.needsAttention)
+        XCTAssertEqual(writes, local.items.map(\.id))
+        XCTAssertEqual(remote.status, .completed)
+        XCTAssertEqual(try store.load().recent, [local, history])
+    }
+
+    @MainActor
     func testRoutineKeepsLocalChecksIfTheExerciseWasReplacedOnTheMac() async throws {
         let routine = routineFixture()
         let model = RoutinesViewModel(

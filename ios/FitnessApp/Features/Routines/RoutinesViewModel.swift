@@ -261,13 +261,7 @@ final class RoutinesViewModel: ObservableObject {
         let id = recovering?.id ?? makeID()
         let time = recovering?.startedAt ?? now().apiTimestamp
         let rows = items.map { item in
-            RoutineSessionItem(
-                id: recovering?.items.first { $0.routineItemID == item.id }?.id ?? makeID(),
-                routineItemID: item.id, exerciseID: item.exerciseID, position: item.position,
-                exerciseName: item.exercise.name, targetMode: item.targetMode, sets: item.sets,
-                targetReps: item.targetReps, targetDurationSeconds: item.targetDurationSeconds,
-                notes: item.notesOverride, completedAt: nil, lockVersion: 0
-            )
+            item.sessionRow(id: recovering?.items.first { $0.routineItemID == item.id }?.id ?? makeID())
         }
         let session = RoutineSession(
             id: id, routineID: routine.id, routineName: routine.name, status: .active,
@@ -287,16 +281,57 @@ final class RoutinesViewModel: ObservableObject {
         return session
     }
 
+    func record(_ selection: SetEntry, reps: Int?, load: Double?, in sessionID: UUID) -> Bool {
+        let exercise = selection.exercise
+        let set = selection.set
+        guard let session = activeSessions.first(where: { $0.id == sessionID }),
+              let current = session.workout(in: routines).exercises.first(where: { $0.id == exercise.id }),
+              current.selectedExercise == exercise.selectedExercise,
+              let row = current.workoutSessionSets.first(where: { $0.id == set.id }),
+              row.actualReps == set.actualReps, row.actualLoadValue == set.actualLoadValue,
+              row.completionState == set.completionState, row.targetRepMin == set.targetRepMin else {
+            errorMessage = "This set changed. Reopen it to continue."
+            return false
+        }
+        return record(reps, load: load, unit: exercise.selectedExercise.loadType,
+                      set: set.position, itemID: exercise.id, in: sessionID)
+    }
+
     @discardableResult
-    func record(_ value: Int?, set: Int, itemID: UUID, in sessionID: UUID) -> Bool {
+    func record(_ value: Int?, load: Double? = nil, unit: LoadType = .none, set: Int, itemID: UUID, in sessionID: UUID) -> Bool {
         guard let index = journal.sessions.firstIndex(where: { $0.id == sessionID && $0.status == .active }),
               let row = journal.sessions[index].items.firstIndex(where: { $0.id == itemID }) else { return false }
         let item = journal.sessions[index].items[row]
         guard item.usesSets, (1...item.setCount).contains(set),
               (0...Int(Int32.max)).contains(value ?? 0) else { return false }
         var results = item.setResults ?? [:]
-        guard results[String(set)] != value else { return true }
-        results[String(set)] = value
+        guard load.map({ $0.isFinite && (0...99_999_999.99).contains($0) && unit.hasLoad }) ?? true,
+              results.values.allSatisfy({ $0.unit == unit }) else {
+            errorMessage = "Check the exercise weight and unit."
+            return false
+        }
+        let result = value.map { RoutineSetResult(value: $0, load: load, unit: unit) }
+        guard results[String(set)] != result else { return true }
+        results[String(set)] = result
+        return save(results, sessionID: sessionID, index: index, row: row)
+    }
+
+    func skipRemaining(_ exercise: WorkoutSessionExercise, in sessionID: UUID) {
+        guard let index = journal.sessions.firstIndex(where: { $0.id == sessionID && $0.status == .active }),
+              let row = journal.sessions[index].items.firstIndex(where: { $0.id == exercise.id }) else { return }
+        let item = journal.sessions[index].items[row]
+        guard item.usesSets, !item.isCompleted else { return }
+        var results = item.setResults ?? [:]
+        let unit = results.values.first?.unit ?? exercise.selectedExercise.loadType
+        for number in 1...item.setCount where results[String(number)] == nil {
+            results[String(number)] = RoutineSetResult(value: nil, load: nil, unit: unit)
+        }
+        _ = save(results, sessionID: sessionID, index: index, row: row)
+    }
+
+    private func save(_ results: [String: RoutineSetResult], sessionID: UUID, index: Int, row: Int) -> Bool {
+        let item = journal.sessions[index].items[row]
+        let itemID = item.id
         let time = results.count == item.setCount ? now().apiTimestamp : nil
         errorMessage = nil
         guard commit({ state in

@@ -54,9 +54,14 @@ class RoutineSessionsApiTest < AuthenticatedApiTest
       patch url, params: { routine_session_item: { completed:, set_results: results, lock_version: version } }, as: :json
     end
 
-    save.call({ "1" => 0, "3" => 7 }, false, 0)
+    weighted = { "1" => { "value" => 0, "load" => 12.5, "unit" => "lb" }, "3" => 7 }
+    [ { "load" => -1 }, { "unit" => "unknown" }, { "value" => -2 } ].each do |invalid|
+      save.call({ "1" => weighted["1"].merge(invalid) }, false, 0)
+      assert_response :unprocessable_content
+    end
+    save.call(weighted, false, 0)
     assert_response :success
-    assert_equal({ "1" => 0, "3" => 7 }, response.parsed_body.dig("routine_session_item", "set_results"))
+    assert_equal(weighted, response.parsed_body.dig("routine_session_item", "set_results"))
     assert_nil item.reload.completed_at
     save.call({}, false, 0)
     assert_response :conflict
@@ -66,7 +71,7 @@ class RoutineSessionsApiTest < AuthenticatedApiTest
     end
     save.call({ "2" => 9 }, true, 1)
     assert_response :unprocessable_content
-    save.call({ "1" => 8, "2" => 7, "3" => 0 }, true, 1)
+    save.call({ "1" => 8, "2" => 7, "3" => { "unit" => "lb", "skipped" => true } }, true, 1)
     assert_response :success
     assert_not_nil item.reload.completed_at
     save.call({}, false, 2)

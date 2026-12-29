@@ -42,7 +42,7 @@ struct RoutineSessionStartStore: Sendable {
 struct RoutineJournal: Codable {
     enum Change: Codable {
         case start(RoutineSessionStartPayload)
-        case check(UUID, completedAt: String?, results: [String: Int]? = nil)
+        case check(UUID, completedAt: String?, results: [String: RoutineSetResult]? = nil)
         case finish(String)
     }
 

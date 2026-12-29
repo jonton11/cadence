@@ -137,10 +137,13 @@ In **Workouts → Routines**, open the menu beside a routine and choose
 menu lets you replace it or remove it from Today.
 
 Tap the name to preview the exercises or review today's finish. **Start**
-opens a new session. **Resume** returns to your sets. Tap a circle to log
-the target or clear the set. Tap the number to enter actual reps or seconds.
-Simple checklist exercises still take one tap. **Close** saves your place.
-Tap **Finish** once all sets are logged. This leaves your split unchanged.
+opens a new session. **Resume** returns to your sets. Use the workout grid to log reps or seconds.
+Tap a weight to raise or lower it, or tap a logged set to edit or clear it.
+Last time uses recent results for the same exercise and unit. Timed sets
+stay separate from reps. Loads carry forward per set without automatic
+increases. Checklist exercises still take one tap. Back saves your place.
+Tap **Finish routine** after logging or skipping the remaining sets.
+This leaves your split unchanged.
 
 Empty starts from previous days stay in storage. Sessions with progress
 remain available across days. You can finish several routines

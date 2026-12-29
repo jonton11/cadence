@@ -217,18 +217,19 @@ struct DailySheet: View {
             } else {
                 Group {
                     if let finished {
-                        RoutineHistoryDetailView(session: finished)
+                        RoutineHistoryDetailView(session: finished, recent: viewModel.recent)
                     } else {
-                        List {
-                            if let notes = routine.notes { Text(notes) }
-                            ForEach(routine.items.sorted { $0.position < $1.position }) { item in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(item.exercise.name).font(.headline)
-                                    Text(item.prescription).foregroundStyle(FitnessPalette.muted)
-                                    if let notes = item.notesOverride { Text(notes).font(.subheadline) }
-                                }
+                        let snapshot = routine.preview()
+                        WorkoutSheet(session: snapshot.workout(in: [routine]), store: .live,
+                                     routineItems: snapshot.items, routineHistory: viewModel.recent, onEntry: nil) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(routine.itemCountLabel)
+                                if let notes = routine.notes { Text(notes) }
                             }
-                        }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(FitnessPalette.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } actions: { _ in EmptyView() }
                         .navigationTitle(routine.name)
                         .navigationBarTitleDisplayMode(.inline)
                     }
@@ -238,11 +239,8 @@ struct DailySheet: View {
                 .safeAreaInset(edge: .bottom) {
                     VStack {
                         if let error = viewModel.errorMessage { Text(error).foregroundStyle(.red) }
-                        Button(action: start) {
-                            Text(finished == nil ? "Start" : "Repeat").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(FitnessFilledButtonStyle())
-                    }.padding().background(.bar)
+                        SessionFinishButton(title: finished == nil ? "Start routine" : "Repeat", action: start)
+                    }
                 }
             }
         }
@@ -254,16 +252,6 @@ struct DailySheet: View {
             return
         }
         started = viewModel.start(routine: latest)?.id
-    }
-}
-
-private extension RoutineItem {
-    var prescription: String {
-        if targetMode == .completionOnly { return "Complete once" }
-        let value = targetMode == .duration ? targetDurationSeconds : targetReps
-        let unit = targetMode == .duration ? "sec" : "reps"
-        let count = sets ?? 1
-        return value.map { "\(count) × \($0) \(unit)" } ?? "\(count) \(count == 1 ? "set" : "sets")"
     }
 }
 
@@ -315,179 +303,78 @@ private struct RenameRoutine: View {
 struct ActiveRoutineView: View {
     @ObservedObject var viewModel: RoutinesViewModel
     let sessionID: UUID
-
     @Environment(\.dismiss) private var dismiss
-
-    private var session: RoutineSession? {
-        viewModel.activeSessions.first { $0.id == sessionID }
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entry: SetEntry?
+    @State private var before: WorkoutSession?
+    @State private var skipping: WorkoutSessionExercise?
+    @State private var completionCount = 0
 
     var body: some View {
-        Group {
-            if let session {
-                List {
-                    if let errorMessage = viewModel.errorMessage {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                    }
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text(session.progressLabel)
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            if viewModel.isPending(session.id) {
-                                Label("Saved on iPhone", systemImage: "iphone")
-                                    .font(.caption)
-                                    .foregroundStyle(FitnessPalette.muted)
-                            }
-                        }
-                        ProgressView(
-                            value: Double(session.loggedSets),
-                            total: Double(max(session.totalSets, 1))
-                        )
-                    }
-                    .padding(.vertical, 6)
-
-                    ForEach(session.items.sorted { $0.position < $1.position }) { item in
-                        if item.usesSets {
-                            Section {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.exerciseName).font(.headline)
-                                    if let notes = item.notes { Text(notes).foregroundStyle(FitnessPalette.muted) }
-                                }
-                                ForEach(1...item.setCount, id: \.self) { number in
-                                    RoutineSetRow(item: item, number: number) { value in
-                                        viewModel.record(value, set: number, itemID: item.id, in: session.id)
-                                    }
-                                }
-                            }
-                        } else {
-                            Button {
-                                viewModel.toggle(itemID: item.id, in: session.id)
-                            } label: {
-                                RoutineChecklistRow(item: item)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(
-                                "\(item.isCompleted ? "Mark incomplete" : "Mark complete") \(item.exerciseName)"
-                            )
-                        }
-                    }
-                }
-                .safeAreaInset(edge: .bottom) {
-                    Button {
-                        if viewModel.complete(sessionID: session.id) { dismiss() }
+        if let session = viewModel.activeSessions.first(where: { $0.id == sessionID }) {
+            let workout = session.workout(in: viewModel.routines)
+            WorkoutSheet(session: before ?? workout, store: .live, routineItems: session.items,
+                         routineHistory: viewModel.recent, toggle: { viewModel.toggle(itemID: $0, in: sessionID) },
+                         onEntry: { selection in
+                             before = workout
+                             entry = selection
+                         }) {
+                SessionProgress(session: workout, pending: viewModel.isPending(sessionID), error: viewModel.errorMessage)
+            } actions: { exercise in
+                if !exercise.hasRemainingSets {
+                    ExerciseCompletion(exercise: exercise)
+                } else if session.items.first(where: { $0.id == exercise.id })?.usesSets == true {
+                    Menu {
+                        Button(skipTitle(for: exercise), systemImage: "forward.end") { skipping = exercise }
                     } label: {
-                        Text("Finish")
-                            .font(.body.weight(.semibold))
-                            .frame(maxWidth: .infinity)
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44)
                     }
-                    .buttonStyle(FitnessFilledButtonStyle())
-                    .disabled(!session.items.allSatisfy(\.isCompleted))
-                    .padding()
-                    .background(.bar)
+                    .accessibilityLabel("Options for \(exercise.selectedExercise.name)")
                 }
-                .fitnessChrome()
-                .navigationTitle(session.routineName)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") {
-                            dismiss()
-                        }
+            }
+            .confirmationDialog(skipping?.selectedExercise.name ?? "Skip sets?",
+                                isPresented: Binding(get: { skipping != nil }, set: { if !$0 { skipping = nil } }),
+                                titleVisibility: .visible, presenting: skipping) { exercise in
+                Button(skipTitle(for: exercise), role: .destructive) {
+                    viewModel.skipRemaining(exercise, in: sessionID)
+                }
+            } message: { _ in
+                Text("Sets you already logged will be kept.")
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if session.items.allSatisfy(\.isCompleted) {
+                    SessionFinishButton(title: "Finish routine") {
+                        if viewModel.complete(sessionID: sessionID) { dismiss() }
                     }
                 }
-            } else {
-                ContentUnavailableView(
-                    "Routine Unavailable",
-                    systemImage: "checklist",
-                    description: Text("This routine is no longer active.")
-                )
             }
-        }
-    }
-}
-
-private struct RoutineSetRow: View {
-    let item: RoutineSessionItem
-    let number: Int
-    let save: (Int?) -> Void
-    @State private var editing = false
-    @State private var draft = ""
-
-    private var value: Int? { item.setResults?[String(number)] }
-    private var valid: Bool { Int(draft).map { $0 >= 0 && $0 <= Int32.max } ?? false }
-
-    private func edit() {
-        draft = (value ?? item.target).map(String.init) ?? ""
-        editing = true
-    }
-
-    var body: some View {
-        HStack {
-            Text("Set \(number)")
-            Spacer()
-            Button(action: edit) {
-                Text((value ?? item.target).map { "\($0) \(item.unit)" } ?? "Enter \(item.unit)")
-                    .fontWeight(.semibold)
-                    .frame(minWidth: 86, minHeight: 44)
-                    .background(FitnessPalette.canvas, in: RoundedRectangle(cornerRadius: 10))
-            }
-            .accessibilityLabel("Edit set \(number), \((value ?? item.target).map(String.init) ?? "no") \(item.unit)")
-            Button {
-                if value != nil { save(nil) }
-                else if let target = item.target { save(target) }
-                else { edit() }
-            } label: {
-                Image(systemName: value == nil ? "circle" : "checkmark.circle.fill")
-                    .font(.title2)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(value == nil ? "Log set \(number)" : "Clear set \(number)")
-        }
-        .buttonStyle(.borderless)
-        .tint(FitnessPalette.accent)
-        .alert("Set \(number) · \(item.unit)", isPresented: $editing) {
-            TextField(item.unit, text: $draft).keyboardType(.numberPad)
-            Button("Save") { if valid { save(Int(draft)) } }.disabled(!valid)
-            if value != nil { Button("Clear", role: .destructive) { save(nil) } }
-            Button("Cancel", role: .cancel) {}
-        }
-    }
-}
-
-private struct RoutineChecklistRow: View {
-    let item: RoutineSessionItem
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                .font(.title2)
-                .foregroundStyle(item.isCompleted ? FitnessPalette.accent : FitnessPalette.muted)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.exerciseName)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-
-
-                Text(item.targetSummary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                if let notes = item.notes {
-                    Text(notes)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            .navigationTitle(session.routineName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Close routine")
                 }
             }
+            .fitnessChrome()
+            .sensoryFeedback(.impact(weight: .light), trigger: completionCount)
+            .sheet(item: $entry, onDismiss: {
+                if let before, workout.completedExercise(since: before) {
+                    completionCount += 1
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.32)) { self.before = nil }
+                } else {
+                    before = nil
+                }
+            }) { selection in
+                let item = session.items.first { $0.id == selection.exercise.id }
+                RepEntryView(entry: selection, timed: item?.targetMode == .duration,
+                             error: { viewModel.errorMessage }) { reps, load in
+                    viewModel.record(selection, reps: reps, load: load, in: sessionID)
+                }
+            }
+        } else {
+            ContentUnavailableView("Routine Unavailable", systemImage: "checklist")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
     }
 }
 

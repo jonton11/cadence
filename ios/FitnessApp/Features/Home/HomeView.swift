@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var health = TodayHealth()
     @EnvironmentObject private var activities: ActivityJournal
     @State private var backdatedEntry: ActivityJournal.Entry?
+    @State private var reviewedWorkout: WorkoutSession?
     @State private var completedWorkouts: [WorkoutSession] = []
     @State private var date = Date.now
     @State private var nutrition: TodayNutrition?
@@ -122,6 +123,12 @@ struct HomeView: View {
             .sheet(item: $daily) { route in
                 DailySheet(viewModel: routines, route: route)
             }
+            .sheet(item: $reviewedWorkout) { session in
+                NavigationStack {
+                    WorkoutHistoryDetailView(entry: WorkoutHistoryEntry(session: session))
+                        .toolbar { Button("Close") { reviewedWorkout = nil } }
+                }
+            }
             .sheet(isPresented: $editingLayout) {
                 TodayLayoutEditor(data: $layoutData)
             }
@@ -168,13 +175,19 @@ struct HomeView: View {
                         .foregroundStyle(FitnessPalette.muted)
                 }
             }
-        } else if completedWorkouts.contains(where: {
+        } else if let finished = completedWorkouts.first(where: {
             guard let completed = $0.completedAt?.workoutHistoryDate else { return false }
             return Calendar.current.isDate(completed, inSameDayAs: date)
         }) {
-            Label("Workout complete", systemImage: "checkmark.circle.fill")
+            Button { reviewedWorkout = finished } label: {
+                HStack {
+                    Label("\(finished.workoutTemplateName) completed", systemImage: "checkmark.circle.fill")
+                    Image(systemName: "chevron.right").font(.caption)
+                }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(FitnessPalette.accent)
+                .frame(minHeight: 44)
+            }
         } else if let session = routines.recent.first(where: {
             if visibleCards.contains(.pinnedRoutine), $0.routineID == routines.pinned?.id { return false }
             guard let completed = $0.completedAt?.workoutHistoryDate else { return false }
@@ -268,7 +281,8 @@ struct HomeView: View {
         } else if let template = nextWorkout {
             trainingCard(
                 heading: workoutHeading,
-                title: template.name, detail: template.summary, actionTitle: "Start workout", shortTitle: "Start"
+                title: template.name, detail: template.summary, actionTitle: "Start workout", shortTitle: "Start",
+                previewID: template.id
             ) {
                 Task { activeWorkoutSession = await workoutViewModel.startWorkout(template: template) }
             }
@@ -321,7 +335,8 @@ struct HomeView: View {
 
     private func trainingCard(
         heading: String, title: String, detail: String?, actionTitle: String,
-        shortTitle: String? = nil, icon: String = "play.fill", action: @escaping () -> Void
+        shortTitle: String? = nil, icon: String = "play.fill",
+        previewID: UUID? = nil, action: @escaping () -> Void
     ) -> some View {
         let headingLabel = Text(heading)
         let choose = Button(action: onShowWorkouts) {
@@ -329,7 +344,7 @@ struct HomeView: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
-        let description = VStack(alignment: .leading, spacing: 4) {
+        let summary = VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.title3.bold())
                 .foregroundStyle(FitnessPalette.ink)
@@ -337,6 +352,22 @@ struct HomeView: View {
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(FitnessPalette.muted)
+            }
+        }
+        let description = Group {
+            if let previewID {
+                Button { widgetRouter.presentation = .review(previewID) } label: {
+                    HStack {
+                        summary
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FitnessPalette.muted)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Preview workout")
+            } else {
+                summary
             }
         }
         let button = Button(action: action) {

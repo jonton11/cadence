@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import FitnessApp
 
@@ -4189,6 +4190,42 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(model.pinned?.name, "Mobility")
         XCTAssertEqual(try store.load().library.first?.items, routine.items)
         XCTAssertEqual(try store.load().recent, [session])
+    }
+
+    func testLegacyRoutineChecksDecodeWithoutInventingSetResults() throws {
+        let id = UUID()
+        let payload = #"{"check":{"_0":"\#(id.uuidString)","completedAt":"2026-12-27T10:00:00.000Z"}}"#
+        let change = try JSONDecoder().decode(RoutineJournal.Change.self, from: Data(payload.utf8))
+        guard case .check(let itemID, let time, let results) = change else {
+            return XCTFail("Expected legacy checklist entry")
+        }
+        XCTAssertEqual(itemID, id)
+        XCTAssertNotNil(time)
+        XCTAssertNil(results)
+        let legacy = routineSessionFixture(status: .completed)
+        XCTAssertFalse(legacy.items[0].usesSets)
+        XCTAssertNil(legacy.items[0].setResults)
+    }
+
+    @MainActor
+    func testReviewingTodaysFinishDoesNotCreateARepeat() throws {
+        let routine = routineFixture()
+        var session = routineSessionFixture(routineID: routine.id, status: .completed)
+        session.completedAt = Date().apiTimestamp
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "review")
+        try store.save(RoutineJournal(library: [routine], pin: routine.id, recent: [session]))
+        let model = RoutinesViewModel(
+            listRoutines: { [routine] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+            startRoutineSession: { _ in throw URLError(.notConnectedToInternet) },
+            updateRoutineSessionItem: { _, _ in throw URLError(.notConnectedToInternet) },
+            completeRoutineSession: { _, _ in throw URLError(.notConnectedToInternet) },
+            routineSessionStartStore: routineSessionStartStore(), store: store
+        )
+        let host = UIHostingController(rootView: DailySheet(viewModel: model, route: DailyRoute(routine: routine)))
+        XCTAssertGreaterThan(host.sizeThatFits(in: CGSize(width: 375, height: 667)).height, 0)
+        XCTAssertEqual(model.latestToday(routine), session)
+        XCTAssertTrue(try store.load().sessions.isEmpty)
+        XCTAssertFalse(model.hasPending)
     }
 
     func testOldUntouchedStartsDoNotOverrideTodayOrEraseProgress() {

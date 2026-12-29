@@ -357,12 +357,9 @@ struct HomeView: View {
         let description = Group {
             if let previewID {
                 Button { widgetRouter.presentation = .review(previewID) } label: {
-                    HStack {
-                        summary
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FitnessPalette.muted)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                    summary
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Preview workout")

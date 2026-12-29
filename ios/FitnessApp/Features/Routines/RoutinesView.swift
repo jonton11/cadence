@@ -163,19 +163,16 @@ struct DailyRoutineRow: View {
             Button {
                 route = DailyRoute(routine: routine, sessionID: active?.id)
             } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(routine.name).font(.headline).foregroundStyle(FitnessPalette.ink)
-                        if active == nil && finished != nil {
-                            Label("Completed today", systemImage: "checkmark.circle.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(FitnessPalette.accent)
-                        } else {
-                            Text(active?.progressLabel ?? routine.itemCountLabel)
-                                .font(.subheadline).foregroundStyle(FitnessPalette.muted)
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(routine.name).font(.headline).foregroundStyle(FitnessPalette.ink)
+                    if active == nil && finished != nil {
+                        Label("Completed today", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FitnessPalette.accent)
+                    } else {
+                        Text(active?.progressLabel ?? routine.itemCountLabel)
+                            .font(.subheadline).foregroundStyle(FitnessPalette.muted)
                     }
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(FitnessPalette.muted)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())

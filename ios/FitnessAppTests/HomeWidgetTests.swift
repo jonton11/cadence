@@ -238,7 +238,7 @@ final class HomeWidgetTests: XCTestCase {
         var journal = RoutineJournal(library: [routine], pin: routine.id)
         let open = HomeWidgetPlan.routine(journal)
         XCTAssertEqual(open.title, "Mobility")
-        XCTAssertEqual(open.detail, "5 items")
+        XCTAssertEqual(open.detail, "5 exercises")
         XCTAssertNil(open.sessionID)
 
         var renamed = routine
@@ -254,7 +254,7 @@ final class HomeWidgetTests: XCTestCase {
 
         journal.sessions[0].status = .completed
         XCTAssertNil(HomeWidgetPlan.routine(journal).sessionID)
-        XCTAssertEqual(HomeWidgetPlan.routine(journal).detail, "5 items")
+        XCTAssertEqual(HomeWidgetPlan.routine(journal).detail, "5 exercises")
 
         journal.pin = nil
         XCTAssertEqual(HomeWidgetPlan.routine(journal).kind, .empty)
@@ -262,7 +262,7 @@ final class HomeWidgetTests: XCTestCase {
         journal.pin = routine.id
         journal.library = []
         XCTAssertEqual(HomeWidgetPlan.routine(journal).kind, .empty)
-        XCTAssertEqual(HomeWidgetPlan.routine(journal).title, "No pinned routine")
+        XCTAssertEqual(HomeWidgetPlan.routine(journal).title, "No daily routine")
     }
 
     func testSnapshotStaysReadableAcrossARestDayAndExpiresAfterTheSecondMidnight() throws {

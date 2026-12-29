@@ -79,7 +79,7 @@ struct WorkoutTemplatesView: View {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Routines").font(.headline)
-                                Text("Mobility and rehab checklists")
+                                Text("Mobility and rehab exercises")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }

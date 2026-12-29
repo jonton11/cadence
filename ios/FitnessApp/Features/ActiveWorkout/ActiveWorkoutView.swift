@@ -58,10 +58,10 @@ struct ActiveWorkoutView: View {
             } else {
                 Group {
                     if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
-                        Label("Done", systemImage: "checkmark.circle.fill")
+                        Label("Completed", systemImage: "checkmark.circle.fill")
                             .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
                     } else {
-                        Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Done" : "Skipped")
+                        Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Partial" : "Skipped")
                     }
                 }
                 .font(.subheadline.weight(.semibold))
@@ -223,7 +223,7 @@ struct ActiveWorkoutView: View {
             }
             Button {
                 Task { _ = await viewModel.finishWorkout() }
-            } label: { Label("Finish Workout", systemImage: "checkmark.circle") }
+            } label: { Label("Finish workout", systemImage: "checkmark.circle") }
             Button(role: .destructive) {
                 isConfirmingCancel = true
             } label: { Label("Cancel Workout", systemImage: "xmark.circle") }

@@ -26,8 +26,8 @@ struct PinnedRoutineWidget: Widget {
         StaticConfiguration(kind: HomeWidgetKind.routine, provider: HomeWidgetProvider()) { entry in
             HomeWidgetFace(entry: entry, kind: .routine)
         }
-        .configurationDisplayName("Pinned routine")
-        .description("See the routine pinned on this iPhone.")
+        .configurationDisplayName("Dailies")
+        .description("Follow your daily routine.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
@@ -86,7 +86,7 @@ struct HomeWidgetFace: View {
     private var content: some View {
         if entry.placeholder {
             return AnyView(layout(
-                kicker: kind == .workout ? "Up next" : "Pinned",
+                kicker: kind == .workout ? "Up next" : "Dailies",
                 title: kind == .workout ? "Workout" : "Routine",
                 detail: "",
                 marks: Marks(completed: 0, current: 0, total: 0, showsSteps: false)
@@ -135,7 +135,7 @@ struct HomeWidgetFace: View {
                 kicker: routine.kicker,
                 title: routine.title,
                 detail: routine.completedToday == true && entry.date < snapshot.reloadAt
-                    ? "✓ Completed today" : routine.detail,
+                    ? "Completed today" : routine.detail,
                 marks: Marks(
                     completed: routine.completed,
                     current: started ? min(routine.completed, max(routine.total - 1, 0)) : nil,

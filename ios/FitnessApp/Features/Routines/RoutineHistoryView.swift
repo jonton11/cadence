@@ -44,7 +44,7 @@ struct RoutineHistoryView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
-                        Text("\(session.items.count) \(session.items.count == 1 ? "item" : "items") completed")
+                        Text(session.progressLabel)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -94,7 +94,7 @@ struct RoutineHistoryView: View {
     }
 }
 
-private struct RoutineHistoryDetailView: View {
+struct RoutineHistoryDetailView: View {
     let session: RoutineSession
 
     var body: some View {

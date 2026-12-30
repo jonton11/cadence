@@ -354,6 +354,14 @@ private extension String {
     }
 }
 
+struct CompletionCheckmark: View {
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.title2)
+            .foregroundStyle(FitnessPalette.accent)
+    }
+}
+
 struct CompletedRow: View {
     let title: String
     let detail: String?
@@ -369,8 +377,7 @@ struct CompletedRow: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "checkmark.circle.fill").font(.title2)
-                    .foregroundStyle(FitnessPalette.accent).accessibilityHidden(true)
+                CompletionCheckmark().accessibilityHidden(true)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }

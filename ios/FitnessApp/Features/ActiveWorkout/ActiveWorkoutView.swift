@@ -294,16 +294,15 @@ struct ExerciseCompletion: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
-                Label("Completed", systemImage: "checkmark.circle.fill")
-                    .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
-            } else {
-                Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Partial" : "Skipped")
-            }
+        if exercise.workoutSessionSets.allSatisfy({ $0.completionState.isPerformed }) {
+            CompletionCheckmark()
+                .accessibilityLabel("Completed")
+                .transition(reduceMotion ? .identity : .scale(scale: 0.8).combined(with: .opacity))
+        } else {
+            Text(exercise.workoutSessionSets.contains { $0.completionState.isPerformed } ? "Partial" : "Skipped")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FitnessPalette.accent)
         }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(FitnessPalette.accent)
     }
 }
 

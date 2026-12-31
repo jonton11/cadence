@@ -66,7 +66,7 @@ enum HomeWidgetPublisher {
             accountID: accountID,
             active: active,
             rotation: rotation,
-            templates: configuration?.templates ?? [],
+            templates: configuration?.activeTemplates ?? [],
             libraryReady: cue?.libraryReady ?? false,
             suggestionTemplateID: cue?.suggestionTemplateID,
             journal: journal,

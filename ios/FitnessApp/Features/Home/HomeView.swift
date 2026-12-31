@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var library = LibrarySync.shared
     @StateObject private var workoutViewModel: WorkoutTemplatesViewModel
     @StateObject private var suggestionViewModel: WorkoutSuggestionViewModel
     @State private var presentedKind: ActivityKind?
@@ -119,6 +120,7 @@ struct HomeView: View {
                 await suggestionViewModel.load()
                 publishWidgetCue()
             }
+            .onChange(of: library.revision) { _, _ in workoutViewModel.reloadLibrary() }
             .onChange(of: widgetRouter.refreshToken) { _, _ in
                 reloadLocal()
                 workoutViewModel.refreshActiveSession()

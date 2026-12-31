@@ -122,26 +122,22 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
     }
 
-    var substitutionOptions: [WorkoutTemplateExerciseOption] {
-        guard let selectedExercise else { return [] }
-        return options(for: selectedExercise)
-    }
-
-    func options(for selectedExercise: WorkoutSessionExercise) -> [WorkoutTemplateExerciseOption] {
-        guard let workoutTemplateSlotID = selectedExercise.workoutTemplateSlotID,
-              let slot = workoutTemplate?.slots.first(where: { $0.id == workoutTemplateSlotID }) else {
-            return []
-        }
-
-        return slot.exerciseOptions
-            .filter { option in
-                option.exerciseID != selectedExercise.selectedExerciseID && option.exercise.archivedAt == nil
+    func substitutionOptions(from exercises: [Exercise]) -> [WorkoutTemplateExerciseOption] {
+        guard let selectedExercise, let slotID = selectedExercise.workoutTemplateSlotID,
+              let slot = workoutTemplate?.slots.first(where: { $0.id == slotID }) else { return [] }
+        // The active session snapshot may predate an archive or restore.
+        return slot.exerciseOptions.compactMap { option -> WorkoutTemplateExerciseOption? in
+            guard option.exerciseID != selectedExercise.selectedExerciseID else { return nil }
+            var current = option
+            if let row = exercises.first(where: { $0.id == option.exerciseID }) {
+                current.exercise.archivedAt = row.archivedAt
             }
-            .sorted { $0.position < $1.position }
+            return current.exercise.archivedAt == nil ? current : nil
+        }.sorted { $0.position < $1.position }
     }
 
     func libraryChoices(from exercises: [Exercise]) -> [Exercise] {
-        let excluded = Set(substitutionOptions.map(\.exerciseID))
+        let excluded = Set(substitutionOptions(from: exercises).map(\.exerciseID))
         return exercises.filter {
             $0.archivedAt == nil && $0.id != selectedExercise?.selectedExerciseID && !excluded.contains($0.id)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -490,9 +486,11 @@ final class ActiveWorkoutViewModel: ObservableObject {
     // immutable because Rails may already have accepted it before a disconnect.
     func queueSwap(to exercise: TemplateExerciseSummary, option: WorkoutTemplateExerciseOption? = nil,
                    startingLoad: Double? = nil, increment: Double? = nil) -> Bool {
+        let exercises = (try? library.snapshot().exercises) ?? []
         guard let current = selectedExercise, canModify(current),
               current.selectedExerciseID != exercise.id, exercise.archivedAt == nil,
-              option.map({ $0.exerciseID == exercise.id && options(for: current).contains($0) }) ?? true else {
+              exercises.first(where: { $0.id == exercise.id })?.archivedAt == nil,
+              option.map({ $0.exerciseID == exercise.id && substitutionOptions(from: exercises).contains($0) }) ?? true else {
             errorMessage = "Swap before logging the first set."
             return false
         }
@@ -663,6 +661,17 @@ final class ActiveWorkoutViewModel: ObservableObject {
     // The server accepts a swap only before it receives any sets for the slot.
     private func syncSwap(_ desired: WorkoutSessionExercise) async throws {
         guard let slotID = desired.workoutTemplateSlotID else { throw ActiveWorkoutSyncError.setMissingFromServer }
+        // A restored alternative can already have an option ID. Wait for
+        // the restore even when there is no new association to upload.
+        func pendingRestore() throws -> Bool {
+            try library.snapshot().exerciseChanges?.contains {
+                $0.exercise.id == desired.selectedExerciseID && $0.archiveOnly == true && $0.exercise.archivedAt == nil
+            } == true
+        }
+        if try pendingRestore() {
+            await library.retry()
+            if try pendingRestore() { throw URLError(.notConnectedToInternet) }
+        }
         let optionID: UUID
         if let id = desired.workoutTemplateExerciseOptionID {
             optionID = id

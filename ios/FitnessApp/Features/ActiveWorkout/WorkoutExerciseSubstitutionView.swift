@@ -109,7 +109,7 @@ struct WorkoutExerciseSubstitutionView: View {
     private var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var alternatives: [WorkoutTemplateExerciseOption] {
-        viewModel.substitutionOptions.filter { matches($0.exercise.name, group: $0.exercise.primaryMuscleGroup) }
+        viewModel.substitutionOptions(from: exercises).filter { matches($0.exercise.name, group: $0.exercise.primaryMuscleGroup) }
     }
 
     private var library: [Exercise] {

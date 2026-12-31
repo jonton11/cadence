@@ -8,7 +8,7 @@ struct RoutinesView: View {
     @State private var daily: DailyRoute?
 
     private var isEmpty: Bool {
-        viewModel.routines.isEmpty && viewModel.activeSessions.isEmpty
+        viewModel.routines.isEmpty && viewModel.activeSessions.isEmpty && viewModel.archived.isEmpty
     }
 
     var body: some View {
@@ -16,12 +16,17 @@ struct RoutinesView: View {
             ForEach(viewModel.conflictedRoutines) { routine in
                 if let remote = viewModel.conflict(routine.id) {
                     Section {
-                        version("iPhone", routine)
-                        version("Mac", remote)
+                        if let target = viewModel.archiveTarget(routine.id) {
+                            version(target ? "iPhone · Archived" : "iPhone · Available", routine)
+                            version(remote.archivedAt == nil ? "Mac · Available" : "Mac · Archived", remote)
+                        } else {
+                            version("iPhone", routine)
+                            version("Mac", remote)
+                        }
                         Button("Keep iPhone version") { viewModel.resolveConflict(routine.id, keepLocal: true) }
                         Button("Use Mac version") { viewModel.resolveConflict(routine.id, keepLocal: false) }
                     } header: {
-                        Text(viewModel.hasStructureEdit(routine.id) ? "Choose a routine" : "Choose a routine name")
+                        Text(viewModel.hasStructureEdit(routine.id) || viewModel.archiveTarget(routine.id) != nil ? "Choose a routine" : "Choose a routine name")
                     } footer: {
                         Text("Your logged sessions stay unchanged.")
                     }
@@ -92,6 +97,7 @@ struct RoutinesView: View {
                     }
                 }
             }
+            ArchiveSection(rows: viewModel.archived, name: \.name) { viewModel.setArchived(false, routine: $0) }
         }
         .overlay {
             if isEmpty && viewModel.loadError == nil && viewModel.errorMessage == nil {
@@ -162,17 +168,14 @@ struct RoutinesView: View {
 
     private func options(_ routine: Routine) -> some View {
         let selected = viewModel.pinned?.id == routine.id
-        return Menu {
+        return LibraryMenu(name: routine.name, archive: { viewModel.setArchived(true, routine: routine) }) {
             Button("Edit routine", systemImage: "pencil") { editing = routine }
                 .disabled(viewModel.conflict(routine.id) != nil)
             Button(selected ? "Remove from Today" : (viewModel.pinned == nil ? "Add to Today" : "Replace daily routine"),
                    systemImage: selected ? "calendar.badge.minus" : "calendar.badge.plus") {
                 viewModel.togglePin(routine)
             }
-        } label: {
-            Image(systemName: "ellipsis").frame(width: 44, height: 44)
         }
-        .accessibilityLabel("Options for \(routine.name)")
     }
 }
 
@@ -289,7 +292,7 @@ struct ActiveRoutineView: View {
 
     var body: some View {
         if let session = viewModel.activeSessions.first(where: { $0.id == sessionID }) {
-            let workout = session.workout(in: viewModel.routines)
+            let workout = session.workout(in: viewModel.routines + viewModel.archived)
             WorkoutSheet(session: before ?? workout, store: .live, routineItems: session.items,
                          routineHistory: viewModel.recent, toggle: { viewModel.toggle(itemID: $0, in: sessionID) },
                          onEntry: { selection in

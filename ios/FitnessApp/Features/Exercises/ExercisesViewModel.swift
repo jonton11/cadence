@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 final class ExercisesViewModel: ObservableObject {
     @Published private(set) var exercises: [Exercise] = []
+    @Published private(set) var archived: [Exercise] = []
     @Published private(set) var isLoading = true
     @Published var errorMessage: String?
 
@@ -16,7 +17,8 @@ final class ExercisesViewModel: ObservableObject {
 
     func reload() {
         guard let state = try? LibrarySync.shared.snapshot() else { return }
-        exercises = state.exercises
+        exercises = state.activeExercises
+        archived = state.exercises.filter { $0.archivedAt != nil }
         changes = state.exerciseChanges ?? []
     }
 
@@ -35,9 +37,25 @@ final class ExercisesViewModel: ObservableObject {
             state.refreshExercises(remote)
             try sync.store.save(state)
         } catch {
-            if exercises.isEmpty { errorMessage = "Could not load exercises." }
+            if exercises.isEmpty && archived.isEmpty { errorMessage = "Could not load exercises." }
         }
         reload()
+    }
+
+    func setArchived(_ archived: Bool, exercise: Exercise) {
+        do {
+            try LibrarySync.shared.setArchived(archived, exercise: exercise)
+            errorMessage = nil
+            reload()
+            Task { await LibrarySync.shared.retry() }
+        } catch { errorMessage = "Couldn’t update this exercise. Review pending changes and try again." }
+    }
+
+    func retryArchive(_ change: ExerciseChange) {
+        do {
+            try LibrarySync.shared.retryArchive(change)
+            Task { await LibrarySync.shared.retry() }
+        } catch { errorMessage = "Couldn’t update the archive. Refresh and try again." }
     }
 
     func save(form: ExerciseFormState, exercise: Exercise?, resolving conflict: Exercise? = nil) async -> Bool {

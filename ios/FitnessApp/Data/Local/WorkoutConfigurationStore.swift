@@ -31,6 +31,17 @@ struct WorkoutConfigurationStore: Sendable {
         }
     }
 
+    // The swap API requires an active exercise. Let any earlier swaps reach
+    // the server before hiding it there, even for workouts finished offline.
+    func hasPendingSwap(to id: UUID) throws -> Bool {
+        guard let database else { return false }
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let workouts = try store.pendingWorkouts() + [store.loadActive()].compactMap { $0 }
+        return workouts.contains { state in
+            state.session.exercises.contains { $0.selectedExerciseID == id && state.pendingSwapIDs.contains($0.id) }
+        }
+    }
+
     // Never persist a new unit without also queuing the corresponding session snapshot.
     func save(_ library: WorkoutConfigurationSnapshot, with workout: ActiveWorkoutState) throws {
         guard let database else { throw CocoaError(.fileWriteUnknown) }
@@ -49,4 +60,8 @@ struct WorkoutConfigurationSnapshot: Codable, Equatable {
     var exerciseChanges: [ExerciseChange]?
     var planChanges: [PlanChange]?
     var planConflict: UUID?
+
+    var activeExercises: [Exercise] { exercises.filter { $0.archivedAt == nil } }
+    var activeTemplates: [WorkoutTemplate] { templates.filter { $0.archivedAt == nil } }
+    var hasPending: Bool { exerciseChanges?.isEmpty == false || planChanges?.isEmpty == false }
 }

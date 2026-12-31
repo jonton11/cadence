@@ -8,12 +8,14 @@ struct ExercisesView: View {
     @State private var muscleGroup = MuscleGroupFilter.all
     let onShowWorkouts: () -> Void
 
+    private var isEmpty: Bool { viewModel.exercises.isEmpty && viewModel.archived.isEmpty }
+
     var body: some View {
         NavigationStack {
             List {
                 if let errorMessage = viewModel.errorMessage {
                     Section {
-                        if viewModel.exercises.isEmpty {
+                        if isEmpty {
                             Label(errorMessage, systemImage: "exclamationmark.triangle")
                             Button("Try again") { Task { await viewModel.loadExercises() } }
                         } else {
@@ -21,7 +23,7 @@ struct ExercisesView: View {
                                 .font(.subheadline)
                         }
                     }
-                } else if viewModel.exercises.isEmpty && !viewModel.isLoading {
+                } else if isEmpty && !viewModel.isLoading {
                     SetupCard(
                         icon: "dumbbell.fill",
                         title: "Add your first exercise",
@@ -42,6 +44,15 @@ struct ExercisesView: View {
                         .listRowInsets(EdgeInsets())
                 }
 
+                ForEach(viewModel.changes.filter { $0.archiveOnly == true && $0.conflict != nil }, id: \.id) { change in
+                    Button("Retry \(change.exercise.archivedAt == nil ? "restore" : "archive") for \(change.exercise.name)") {
+                        viewModel.retryArchive(change)
+                    }
+                }
+                let archived = viewModel.archived.filtered(by: .all, query: query)
+                if viewModel.exercises.isEmpty && !viewModel.archived.isEmpty && archived.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
                 if !viewModel.exercises.isEmpty {
                     let filters = viewModel.exercises.muscleGroupFilters
                     let selection = filters.contains(muscleGroup) ? muscleGroup : .all
@@ -54,21 +65,29 @@ struct ExercisesView: View {
                             .listRowSeparator(.hidden)
                     }
                     Section {
-                        if exercises.isEmpty {
+                        if exercises.isEmpty && archived.isEmpty {
                             ContentUnavailableView.search(text: query)
                         }
                         ForEach(exercises) { exercise in
-                            Button {
-                                editor = .edit(exercise)
-                            } label: {
-                                if viewModel.changes.contains(where: {
-                                    $0.exercise.id == exercise.id && ($0.invalid || $0.conflict != nil)
-                                }) {
-                                    Image(systemName: "exclamationmark.triangle").accessibilityLabel("Needs review")
+                            HStack {
+                                Button {
+                                    editor = .edit(exercise)
+                                } label: {
+                                    HStack {
+                                        if viewModel.changes.contains(where: {
+                                            $0.exercise.id == exercise.id && ($0.invalid || $0.conflict != nil)
+                                        }) {
+                                            Image(systemName: "exclamationmark.triangle").accessibilityLabel("Needs review")
+                                        }
+                                        ExerciseRowLabel(exercise: exercise, showLoadTypes: showLoadTypes, muscleGroup: selection)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                ExerciseRowLabel(
-                                    exercise: exercise, showLoadTypes: showLoadTypes, muscleGroup: selection
-                                )
+                                .buttonStyle(.plain)
+                                LibraryMenu(name: exercise.name, archive: { viewModel.setArchived(true, exercise: exercise) }) {
+                                    Button("Edit exercise", systemImage: "pencil") { editor = .edit(exercise) }
+                                }
                             }
                         }
                     }
@@ -81,16 +100,17 @@ struct ExercisesView: View {
                         }
                     }
                 }
+                ArchiveSection(rows: archived, name: \.name) { viewModel.setArchived(false, exercise: $0) }
             }
             .overlay {
-                if viewModel.isLoading && viewModel.exercises.isEmpty { ProgressView() }
+                if viewModel.isLoading && isEmpty { ProgressView() }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find an exercise")
             .navigationTitle("Exercises")
             .navigationBarTitleDisplayMode(.inline)
             .fitnessChrome()
             .toolbar {
-                if !viewModel.exercises.isEmpty {
+                if !isEmpty {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Add", action: addExercise).accessibilityLabel("Add exercise")
                     }
@@ -115,6 +135,48 @@ struct ExercisesView: View {
 
     private func addExercise() {
         editor = .create
+    }
+}
+
+struct LibraryMenu<Actions: View>: View {
+    let name: String
+    let archive: () -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        Menu {
+            actions()
+            Button("Archive", systemImage: "archivebox", action: archive)
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Options for \(name)")
+    }
+}
+
+struct ArchiveSection<Row: Identifiable>: View {
+    let rows: [Row]
+    let name: KeyPath<Row, String>
+    let restore: (Row) -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        if !rows.isEmpty {
+            Section {
+                DisclosureGroup("Archived", isExpanded: $expanded) {
+                    ForEach(rows) { row in
+                        HStack {
+                            Text(row[keyPath: name])
+                            Spacer()
+                            Button("Restore") { restore(row) }
+                                .buttonStyle(.borderless)
+                                .frame(minHeight: 44)
+                                .accessibilityLabel("Restore \(row[keyPath: name])")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

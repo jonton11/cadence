@@ -1,5 +1,22 @@
 import Foundation
 
+// A restore must send an explicit null. Omitting archived_at is a no-op.
+struct ArchivePatch: Encodable {
+    let archivedAt: String?
+    let lockVersion: Int
+
+    enum CodingKeys: String, CodingKey {
+        case archivedAt = "archived_at"
+        case lockVersion = "lock_version"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(archivedAt, forKey: .archivedAt)
+        try values.encode(lockVersion, forKey: .lockVersion)
+    }
+}
+
 struct ExerciseAPIClient {
     private var configuration: APIConfiguration
     var session: URLSession
@@ -26,6 +43,7 @@ struct ExerciseAPIClient {
                 path: "/api/v1/exercises",
                 method: "GET",
                 queryItems: [
+                    URLQueryItem(name: "status", value: "all"),
                     URLQueryItem(name: "limit", value: "100"),
                     URLQueryItem(name: "offset", value: String(exercises.count))
                 ]
@@ -49,6 +67,13 @@ struct ExerciseAPIClient {
             return result.exercise
         }
         do {
+            if change.archiveOnly == true {
+                let patch = ArchivePatch(archivedAt: change.exercise.archivedAt, lockVersion: change.exercise.lockVersion)
+                let result: ExerciseEnvelope = try await request(
+                    path: "/api/v1/exercises/\(change.exercise.id)", method: "PATCH", body: ["exercise": patch]
+                )
+                return result.exercise
+            }
             return try await updateExercise(id: change.exercise.id, payload: change.payload)
         } catch ExerciseAPIError.conflict {
             // A lost PATCH response can look like a conflict. Compare the actual fields.

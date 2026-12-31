@@ -131,6 +131,17 @@ Pick a saved alternative or filter your library by muscle group and search. A li
 a saved alternative on sync. The usual default stays in place next time.
 Both lists work from the phone's cache while offline.
 
+## Archive and restore
+
+Choose **… → Archive** beside an exercise, workout or routine. Expand
+**Archived** at the bottom of the list and tap **Restore** to bring it back.
+Both actions save on this iPhone and sync when connected.
+
+Archiving keeps logged sets, history and sessions in progress. Saved workouts
+flag archived exercises and keep their references. Archived exercises leave
+the add and swap lists. Archiving a routine removes its Today pin. Restore
+the routine and choose **Add to Today** to pin it again.
+
 ## Routines
 
 In **Workouts → Routines**, choose **New** or **… → Edit routine**. Select

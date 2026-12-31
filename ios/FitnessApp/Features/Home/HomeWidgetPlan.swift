@@ -106,7 +106,7 @@ enum HomeWidgetPlan {
     }
 
     static func routine(_ journal: RoutineJournal, now: Date = .now, calendar: Calendar = .current) -> HomeWidgetSnapshot.Routine {
-        guard let pin = journal.pin, let routine = journal.library.first(where: { $0.id == pin }) else {
+        guard let pin = journal.pin, let routine = journal.library.first(where: { $0.id == pin && !journal.isArchived($0) }) else {
             return HomeWidgetSnapshot.Routine(
                 kind: .empty,
                 title: "No daily routine",

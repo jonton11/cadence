@@ -34,7 +34,8 @@ final class ConnectionSettingsViewModel: ObservableObject {
             try ActiveWorkoutStore.live.loadActive() != nil ||
                 !ActiveWorkoutStore.live.pendingWorkouts().isEmpty ||
                 RoutineSessionStartStore.live.load() != nil ||
-                RoutineJournalStore.live.load().hasPending
+                RoutineJournalStore.live.load().hasPending ||
+                WorkoutConfigurationStore.live.load()?.hasPending == true
         }
     ) {
         self.client = client

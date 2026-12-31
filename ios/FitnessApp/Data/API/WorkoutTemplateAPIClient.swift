@@ -20,16 +20,33 @@ struct WorkoutTemplateAPIClient {
     }
 
     func listWorkoutTemplates() async throws -> [WorkoutTemplate] {
-        let envelope: WorkoutTemplateListEnvelope = try await request(
-            path: "/api/v1/workout_templates",
-            method: "GET", queryItems: [URLQueryItem(name: "limit", value: "100")]
-        )
-
-        return envelope.workoutTemplates
+        var rows: [WorkoutTemplate] = []
+        while true {
+            let page: WorkoutTemplateListEnvelope = try await request(
+                path: "/api/v1/workout_templates", method: "GET", queryItems: [
+                    URLQueryItem(name: "status", value: "all"), URLQueryItem(name: "limit", value: "100"),
+                    URLQueryItem(name: "offset", value: String(rows.count))
+                ])
+            rows.append(contentsOf: page.workoutTemplates)
+            guard let total = page.meta?.total, rows.count < total else { return rows }
+            guard !page.workoutTemplates.isEmpty else { throw WorkoutTemplateAPIError.requestFailed }
+        }
     }
 
     func uploadPlan(_ action: PlanChange.Action) async throws -> [WorkoutTemplate] {
         switch action {
+        case .archive(let row, let date):
+            let path = "/api/v1/workout_templates/\(row.id)"
+            let patch = ArchivePatch(archivedAt: date, lockVersion: row.lock_version)
+            let response: WorkoutTemplateEnvelope
+            do {
+                response = try await request(path: path, method: "PATCH", body: ["workout_template": patch])
+            } catch WorkoutTemplateAPIError.rejected(statusCode: 409) {
+                response = try await request(path: path, method: "GET")
+            }
+            guard response.workoutTemplate.id == row.id, (response.workoutTemplate.archivedAt == nil) == (date == nil)
+            else { throw WorkoutTemplateAPIError.rejected(statusCode: 409) }
+            return [response.workoutTemplate]
         case .save(let edit):
             do {
                 let envelope: WorkoutTemplateEnvelope = try await request(
@@ -53,7 +70,7 @@ struct WorkoutTemplateAPIClient {
                 )
                 return envelope.workoutTemplates
             } catch WorkoutTemplateAPIError.rejected(statusCode: 409) {
-                let current = try await listWorkoutTemplates()
+                let current = try await listWorkoutTemplates().filter { $0.archivedAt == nil }
                 guard current.map(\.id) == rows.map(\.id) else { throw WorkoutTemplateAPIError.rejected(statusCode: 409) }
                 return current
             }
@@ -152,9 +169,12 @@ enum WorkoutTemplateAPIError: Error {
 
 private struct WorkoutTemplateListEnvelope: Decodable {
     var workoutTemplates: [WorkoutTemplate]
+    struct Pagination: Decodable { let total: Int }
+    var meta: Pagination?
 
     enum CodingKeys: String, CodingKey {
         case workoutTemplates = "workout_templates"
+        case meta
     }
 }
 

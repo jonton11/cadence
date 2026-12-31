@@ -6,6 +6,7 @@ struct ExerciseChange: Codable, Equatable {
     var isNew: Bool
     var conflict: Exercise?
     var invalid = false
+    var archiveOnly: Bool?
 
     var payload: ExercisePayload {
         var value = ExerciseFormState(exercise: exercise).payload(lockVersion: isNew ? nil : exercise.lockVersion)
@@ -30,7 +31,34 @@ extension WorkoutConfigurationSnapshot {
 
     mutating func refreshExercises(_ remote: [Exercise]) {
         exercises = remote
-        for change in exerciseChanges ?? [] { apply(change.exercise) }
+        reapplyExercises()
+    }
+
+    mutating func reapplyExercises() {
+        for change in exerciseChanges ?? [] {
+            if change.archiveOnly == true, let index = exercises.firstIndex(where: { $0.id == change.exercise.id }) {
+                exercises[index].archivedAt = change.exercise.archivedAt
+            } else {
+                apply(change.exercise)
+            }
+        }
+        refreshArchiveFlags()
+    }
+
+    mutating func refreshArchiveFlags() {
+        let byID = Dictionary(exercises.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        for i in templates.indices {
+            for j in templates[i].slots.indices {
+                var slot = templates[i].slots[j]
+                if let row = byID[slot.defaultExerciseID] { slot.defaultExercise.archivedAt = row.archivedAt }
+                for k in slot.exerciseOptions.indices {
+                    if let row = byID[slot.exerciseOptions[k].exerciseID] {
+                        slot.exerciseOptions[k].exercise.archivedAt = row.archivedAt
+                    }
+                }
+                templates[i].slots[j] = slot
+            }
+        }
     }
 }
 
@@ -81,6 +109,31 @@ final class LibrarySync: ObservableObject {
         revision += 1
     }
 
+    func setArchived(_ archived: Bool, exercise: Exercise) throws {
+        var state = try snapshot()
+        guard let index = state.exercises.firstIndex(where: { $0.id == exercise.id }),
+              (state.exercises[index].archivedAt != nil) != archived,
+              !archived || state.exerciseChanges?.contains(where: {
+                  $0.exercise.id == exercise.id && ($0.invalid || $0.conflict != nil)
+              }) != true
+        else { throw ExerciseAPIError.conflict }
+        var row = state.exercises[index]
+        row.archivedAt = archived ? Date.now.apiTimestamp : nil
+        state.exerciseChanges = (state.exerciseChanges ?? []) + [ExerciseChange(exercise: row, isNew: false, archiveOnly: true)]
+        state.exercises[index] = row
+        state.refreshArchiveFlags()
+        try commit(state)
+    }
+
+    func retryArchive(_ change: ExerciseChange) throws {
+        var state = try snapshot()
+        guard let remote = change.conflict, change.archiveOnly == true,
+              let index = state.exerciseChanges?.firstIndex(of: change) else { throw ExerciseAPIError.conflict }
+        state.exerciseChanges?[index].exercise.lockVersion = remote.lockVersion
+        state.exerciseChanges?[index].conflict = nil
+        try commit(state)
+    }
+
     func save(_ form: ExerciseFormState, editing original: Exercise? = nil, id: UUID = UUID(),
               resolving conflict: Exercise? = nil, with workout: ActiveWorkoutState? = nil) throws -> Exercise {
         var state = try snapshot()
@@ -93,9 +146,11 @@ final class LibrarySync: ObservableObject {
         let key = original?.id ?? id
         var queue = state.exerciseChanges ?? []
         let previous = queue.first { $0.exercise.id == key }
-        guard previous?.conflict == conflict, conflict?.archivedAt == nil else { throw ExerciseAPIError.conflict }
+        guard previous?.archiveOnly != true || previous?.conflict == nil,
+              previous?.conflict == conflict, conflict?.archivedAt == nil else { throw ExerciseAPIError.conflict }
         if conflict != nil || previous?.invalid == true { queue.removeAll { $0.exercise.id == key } }
         let current = state.exercises.first { $0.id == key }
+        guard current?.archivedAt == nil else { throw ExerciseAPIError.conflict }
         let timestamp = Date.now.apiTimestamp
         var row = original ?? Exercise(id: key, name: "", primaryMuscleGroup: "", secondaryMuscleGroups: [],
                                        loadType: .lb, createdAt: timestamp, updatedAt: timestamp, lockVersion: 0)
@@ -134,6 +189,12 @@ final class LibrarySync: ObservableObject {
                 let queue = try snapshot().exerciseChanges ?? []
                 guard let change = queue.first(where: { !blocked.contains($0.exercise.id) }) else { break }
                 let key = change.exercise.id
+                if change.archiveOnly == true, change.exercise.archivedAt != nil,
+                   !queue.contains(where: { $0.exercise.id == key && $0.archiveOnly == true && $0.exercise.archivedAt == nil }),
+                   try store.hasPendingSwap(to: key) {
+                    blocked.insert(key)
+                    continue
+                }
                 if change.conflict != nil || change.invalid {
                     blocked.insert(key)
                     continue
@@ -144,12 +205,17 @@ final class LibrarySync: ObservableObject {
                 var state = try snapshot()
                 guard var pending = state.exerciseChanges,
                       let index = pending.firstIndex(where: { $0.id == change.id }) else { continue }
-                if let response, response.id == key, response.archivedAt == nil,
-                   ExerciseChange(exercise: response, isNew: change.isNew).payload.withoutVersion ==
+                if let response, response.id == key,
+                   (response.archivedAt == nil) == (change.exercise.archivedAt == nil),
+                   change.archiveOnly == true || ExerciseChange(exercise: response, isNew: change.isNew).payload.withoutVersion ==
                     change.payload.withoutVersion {
                     pending.remove(at: index)
                     if let next = pending.firstIndex(where: { $0.exercise.id == key }) {
                         pending[next].exercise.lockVersion = response.lockVersion
+                    } else if change.archiveOnly == true,
+                              let i = state.exercises.firstIndex(where: { $0.id == key }) {
+                        state.exercises[i] = response
+                        state.refreshArchiveFlags()
                     } else {
                         state.apply(response)
                     }

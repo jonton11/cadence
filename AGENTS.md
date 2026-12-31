@@ -44,6 +44,17 @@ keeps the calorie total visible while the macros line up with the row above.
 - Web: `cd web && npm run lint && npm run format && npm run test && npm run build`
 - iOS: `cd ios && env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project FitnessApp.xcodeproj -scheme FitnessApp -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build-for-testing`
 
+## Agent workflow
+
+- Check [the product specification](docs/SPEC.md) and the affected workflows
+  before implementing changes. Ask about unresolved product decisions that
+  materially affect behavior.
+- Use the configured Git identity. If it is missing, ask the user to configure
+  it before committing. Omit AI attribution and co-author trailers.
+- For implementation requests, open a focused pull request, check CI and
+  resolve failures caused by the change. Report verification results and
+  any untested behavior. Leave merging to the owner.
+
 ## Git Hygiene
 
 - Keep commits atomic: each commit should represent one coherent behavior,

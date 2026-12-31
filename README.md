@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence is a single-user training journal. Plan workouts and routines on the web, then log sets on your iPhone, even when the server is asleep.
+Cadence is a single-user training journal. Build workouts on the web or iPhone and plan routines on the web. Log sets on your iPhone even when the server is offline.
 
 Both clients use the same Rails API. Rails calculates progression and the next session's targets. Once templates are cached, the iPhone can finish several workouts offline and sync them later. Until the next sync and template refresh, the phone uses the last downloaded targets.
 
@@ -18,39 +18,40 @@ During a workout, compare each set with **Last time** and tap the reps you did. 
 
 <img src="docs/screenshots/cadence-web.png" width="820" alt="Cadence web dashboard with the last synced workout, daily Health readings and nutrition totals">
 
-**Today** shows the last synced workout and daily Health and nutrition totals. Build templates with sets, substitutes and progression increments, or create a routine with a checklist. Use **History** to review logged sets and **Health** to explore trends.
+**Today** shows the last synced workout and daily Health and nutrition totals. Build templates with sets, substitutes and progression increments, or create a routine with checklists, reps, timed sets and optional loads. Use **History** to review logged sets and **Health** to explore trends.
 
 These screens use fictional training and health data.
 
 ## Apps
 
-- `api/`: Rails API backed by PostgreSQL
-- `web/`: React, TypeScript, and Vite web client
-- `ios/`: SwiftUI iPhone client
+- [API](api/README.md) — Rails and PostgreSQL
+- [Web](web/README.md) — React, TypeScript and Vite
+- [iPhone](ios/README.md) — SwiftUI and HealthKit
 
 ## Self-hosting
 
-Start with the [hosting requirements](docs/DEPLOYMENT.md) to run Cadence on
-your own infrastructure. The [VM runbook](deployment/README.md) shows one
-private deployment. The [hosting decision](docs/decisions/001-hosting-strategy.md)
-explains why we run Rails, PostgreSQL and the web editor on a Mac with
-private HTTPS access. The iPhone can log workouts for weeks between syncs.
-While the Mac is awake, a browser on Mac or iPad can review history and
-edit templates.
+Cadence needs PostgreSQL, a Rails server and a host for the compiled web
+app. Serve the web app and API together over private HTTPS. The iPhone
+can log workouts between syncs. The browser and fresh progression targets
+require a connection to the server.
+
+See the [hosting requirements](docs/DEPLOYMENT.md) to deploy on your own
+infrastructure. The [hosting decision](docs/decisions/001-hosting-strategy.md)
+explains how availability affects training. The [VM runbook](deployment/README.md)
+walks through one deployment.
 
 ## Local Development
 
-Run the containerized development stack:
+From the repository root, start PostgreSQL, Rails and the web app with Docker Compose.
 
 ```sh
 docker compose up --build
 ```
 
-The Rails API serves `http://localhost:3000/api/v1/health`.
-Exercise management endpoints are available under `http://localhost:3000/api/v1/exercises`.
-Workout template endpoints are available under `http://localhost:3000/api/v1/workout_templates`.
-
-The web app serves `http://localhost:5173`, proxies `/api` requests to Rails, and opens on **Today** after sign-in.
+Once the [API health check](http://localhost:3000/api/v1/health) returns
+`{"status":"ok"}`, [provision the owner account](#single-user-authentication)
+in a second terminal. Open [Cadence](http://localhost:5173) and sign in.
+The development server forwards `/api` requests to Rails.
 
 ## Exercise Library
 
@@ -60,21 +61,31 @@ The same Rails API backs the React web client and the SwiftUI Exercises tab.
 
 ## Workout Templates
 
-Workout templates can be created, edited, archived, and restored. Templates contain ordered slots with a default exercise, rest time, set prescription, starting/next load, and progression increment. The web client supports substitute configuration and slot reordering; the iOS Workouts tab supports basic online template and slot management.
+Workout templates can be created, edited, archived, and restored. Templates contain ordered slots with a default exercise, rest time, set prescription, starting/next load, and progression increment. Use the web editor to configure substitutes and reorder slots. On iPhone, create, edit and reorder workouts offline. You can start a newly saved workout before it syncs.
 
 ## API
 
 ### Single-user authentication
 
-Provision the owner account explicitly; the app has no public sign-up route:
+Cadence has one account per installation and no public sign-up. Replace the
+example credentials below. Running the command again updates the existing
+account, including its password.
+
+For the running Docker development stack, run this from the repository root.
 
 ```sh
-cd api
+docker compose exec -e FITNESS_USER_EMAIL=owner@example.com -e FITNESS_USER_PASSWORD='replace-me' api ./bin/rails fitness:provision_user
+```
+
+For a local Ruby installation, [prepare the database](#local-ruby) first.
+Then run this command from `api/`.
+
+```sh
 FITNESS_USER_EMAIL=owner@example.com FITNESS_USER_PASSWORD='replace-me' asdf exec bundle exec rails fitness:provision_user
 ```
 
-Use that email address and password on both clients. Start with an empty
-journal. On iPhone, enter the server's HTTPS address on the first sign-in.
+Use the same email address and password on both clients. On iPhone, enter
+the server's HTTPS address on the first sign-in.
 The web navigation and iPhone Settings each have a **Sign out** action.
 
 Both clients sign in at `POST /api/v1/session` with `session.email_address`
@@ -88,7 +99,7 @@ only that client. Use JSON for writes and serve the browser and API from one
 origin. See [upgrading existing phones](docs/DEPLOYMENT.md#upgrading-existing-phones)
 before changing the server or signing out of an older build.
 
-With Docker:
+### API checks with Docker
 
 ```sh
 docker compose run --rm -e RAILS_ENV=test -e DATABASE_URL=postgres://fitness:fitness@postgres:5432/fitness_test api bash -lc "./bin/rails db:prepare && ./bin/rails test"
@@ -96,7 +107,10 @@ docker compose run --rm --no-deps api ./bin/rubocop
 docker compose run --rm --no-deps api ./bin/brakeman --no-pager
 ```
 
-Without Docker:
+### Local Ruby
+
+With PostgreSQL running and the [project Ruby version](api/.ruby-version) installed,
+run these commands from the repository root.
 
 ```sh
 cd api
@@ -107,11 +121,11 @@ env RUBOCOP_CACHE_ROOT=tmp/rubocop_cache asdf exec bundle exec rubocop
 asdf exec bundle exec brakeman --no-pager
 ```
 
-## Web
+## Web development
 
 Use Node 24.
 
-With Docker:
+Run the web checks from the repository root with Docker.
 
 ```sh
 docker compose run --rm --no-deps web npm run lint
@@ -120,7 +134,7 @@ docker compose run --rm --no-deps web npm run test
 docker compose run --rm --no-deps web npm run build
 ```
 
-Without Docker:
+For a local Node installation, run the same checks from `web/`.
 
 ```sh
 cd web

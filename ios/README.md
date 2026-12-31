@@ -1,7 +1,10 @@
 # Cadence iOS
 
 Use the SwiftUI iPhone app to log workouts, track routine sets and
-check your daily Health and nutrition totals, even while the Mac sleeps.
+check your daily Health and nutrition totals, even when the server is unavailable.
+
+Some sync messages use **Mac** for the server, regardless of where you
+host Cadence. For example, **Use Mac version** selects the server’s copy.
 
 ## Sign in and sign out
 
@@ -10,11 +13,8 @@ the web app. For a local simulator, HTTP is allowed on localhost. The app
 uses the same Rails session endpoint as the browser and saves its own
 session cookie with the original server in Keychain. It can reopen offline.
 
-Upgrade Rails first. A signed-in phone with an older credential can keep
-training offline. When it next reaches Rails during account refresh, the
-phone exchanges that credential for its own session automatically. If the
-exchange was interrupted and Rails asks you to sign in again, use the same
-account on the original server. Keep the app installed to retain local data.
+If you’re [upgrading an existing phone](../docs/DEPLOYMENT.md#upgrading-existing-phones),
+update Rails first and keep the app installed to preserve local data.
 
 Use **Settings → Account → Sign out** to remove access on this iPhone. Other
 devices stay signed in. If the server cannot confirm revocation, the local
@@ -47,7 +47,7 @@ don't count. Entries saved offline count immediately.
 Tap the notification to open Today, or hold it to **Log rest day** or
 **Log other movement**. The first saves after unlocking. The second opens
 a form. Check **History → Rest & movement** to see pending uploads. Open
-Cadence when the Mac is reachable to sync. The phone keeps up to 45 days
+Cadence when the server is reachable to sync. The phone keeps up to 45 days
 of reminders scheduled and refills them when you open the app.
 
 ## Home Screen widgets
@@ -62,20 +62,19 @@ phone. If the widget looks out of date, open Cadence to check progress.
 Tap your weight to switch between kg and lb. An arrow compares today's
 weight with yesterday's when both readings are available and differ at
 the displayed precision. An older reading includes its date.
-You can check Today while the Mac sleeps. If an upload times out, leave
-Cadence open or return to it once the Mac wakes. Cadence retries changes
+Today works offline. If an upload times out, leave Cadence open or
+return to it when the server is reachable. Cadence retries changes
 since the last confirmed upload. Meals logged for later today count
 immediately. Tomorrow’s meals appear tomorrow.
 
 ## Nutrition on Today
 
-After upgrading Rails and applying its migrations, go to **Settings →
-Apple Health**. Turn on **Health Sync**, enable **Include nutrition** and
+Go to **Settings → Apple Health**. Turn on **Health Sync**, enable **Include nutrition** and
 allow read access to dietary energy, protein, carbohydrates and total fat.
 Existing Health Sync users can enable nutrition without resetting sync.
 
 Today reads the current day's totals directly from Apple Health even if
-the server is asleep. Pull down to refresh after logging food. On the web,
+the server is unavailable. Pull down to refresh after logging food. On the web,
 open **Health → Nutrition** after the phone syncs. The first nutrition sync
 covers 30 days. Later syncs pick up from each metric's last confirmed page.
 Turning off nutrition leaves previously synced data on the server.
@@ -96,9 +95,8 @@ on Home.
 
 Exercise creation and edits save on the phone, including exercises created
 during a swap. Reopen Cadence or pull to refresh Exercises to retry a pending
-upload. If an exercise changed on the Mac, open the marked row and review the
+upload. If an exercise changed on the server, open the marked row and review the
 details before saving. Sessions already logged retain their original names.
-Update the Mac API before the phone so offline creates can sync.
 
 ## Logging sets
 
@@ -156,10 +154,14 @@ This leaves your split unchanged.
 Empty starts from previous days stay in storage. Sessions with progress
 remain available across days. You can finish several routines
 offline. **History → Routine History** shows pending finishes and the last
-25 finishes on this phone. Reopen Cadence or pull down on Routines when the
-Mac is reachable to retry uploads. If the server rejects a change, the
-phone retains the pending session. Check the routine on the Mac before
-retrying if the exercise or its targets changed.
+25 finishes on this phone. Today and Routine History show the current name
+when the routine is available on this phone. Otherwise, they show the
+name saved with the session.
+
+Reopen Cadence or pull down on Routines when the server is reachable to
+retry uploads. If the server rejects a change, the phone retains the
+pending session. Check the routine in the web editor before retrying if
+the exercise or its targets changed.
 
 **Completed today** reflects a finish on this phone since local midnight.
 **Repeat** starts a separate session and keeps the earlier finish.
@@ -180,17 +182,15 @@ Reconnect and open or refresh Home, Workouts or History to retry. Refresh
 Workouts after sync for the next targets and template edits. Full history still requires the server.
 
 Create, edit and reorder workouts on the iPhone while offline. You can
-start a newly saved workout immediately. The Mac receives new exercises
+start a newly saved workout immediately. The server receives new exercises
 before dependent plans, then the phone can upload sessions against those
-plans. Open Workouts to review a conflicting change. Choosing the Mac
-version discards the indicated local plan edits or order only. Keeping
+plans. Open Workouts to review a conflicting change. Choosing **Use Mac version**
+discards the indicated local plan edits or order only. Keeping
 them on the phone pauses further plan uploads until you resolve it.
 
-The first read imports the previous single workout record with its pending
-changes. Older builds cannot read the new per-workout records. Before
-switching servers or downgrading, verify all creates, sets, completions and
-cancellations reached the original server. Keep the app and its data intact
-if a workout is missing or shows a sync issue.
+Before switching servers or downgrading, verify that every workout and
+cancellation reached the original server. Keep the app and its data
+intact if a workout is missing or shows a sync issue.
 
 ## Build
 

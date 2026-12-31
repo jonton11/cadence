@@ -22,7 +22,7 @@ Expect `{"status":"ok"}`. If Rails reports pending migrations after a
 pull, the running development container may still be using the earlier
 schema. Review the pending files and back up your development database.
 With PostgreSQL running, recreate just the development API from the
-repository root. Its startup command runs `db:prepare`.
+repository root. The container prepares the database on startup.
 
 ```sh
 docker compose up -d --build --force-recreate --no-deps api

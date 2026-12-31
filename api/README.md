@@ -22,10 +22,7 @@ Expect `{"status":"ok"}`. If Rails reports pending migrations after a
 pull, the running development container may still be using the earlier
 schema. Review the pending files and back up your development database.
 With PostgreSQL running, recreate just the development API from the
-repository root. Both the development container and `bin/setup` run
-`db:prepare` followed by `fitness:backfill_routine_workouts`. The second
-task links existing routine sessions to workout records without turning
-old checkmarks into set results. It is safe to repeat.
+repository root. The container prepares the database on startup.
 
 ```sh
 docker compose up -d --build --force-recreate --no-deps api

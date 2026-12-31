@@ -6,7 +6,7 @@ devices reach them without changing the application code.
 
 The [VM runbook](../deployment/README.md) gives a worked example using Docker
 Compose, Caddy, Tailscale and Oracle Cloud. The [hosting decision](decisions/001-hosting-strategy.md)
-explains the private Mac deployment and how to verify it.
+explains how to choose a host based on availability and privacy.
 
 An intermittently available host can run the same stack. While it is asleep,
 the iPhone can keep training from cached plans. The browser, Health uploads
@@ -14,31 +14,15 @@ and updated progression targets need the server. When the host returns,
 refresh Workouts to send pending sessions and fetch the latest plans.
 Check the last successful off-host backup after any long period asleep.
 
-## Repository address
-
-The upstream repository is [jonton11/cadence](https://github.com/jonton11/cadence).
-For an existing upstream checkout, keep the checkout and update `origin`
-using the same protocol you used to clone it. Forks should keep their own
-remote.
-
-| Protocol | Run one command |
-| --- | --- |
-| SSH | `git remote set-url origin git@github.com:jonton11/cadence.git` |
-| HTTPS | `git remote set-url origin https://github.com/jonton11/cadence.git` |
-
-Run `git fetch origin main` to check access. Keep the existing Compose project
-name and volume names so Docker continues to use the same database.
-
 ## Release contents
 
-The Mac updater stages a full `git archive` of the chosen commit.
-[`.gitattributes`](../.gitattributes) excludes `docs/` from Git archives,
-including release copies kept for rollback. Use a Git checkout for the
-spec, runbooks and screenshots. Existing releases stay intact.
+Build from a verified commit in [Cadence](https://github.com/jonton11/cadence)
+or your fork. For upgrades, keep the same Compose project and volume names
+so Docker continues to use the existing database.
 
-The root [`.dockerignore`](../.dockerignore) also excludes `docs/` when
-building the web image from a checkout. The API builds from `api/`
-and the iPhone updater archives only `ios/`.
+[Git archives](../.gitattributes) exclude `docs/`. Use a checkout for the
+specification, runbooks and screenshots. The root [Docker ignore file](../.dockerignore)
+also excludes `docs/` from the web image build context. Build the API from `api/`.
 
 ## Build and configure
 
@@ -79,7 +63,7 @@ the Compose network. On another platform, supply equivalent routing using the
 actual internal service address. The browser uses relative API paths.
 `VITE_API_PROXY_TARGET` only configures the development server.
 
-### Browser on the same Mac
+### Browser on the Compose host
 
 The Compose web port is bound to loopback. Open `http://localhost:8080`
 on the host, using the configured port if it differs. Keep using the
@@ -101,24 +85,25 @@ browser can submit JSON and retain a session.
    the release. Build the artifacts before interrupting service.
 2. For an existing installation, pause writes and take a verified backup
    before migrations. The [image entrypoint](../api/bin/docker-entrypoint)
-   runs `db:prepare` and the routine backfill when starting the default Rails server. A platform that
-   starts the new image early could migrate before the backup.
+   prepares the database when starting the default Rails server. Starting
+   the new image too early could migrate the database before the backup.
 3. With the production environment set, run `bin/rails db:prepare` for a new
    database or `./bin/prepare-release` from the API directory for an existing one.
-   The Mac updater and VM deploy script run the release command automatically.
-   It migrates the schema, checks for pending migrations, then runs
+   The [VM deploy script](../deployment/scripts/deploy.sh) runs the release
+   command automatically. For upgrades, `prepare-release` migrates the
+   schema, checks for pending migrations, then runs
    `bin/rails fitness:backfill_routine_workouts` in a separate process.
    The task creates only missing links and workout snapshots, one transaction
    per routine session. It never creates results from old checkmarks.
    If interrupted, rerun the release command before resuming writes.
    Once linked sessions exist, keep the schema in place and fix forward.
    Rolling back would require every workout to have a template again.
-   Start the services,
-   check `/health` through the proxy and verify that an unauthenticated
-   `GET /api/v1/workout_sessions` returns 401.
-4. For a new installation, [provision the owner](../README.md#single-user-authentication)
-   once. Leave the personal journal empty. Use a separate database and simulator
-   for sample data. For an upgrade, keep the existing owner and token digests.
+   Start the services, check `/health` through the proxy and verify that
+   an unauthenticated `GET /api/v1/workout_sessions` returns 401.
+4. On a new installation, run `bin/rails fitness:provision_user` once in
+   the production API environment. Supply `FITNESS_USER_EMAIL` and
+   `FITNESS_USER_PASSWORD` through your host's secret configuration.
+   On upgrades, keep the existing owner and token digests.
 5. Roll out Rails before the iOS update. Sign in on both clients with the same
    email and password. The phone also needs the server's HTTPS address.
    Check that the existing phone can reopen offline. On a disposable client,
@@ -153,7 +138,7 @@ restore an older database merely to recover a login.
 
 Schedule full PostgreSQL dumps and retain pre-migration backups separately.
 Keep an encrypted, access-controlled copy that you can retrieve even if you
-lose the hosting account. Rehearse restores periodically, including on the Mac.
+lose the hosting account. Rehearse restores periodically on an isolated host.
 
 The [backup scripts](../deployment/backup/) use `pg_dump` and verify archives
 by restoring into a disposable database. If the managed database role cannot

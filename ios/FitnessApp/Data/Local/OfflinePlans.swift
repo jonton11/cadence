@@ -97,7 +97,21 @@ extension WorkoutTemplate {
                     calculatedNextLoadValue: prior?.calculatedNextLoadValue, progressionIncrement: row.progressionIncrement,
                     createdAt: prior?.createdAt ?? now, updatedAt: now)
                 let working: Double?
-                if let prior, row.startingLoadValue == prior.startingLoadValue && row.nextLoadValue == prior.nextLoadValue {
+                if let prior, prior.plannedSessionSets?.isEmpty == true {
+                    // A unit change invalidated the old targets. A rename or a
+                    // schedule edit must not bring the previous weights back.
+                    let start = row.startingLoadValue != prior.startingLoadValue ? row.startingLoadValue : nil
+                    let next = row.nextLoadValue != prior.nextLoadValue ? row.nextLoadValue : nil
+                    guard let replacement = next ?? start else {
+                        option.plannedSessionSets = []
+                        return option
+                    }
+                    option.startingLoadValue = start
+                    option.nextLoadValue = next
+                    option.calculatedNextLoadValue = nil
+                    if row.progressionIncrement == prior.progressionIncrement { option.progressionIncrement = nil }
+                    working = replacement
+                } else if let prior, row.startingLoadValue == prior.startingLoadValue && row.nextLoadValue == prior.nextLoadValue {
                     working = prior.plannedWorkingLoadValue
                 } else if let prior, prior.calculatedNextLoadValue != nil || prior.plannedWorkingLoadValue != prior.startingLoadValue {
                     working = row.nextLoadValue ?? prior.calculatedNextLoadValue ?? row.startingLoadValue

@@ -119,7 +119,15 @@ exercise. You can also finish the workout early from the workout menu.
 
 **Swap** is available whenever all sets of an exercise are blank, including
 warm-ups. If you tapped a rep count by mistake, clear it to get **Swap**
-back. Logged or skipped sets keep the exercise locked.
+back. Logged or skipped sets keep the exercise locked for swaps.
+
+Choose **… → Edit exercise** on the card to update the exercise library offline.
+For a finished card use the workout menu → **Edit finished exercise**. Notes
+such as seat and cable settings appear on the card. Changing **Track by**
+updates untouched exercises and future workouts. Once a set has been logged
+or skipped, the exercise keeps its original unit for this workout. Previous
+weights stay in history. Set a new starting weight in the workout plan to
+resume progression in the new unit.
 
 Pick a saved alternative or filter your library by muscle group and search. A library choice becomes
 a saved alternative on sync. The usual default stays in place next time.

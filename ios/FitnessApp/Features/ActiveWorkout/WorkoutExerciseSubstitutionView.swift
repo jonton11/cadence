@@ -84,7 +84,10 @@ struct WorkoutExerciseSubstitutionView: View {
                     let revision = LibrarySync.shared.revision
                     let remote = try await ExerciseAPIClient.live.listExercises()
                     var state = try LibrarySync.shared.snapshot()
-                    if revision == LibrarySync.shared.revision { state.refreshExercises(remote) }
+                    if revision == LibrarySync.shared.revision {
+                        state.refreshExercises(remote)
+                        try LibrarySync.shared.commit(state)
+                    }
                     exercises = state.exercises
                 } catch {
                     libraryUnavailable = true

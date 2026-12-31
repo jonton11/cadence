@@ -9,6 +9,7 @@ struct ActiveWorkoutView: View {
     @State private var isConfirmingSkip = false
     @State private var isShowingExerciseSwap = false
     @State private var isShowingNewExercise = false
+    @State private var edit: ActiveWorkoutViewModel.ExerciseEdit?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var completionCount = 0
     @State private var entry: SetEntry?
@@ -18,16 +19,18 @@ struct ActiveWorkoutView: View {
     init(
         session: WorkoutSession,
         workoutTemplate: WorkoutTemplate? = nil,
-        store: ActiveWorkoutStore = .live
+        store: ActiveWorkoutStore = .live,
+        library: LibrarySync = .shared
     ) {
         self.store = store
         _viewModel = StateObject(wrappedValue: ActiveWorkoutViewModel(
-            session: session, workoutTemplate: workoutTemplate, store: store
+            session: session, workoutTemplate: workoutTemplate, store: store, library: library
         ))
     }
 
     var body: some View {
-        WorkoutSheet(session: sessionDuringEntry ?? viewModel.session, store: store, onEntry: { selection in
+        WorkoutSheet(session: sessionDuringEntry ?? viewModel.session, store: store,
+                     definitions: viewModel.definitions, onEntry: { selection in
             // Keep the tapped row in place until the sheet has finished dismissing.
             sessionDuringEntry = viewModel.session
             entry = selection
@@ -105,7 +108,7 @@ struct ActiveWorkoutView: View {
             guard request == viewModel.session.id else { return }
             widgetRouter.repsRequestedFor = nil
             // Never replace an open edit or present a second workout over this one.
-            guard entry == nil, !isShowingExerciseSwap, !isShowingNewExercise,
+            guard entry == nil, edit == nil, !isShowingExerciseSwap, !isShowingNewExercise,
                   !isConfirmingSkip, !isConfirmingCancel,
                   let next = SetEntry.next(in: viewModel.session, history: store.recentWorkouts()) else { return }
             sessionDuringEntry = viewModel.session
@@ -129,6 +132,11 @@ struct ActiveWorkoutView: View {
                 }
                 if saved { Task { await viewModel.retryPendingSync() } }
                 return saved
+            }
+        }
+        .sheet(item: $edit) { edit in
+            ExerciseFormView(exercise: edit.original, conflict: edit.conflict, canChangeWorkoutUnit: edit.canChangeUnit) { form in
+                viewModel.saveExercise(form, edit: edit)
             }
         }
         .sheet(isPresented: $isShowingExerciseSwap) {
@@ -163,6 +171,7 @@ struct ActiveWorkoutView: View {
 
     @ViewBuilder
     private func exerciseActions(_ exercise: WorkoutSessionExercise) -> some View {
+        Button("Edit exercise", systemImage: "pencil") { edit = viewModel.editDetails(for: exercise) }
         Button {
             viewModel.selectExercise(exercise)
             isConfirmingSkip = true
@@ -181,6 +190,16 @@ struct ActiveWorkoutView: View {
         Menu {
             if let selected = viewModel.session.trainingOrder.first, selected.hasRemainingSets {
                 Section(selected.selectedExercise.name) { exerciseActions(selected) }
+            }
+            let finished = viewModel.session.trainingOrder.filter { !$0.hasRemainingSets }
+            if !finished.isEmpty {
+                Menu("Edit finished exercise", systemImage: "pencil") {
+                    ForEach(finished) { row in
+                        Button(viewModel.definitions[row.selectedExerciseID]?.name ?? row.selectedExercise.name) {
+                            edit = viewModel.editDetails(for: row)
+                        }
+                    }
+                }
             }
             Button {
                 Task { _ = await viewModel.finishWorkout() }
@@ -344,6 +363,7 @@ struct SessionProgress: View {
 struct WorkoutSheet<Header: View, Actions: View>: View {
     let session: WorkoutSession
     let store: ActiveWorkoutStore
+    var definitions: [UUID: Exercise] = [:]
     var routineItems: [RoutineSessionItem] = []
     var routineHistory: [RoutineSession]? = nil
     var toggle: ((UUID) -> Void)? = nil
@@ -373,6 +393,7 @@ struct WorkoutSheet<Header: View, Actions: View>: View {
                         let item = routineItems.first { $0.id == exercise.id }
                         ExerciseTable(
                             item: item, toggle: toggle,
+                            definition: definitions[exercise.selectedExerciseID],
                             exercise: exercise,
                             isCurrent: exercise.id == remaining.first?.id,
                             previous: (item?.targetMode == .duration ? seconds : reps)
@@ -408,6 +429,7 @@ struct WorkoutSheet<Header: View, Actions: View>: View {
 private struct ExerciseTable<Actions: View>: View {
     let item: RoutineSessionItem?
     let toggle: ((UUID) -> Void)?
+    let definition: Exercise?
     private var timed: Bool { item?.targetMode == .duration }
     private var measure: String { timed ? "Sec" : "Reps" }
     let exercise: WorkoutSessionExercise
@@ -432,12 +454,15 @@ private struct ExerciseTable<Actions: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(exercise.selectedExercise.name)
+                    Text(definition?.name ?? exercise.selectedExercise.name)
                         .font(.headline)
                         .foregroundStyle(FitnessPalette.ink)
                         .accessibilityAddTraits(.isHeader)
                     if let detail = item == nil ? resting : item?.notes {
                         Text(detail).font(.subheadline).foregroundStyle(FitnessPalette.muted)
+                    }
+                    if let notes = definition?.notes, !notes.isEmpty {
+                        Text(notes).font(.subheadline).foregroundStyle(FitnessPalette.muted)
                     }
                 }
                 Spacer(minLength: 0)

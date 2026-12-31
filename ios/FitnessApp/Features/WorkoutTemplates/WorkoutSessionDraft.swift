@@ -67,7 +67,7 @@ struct WorkoutSessionDraft {
                     ),
                     restSeconds: slot.restSeconds,
                     plannedWorkingLoadValue: option.plannedWorkingLoadValue,
-                    progressionIncrement: option.progressionIncrement,
+                    progressionIncrement: option.plannedSessionSets?.isEmpty == true ? nil : option.progressionIncrement,
                     status: .pending,
                     lockVersion: 0,
                     createdAt: timestamp,

@@ -161,6 +161,8 @@ final class WorkoutTemplatesViewModel: ObservableObject {
 
     func startWorkout(template: WorkoutTemplate) async -> WorkoutSession? {
         errorMessage = nil
+        // Today or Repeat can still hold a plan from before an in-workout edit.
+        let template = (try? configurationStore.load()?.templates.first { $0.id == template.id }) ?? template
 
         do {
             if let activeWorkoutState = try activeWorkoutStore.loadActive() {

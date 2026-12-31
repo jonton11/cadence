@@ -1,5 +1,34 @@
 import Foundation
 
+// Only fields owned by the routine participate in conflict detection. Exercise
+// metadata and server timestamps can change independently of the routine.
+struct RoutineDefinition: Encodable, Equatable {
+    struct Item: Encodable, Equatable {
+        let id: UUID
+        let exercise_id: UUID
+        let target_mode: RoutineTargetMode
+        let sets: Int?
+        let target_reps: Int?
+        let target_duration_seconds: Int?
+        let notes_override: String?
+    }
+    let name: String
+    let notes: String?
+    let items: [Item]
+    var lock_version: Int?
+
+    init(_ routine: Routine, version: Int? = nil) {
+        name = routine.name
+        notes = routine.notes
+        lock_version = version
+        items = routine.items.map {
+            Item(id: $0.id, exercise_id: $0.exerciseID, target_mode: $0.targetMode, sets: $0.sets,
+                 target_reps: $0.targetReps, target_duration_seconds: $0.targetDurationSeconds,
+                 notes_override: $0.notesOverride)
+        }
+    }
+}
+
 struct RoutineAPIClient {
     private static let listTimeout: TimeInterval = 8
     private var configuration: APIConfiguration
@@ -32,6 +61,24 @@ struct RoutineAPIClient {
         )
 
         return envelope.routines
+    }
+
+    func save(_ routine: Routine, creating: Bool) async throws -> Routine {
+        struct Save: Encodable {
+            let client_id: UUID
+            let routine: RoutineDefinition
+        }
+        struct Response: Decodable { let routine: Routine }
+        let payload = Save(client_id: routine.id, routine: RoutineDefinition(routine, version: creating ? nil : routine.lockVersion))
+        let result: Response
+        do {
+            result = try await request(path: "/api/v1/routines/offline", method: "POST", body: payload)
+        } catch RoutineAPIError.requestFailed(statusCode: 409) {
+            // A retry after a lost response can already be on the server.
+            result = try await request(path: "/api/v1/routines/\(routine.id.uuidString)", method: "GET", timeout: Self.listTimeout)
+        }
+        guard result.routine.id == routine.id, result.routine.archivedAt == nil else { throw RoutineAPIError.invalidResponse }
+        return result.routine
     }
 
     func rename(_ routine: Routine, to name: String) async throws -> Routine {
@@ -172,22 +219,56 @@ struct RoutineSessionStartPayload: Codable, Equatable {
     var routineID: UUID
     var startedAt: String
     var items: [RoutineSessionItemStartPayload]
+    var routineName: String?
 
     enum CodingKeys: String, CodingKey {
         case id
         case routineID = "routine_id"
         case startedAt = "started_at"
+        case routineName = "routine_name"
         case items
+    }
+}
+
+extension RoutineSessionStartPayload {
+    init?(snapshot: RoutineSession) {
+        guard let routineID = snapshot.routineID else { return nil }
+        var rows: [RoutineSessionItemStartPayload] = []
+        for item in snapshot.items {
+            guard let link = item.routineItemID, let exercise = item.exerciseID else { return nil }
+            rows.append(.init(id: item.id, routineItemID: link, exerciseID: exercise,
+                              exerciseName: item.exerciseName, targetMode: item.targetMode,
+                              sets: item.sets, targetReps: item.targetReps,
+                              targetDurationSeconds: item.targetDurationSeconds, notes: item.notes,
+                              loadType: item.loadType ?? item.setResults?.values.first?.unit))
+        }
+        self.init(id: snapshot.id, routineID: routineID, startedAt: snapshot.startedAt,
+                  items: rows, routineName: snapshot.routineName)
     }
 }
 
 struct RoutineSessionItemStartPayload: Codable, Equatable {
     var id: UUID
     var routineItemID: UUID
+    var exerciseID: UUID?
+    var exerciseName: String?
+    var targetMode: RoutineTargetMode?
+    var sets: Int?
+    var targetReps: Int?
+    var targetDurationSeconds: Int?
+    var notes: String?
+    var loadType: LoadType?
 
     enum CodingKeys: String, CodingKey {
         case id
         case routineItemID = "routine_item_id"
+        case exerciseID = "exercise_id"
+        case exerciseName = "exercise_name"
+        case targetMode = "target_mode"
+        case sets, notes
+        case targetReps = "target_reps"
+        case targetDurationSeconds = "target_duration_seconds"
+        case loadType = "load_type"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -195,6 +276,14 @@ struct RoutineSessionItemStartPayload: Codable, Equatable {
         try values.encode(id, forKey: .id)
         // Rails maps session item IDs by the literal PostgreSQL UUID string.
         try values.encode(routineItemID.uuidString.lowercased(), forKey: .routineItemID)
+        try values.encodeIfPresent(exerciseID, forKey: .exerciseID)
+        try values.encodeIfPresent(exerciseName, forKey: .exerciseName)
+        try values.encodeIfPresent(targetMode, forKey: .targetMode)
+        try values.encodeIfPresent(sets, forKey: .sets)
+        try values.encodeIfPresent(targetReps, forKey: .targetReps)
+        try values.encodeIfPresent(targetDurationSeconds, forKey: .targetDurationSeconds)
+        try values.encodeIfPresent(notes, forKey: .notes)
+        try values.encodeIfPresent(loadType, forKey: .loadType)
     }
 }
 

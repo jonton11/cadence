@@ -4,6 +4,7 @@ struct RoutinesView: View {
     @ObservedObject var viewModel: RoutinesViewModel
     @State private var presentedSession: RoutineSession?
     @State private var editing: Routine?
+    @State private var creating = false
     @State private var daily: DailyRoute?
 
     private var isEmpty: Bool {
@@ -12,11 +13,17 @@ struct RoutinesView: View {
 
     var body: some View {
         List {
-            ForEach(viewModel.nameConflicts) { routine in
-                Section("Choose a routine name") {
-                    Button("Keep iPhone · " + routine.name) { viewModel.resolveName(routine.id, keepLocal: true) }
-                    Button("Use Mac · " + (viewModel.serverName(routine.id) ?? "")) {
-                        viewModel.resolveName(routine.id, keepLocal: false)
+            ForEach(viewModel.conflictedRoutines) { routine in
+                if let remote = viewModel.conflict(routine.id) {
+                    Section {
+                        version("iPhone", routine)
+                        version("Mac", remote)
+                        Button("Keep iPhone version") { viewModel.resolveConflict(routine.id, keepLocal: true) }
+                        Button("Use Mac version") { viewModel.resolveConflict(routine.id, keepLocal: false) }
+                    } header: {
+                        Text(viewModel.hasStructureEdit(routine.id) ? "Choose a routine" : "Choose a routine name")
+                    } footer: {
+                        Text("Your logged sessions stay unchanged.")
                     }
                 }
             }
@@ -92,7 +99,7 @@ struct RoutinesView: View {
                     ContentUnavailableView(
                         "No Routines Yet",
                         systemImage: "checklist",
-                        description: Text("Create a routine from the web app to get started.")
+                        description: Text("Tap New to create your first routine.")
                     )
                     .allowsHitTesting(false)
                 } else {
@@ -102,6 +109,10 @@ struct RoutinesView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("New") { creating = true }
+                    .accessibilityLabel("Create routine")
+            }
             if viewModel.isLoading && (!isEmpty || viewModel.hasLoaded) {
                 ToolbarItem(placement: .primaryAction) {
                     ProgressView().accessibilityLabel("Updating routines")
@@ -120,9 +131,11 @@ struct RoutinesView: View {
         .sheet(item: $daily) { route in
             DailySheet(viewModel: viewModel, route: route)
         }
+        .sheet(isPresented: $creating) {
+            RoutineFormView(viewModel: viewModel, routine: nil)
+        }
         .sheet(item: $editing) { routine in
-            RenameRoutine(viewModel: viewModel, routine: routine, name: routine.name)
-                .presentationDetents([.medium, .large])
+            RoutineFormView(viewModel: viewModel, routine: routine)
         }
         .sheet(item: $presentedSession) { session in
             NavigationStack {
@@ -134,10 +147,24 @@ struct RoutinesView: View {
         }
     }
 
+    private func version(_ title: String, _ routine: Routine) -> some View {
+        DisclosureGroup(title + " · " + routine.name) {
+            if let notes = routine.notes { Text(notes) }
+            ForEach(routine.items) { item in
+                VStack(alignment: .leading) {
+                    Text(item.exercise.name)
+                    Text(item.sessionRow(id: item.id).targetSummary).foregroundStyle(.secondary)
+                    if let notes = item.notesOverride { Text(notes).foregroundStyle(.secondary) }
+                }
+            }
+        }
+    }
+
     private func options(_ routine: Routine) -> some View {
         let selected = viewModel.pinned?.id == routine.id
         return Menu {
-            Button("Rename", systemImage: "pencil") { editing = routine }
+            Button("Edit routine", systemImage: "pencil") { editing = routine }
+                .disabled(viewModel.conflict(routine.id) != nil)
             Button(selected ? "Remove from Today" : (viewModel.pinned == nil ? "Add to Today" : "Replace daily routine"),
                    systemImage: selected ? "calendar.badge.minus" : "calendar.badge.plus") {
                 viewModel.togglePin(routine)
@@ -247,51 +274,6 @@ struct DailySheet: View {
             return
         }
         started = viewModel.start(routine: latest)?.id
-    }
-}
-
-private struct RenameRoutine: View {
-    @Environment(\.dismiss) private var dismiss
-    let viewModel: RoutinesViewModel
-    let routine: Routine
-    @State var name: String
-    @State private var saving = false
-    @State private var error: String?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Routine name", text: $name)
-                        .focused($focused)
-                        .disabled(saving)
-                } footer: {
-                    Text(error ?? "Saves on this iPhone and syncs when connected. Past sessions keep their original name.")
-                }
-            }
-            .fitnessChrome()
-            .navigationTitle("Rename routine")
-            .navigationBarTitleDisplayMode(.inline)
-            .onAppear { focused = true }
-            .interactiveDismissDisabled(saving)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(saving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Saving…" : "Save") {
-                        saving = true
-                        Task {
-                            error = await viewModel.rename(routine, to: name)
-                            saving = false
-                            if error == nil { dismiss() }
-                        }
-                    }
-                    .disabled(saving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }
     }
 }
 

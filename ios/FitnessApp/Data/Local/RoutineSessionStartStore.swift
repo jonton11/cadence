@@ -54,6 +54,12 @@ struct RoutineJournal: Codable {
     // Optional for journals saved before offline renaming.
     var renamed: Set<UUID>?
     var conflicts: [UUID: Routine]?
+    // Optional so existing journals (including unsent renames) still decode.
+    var edited: Set<UUID>?
+    var created: Set<UUID>?
+
+    var pendingDefinitions: Set<UUID> { (edited ?? []).union(renamed ?? []) }
+    var hasPending: Bool { !pending.isEmpty || !pendingDefinitions.isEmpty }
 
     // Keep old records and queued writes intact. An untouched start from
     // a previous day must not take over today's shortcut after a refresh.

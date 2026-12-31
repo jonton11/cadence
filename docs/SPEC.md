@@ -1267,8 +1267,11 @@ both widgets say to open Cadence.
   finishes, including repeats of the same routine, without advancing the
   workout rotation. Retry in order per session on foreground or refresh.
   Retain conflicts on the phone and never transfer checks to a changed plan.
-- Rename a routine from the pencil on its row. Save its name and lock version
-  while connected. Preserve pending checklists, pinned IDs and past session names.
+- Create and edit routines offline from Workouts → Routines. Save the definition
+  and pending change together. Upload new exercises before the routine, then
+  replay starts using the original session targets and units. Routine edits
+  preserve pinned IDs, pending results and past sessions. Compare conflicting
+  versions before replacing either one.
 - Include pending and up to 25 recent local finishes in Routine History,
   deduplicated by session ID against server results.
 

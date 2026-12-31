@@ -137,7 +137,9 @@ Both lists work from the phone's cache while offline.
 
 Choose **Rename** from the routine menu even while offline. The name saves on
 this iPhone. If another edit conflicts when the Mac reconnects, choose the
-iPhone or Mac name in Routines. Past sessions keep their original name.
+iPhone or Mac name in Routines. Today and Routine History show the
+current name when the routine is available on this phone. Each session
+keeps its original name as a fallback.
 
 Open Cadence once while signed in and connected to download your routines.
 In **Workouts → Routines**, open the menu beside a routine and choose

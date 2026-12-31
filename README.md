@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence is a single-user training journal. Plan workouts and routines on the web, then log sets on your iPhone, even when the server is asleep.
+Cadence is a single-user training journal. Build workouts on the web or iPhone and plan routines on the web. Log sets on your iPhone even when the server is asleep.
 
 Both clients use the same Rails API. Rails calculates progression and the next session's targets. Once templates are cached, the iPhone can finish several workouts offline and sync them later. Until the next sync and template refresh, the phone uses the last downloaded targets.
 
@@ -18,7 +18,7 @@ During a workout, compare each set with **Last time** and tap the reps you did. 
 
 <img src="docs/screenshots/cadence-web.png" width="820" alt="Cadence web dashboard with the last synced workout, daily Health readings and nutrition totals">
 
-**Today** shows the last synced workout and daily Health and nutrition totals. Build templates with sets, substitutes and progression increments, or create a routine with a checklist. Use **History** to review logged sets and **Health** to explore trends.
+**Today** shows the last synced workout and daily Health and nutrition totals. Build templates with sets, substitutes and progression increments, or create a routine with checklists, reps, timed sets and optional loads. Use **History** to review logged sets and **Health** to explore trends.
 
 These screens use fictional training and health data.
 
@@ -60,7 +60,7 @@ The same Rails API backs the React web client and the SwiftUI Exercises tab.
 
 ## Workout Templates
 
-Workout templates can be created, edited, archived, and restored. Templates contain ordered slots with a default exercise, rest time, set prescription, starting/next load, and progression increment. The web client supports substitute configuration and slot reordering; the iOS Workouts tab supports basic online template and slot management.
+Workout templates can be created, edited, archived, and restored. Templates contain ordered slots with a default exercise, rest time, set prescription, starting/next load, and progression increment. Use the web editor to configure substitutes and reorder slots. On iPhone, create, edit and reorder workouts offline. You can start a newly saved workout before it syncs.
 
 ## API
 
@@ -101,7 +101,7 @@ Without Docker:
 ```sh
 cd api
 asdf exec bundle install
-asdf exec bundle exec rails db:prepare
+asdf exec bundle exec rails db:prepare fitness:backfill_routine_workouts
 asdf exec bundle exec rails test
 env RUBOCOP_CACHE_ROOT=tmp/rubocop_cache asdf exec bundle exec rubocop
 asdf exec bundle exec brakeman --no-pager

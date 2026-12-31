@@ -246,7 +246,7 @@ What the user actually did:
 
 ### Routine
 
-A recurring rehab/mobility/checklist-style group of exercises that does not inherently use progressive overload.
+An ordered group of exercises for repeated practice, such as rehab or mobility. Items can track completion, reps, time or optional loads.
 
 ### Activity
 
@@ -397,9 +397,9 @@ suggestion, exercise sequence, progression and history unchanged.
 
 On the web, use **Reorder workouts** on the unfiltered Active list and
 move rows up or down. On iPhone, tap **Reorder** and drag the handles.
-Cancel discards the draft. Saving requires a connection. The iPhone
-keeps the last confirmed list for offline training. Refresh to see an
-order saved on another device.
+Cancel discards the draft. The web editor saves the order to Rails.
+The iPhone saves the order locally and queues it for sync, including
+while offline. Refresh after sync to see changes from another device.
 
 A template has ordered slots.
 
@@ -848,23 +848,21 @@ target duration (optional)
 notes override (optional)
 ```
 
-### Routine principles
+### Recording a routine
 
-- progressive overload is not assumed;
-- emphasize form, mobility, consistency, and completion;
-- routine UI can behave like a checklist;
-- no routine-specific reminders. Completing a routine counts toward the daily check-in.
+Build routines on the web. On iPhone, a completion-only item takes one
+tap. For other items, log reps or seconds, add a load when relevant,
+and correct, clear or skip sets in the same grid used for workouts.
+Keep timed results separate from reps. Previous loads can carry forward
+per set without automatic progression.
 
-Example:
+Rails links each routine session to a workout session. Keep routine
+results in Routine History and exclude them from the workout rotation,
+workout history and progression. Preserve old checklist completions
+without inventing set results.
 
-```text
-Daily Rehab
-
-○ Hip rotations          3 × 10
-○ Pelvic tilts           3 × 10
-○ Dead bugs              3 × 8 / side
-○ Jefferson curls        2 × 10
-```
+Finishing a routine counts toward the daily check-in. There are no
+routine-specific reminders.
 
 ---
 
@@ -1157,7 +1155,7 @@ The tab order is **Home → Workouts → Exercises → History → Settings**.
   primary action beside the workout name when it fits.
   If setup is incomplete, link to the workout library.
 - The pinned routine section shows the routine pinned on this iPhone, if any.
-  Offer **Start** or **Resume** with checklist progress. Long-press to unpin.
+  Offer **Start** or **Resume** and show the result after a finish. Long-press to unpin.
   Omit this card when nothing is pinned.
 - With Health Sync enabled, group steps, last night's sleep and available
   active energy in **Health**. When available, add the latest weight in kg
@@ -1219,7 +1217,7 @@ workout leave the position alone. After a finish on this phone, the card
 shows the new next step while that completion is still queued. A queued
 completion never hides a newer active session.
 
-The routine card shows the pinned routine and, when a checklist is open,
+The routine card shows the pinned routine and, when a session is open,
 how many items are complete. Rename, unpin, archive, and completion follow
 the journal on the phone. With nothing pinned, the card says so.
 
@@ -1229,10 +1227,10 @@ review, and **Start** stays on the review screen. Tapping an active
 workout opens the reps sheet directly for the current pending set. Resolve
 the target again on the phone in case the widget is behind. Never overwrite
 an open entry. With no pending sets, open the workout for review and leave
-the final confirmation to the user. An in-progress pin opens that checklist. Any other routine
-tap opens the routine list. On a cold launch and in the foreground, Cadence
-checks the ids against the current local journal. A stale, signed-out, or
-unknown link does not open a workout or checklist. Closing that screen
+the final confirmation to the user. An in-progress pin opens that session.
+Any other routine tap opens the routine list. On a cold launch and in the foreground, Cadence
+checks the IDs against the current local journal. A stale, signed-out, or
+unknown link does not open a workout or routine. Closing that screen
 reloads Today from the phone, so a finish or a new session shows without
 leaving the app.
 
@@ -1245,30 +1243,25 @@ both widgets say to open Cadence.
 
 ### Workouts
 
-- Create a workout from Home or Workouts. Load the current exercise
-  library when the editor opens, including exercises added on the web.
-  Show saved exercises directly for selection. Offer **Create exercise**
-  here only when the server confirms the library is empty. If it fails
-  to load, show a retry action and preserve the draft.
+- Create a workout from Home or Workouts. Refresh exercises when the
+  editor opens. Offer **Create exercise** for an empty library and
+  **Add exercise** when offline.
 - Choose sets, reps and an optional starting weight for each selection.
   Use the exercise name as the initial label.
 - Keep advanced settings optional. Explain missing fields before saving.
   Preserve existing per-set targets when editing other fields.
-- Start, resume or edit saved workouts. Keep routines available for
-  mobility and rehab checklists. Load available routines and in-progress
-  checklists independently. Keep the last results visible during refresh
-  and offer a retry if the server is unreachable. Tap anywhere on a
-  checklist row to mark it complete or incomplete.
+- Start, resume or edit saved workouts. Load the routine library and
+  active sessions independently. Keep saved results available on failure.
 - Pin one routine from Workouts → Routines. Pinning another replaces it.
-  Clear a missing pin after a successful library refresh. Preserve it offline.
-- Download the library on sign-in and foreground refresh. After a first
-  download, start, resume, check, undo and finish without waiting for Rails.
-  Persist the checklist and queued writes together. Allow multiple offline
-  finishes, including repeats of the same routine, without advancing the
-  workout rotation. Retry in order per session on foreground or refresh.
-  Retain conflicts on the phone and never transfer checks to a changed plan.
-- Rename a routine from the pencil on its row. Save its name and lock version
-  while connected. Preserve pending checklists, pinned IDs and past session names.
+  Preserve the pin offline. Clear a missing pin after a successful refresh.
+- After the first download, start, resume, log, correct and finish routines
+  offline. Save each change with its queued write. Retry in order per
+  session. Keep conflicts on the phone and never transfer results to a
+  different plan. **Repeat** starts a separate session.
+- Choose **Rename** in the routine menu to save a name offline. Sync with
+  the original lock version. If the names conflict, let the owner choose
+  between them. Today and Routine History use the current library name
+  when available and fall back to the name recorded on the session.
 - Include pending and up to 25 recent local finishes in Routine History,
   deduplicated by session ID against server results.
 
@@ -1300,30 +1293,12 @@ both widgets say to open Cadence.
 
 ## 27. Web Priorities
 
-Primary web areas:
-
-```text
-Dashboard
-Workout Templates
-Exercise Library
-Workout History
-Historical Editing
-Progression / Analytics
-Health Overview
-Settings / Integrations
-```
-
-The web does not need to reproduce the exact gym-optimized set-entry experience.
-
-The web is optimized for:
-
-- overview;
-- bulk/easy editing;
-- template design;
-- exercise management;
-- historical review;
-- corrections;
-- analytics.
+After sign-in, **Today** shows the last synced workout and daily Health
+and nutrition totals. Manage exercises, workout templates and routines
+in **Exercises**, **Workouts** and **Routines**. Use **History** to review
+workouts and correct sets, **Activities** to log other movement, **Health**
+to review measurements and nutrition, and **Settings** for appearance.
+The iPhone handles set entry during training.
 
 ---
 
@@ -1346,41 +1321,27 @@ Follow conventional REST semantics.
 - timestamps serialized as ISO-8601 UTC
 - include `lock_version`/version data where conflict detection matters
 
-### Example resources
+### Resource workflows
 
-```text
-GET    /api/v1/exercises
-POST   /api/v1/exercises
-GET    /api/v1/exercises/:id
-PATCH  /api/v1/exercises/:id
+The [Rails routes](../api/config/routes.rb) define the supported methods
+and paths. The following paths are relative to `/api/v1`.
 
-GET    /api/v1/workout_templates
-POST   /api/v1/workout_templates
-PATCH  /api/v1/workout_templates/reorder
-GET    /api/v1/workout_templates/:id
-PATCH  /api/v1/workout_templates/:id
-
-POST   /api/v1/workout_sessions
-GET    /api/v1/workout_sessions/:id
-PATCH  /api/v1/workout_sessions/:id
-
-POST   /api/v1/workout_session_sets
-PATCH  /api/v1/workout_session_sets/:id
-
-GET    /api/v1/routines
-POST   /api/v1/routines
-
-GET    /api/v1/activities
-POST   /api/v1/activities
-
-GET    /api/v1/health_metrics
-POST   /api/v1/health_metrics
-POST   /api/v1/health_metrics/changes
-GET    /api/v1/health_metrics/daily?kind=steps&time_zone=America%2FVancouver
-GET    /api/v1/health_metrics/nutrition?time_zone=America%2FVancouver
-```
-
-Archive/restore should preferably be represented as ordinary state changes (e.g. `archived_at`) through PATCH rather than unnecessary RPC-style endpoints.
+- Sign in with `POST /session`, check with `GET /session` and sign out
+  with `DELETE /session`.
+- Manage `/exercises`, `/workout_templates` and `/routines`. Archive or
+  restore with `PATCH` on the record's `archived_at` field. The phone uses
+  `POST /exercises/offline` for creates and `POST /workout_templates/offline`
+  for plan saves. Reorder with `PATCH /workout_templates/reorder`.
+- Start a workout with `POST /workout_sessions`. Update an existing set
+  with `PATCH /workout_session_sets/:id` and swap with
+  `PATCH /workout_session_exercises/:id`. Finish or cancel with
+  `PATCH /workout_sessions/:id`.
+- Start with `POST /routine_sessions`, record checks or set results with
+  `PATCH /routine_session_items/:id` and finish with `PATCH /routine_sessions/:id`.
+- List or log other movement with `GET /activities` or `POST /activities`.
+- Upload HealthKit changes with `POST /health_metrics/changes`. Read
+  samples with `GET /health_metrics` and supply a time zone for
+  `GET /health_metrics/daily` and `GET /health_metrics/nutrition`.
 
 ### Validation error shape
 
@@ -1478,6 +1439,12 @@ Saving a set follows these steps.
 3. Retry sync separately so the network never delays confirmation.
 
 ### Sync outbox
+
+Save new exercises and edits on the phone. Upload exercises before the
+plans that reference them, and plans before sessions that use them.
+Keep client-generated IDs stable across retries. Save workout order
+locally with the versions needed to detect conflicting changes on Rails.
+Keep unresolved edits on the phone for review.
 
 Keep one active workout and retain any number of finished or canceled
 workouts awaiting sync. Persist a workout's snapshot and outstanding changes
@@ -1755,30 +1722,8 @@ Key rule:
 
 ## 38. Git and Commit Strategy
 
-The repository history must tell the story of the application being built.
-
-Do **not** create one giant:
-
-```text
-Initial commit
-```
-
-containing the entire generated system.
-
-Codex may structure commits itself, but it must commit incrementally as coherent work is completed.
-
-### Commit requirements
-
-Every commit must be:
-
-- atomic;
-- cohesive;
-- understandable in isolation;
-- easy to revert;
-- in a working state;
-- accompanied by relevant tests;
-- limited to one meaningful change;
-- free of unrelated refactors.
+Follow the [repository Git guidance](../AGENTS.md#git-hygiene).
+Keep each commit independently understandable, testable and easy to revert.
 
 ### Authorship
 
@@ -1797,35 +1742,6 @@ or any other AI/pairing attribution/trailer.
 Do not alter Git author identity to an AI/tool identity.
 
 If Git author identity is missing, stop before committing and require the user to configure their own Git identity.
-
-### Commit messages
-
-Use lightweight Conventional Commit-style prefixes:
-
-```text
-feat:
-fix:
-refactor:
-chore:
-docs:
-```
-
-Examples:
-
-```text
-chore: scaffold rails api
-chore: configure postgres and docker compose
-chore: scaffold react application
-chore: scaffold swiftui application
-feat: add exercise domain model
-feat: add exercise rest endpoints
-feat: add exercise library
-feat: add exercise archiving
-feat: add workout template slots
-feat: generate workout session from template
-fix: preserve manual progression override
-refactor: extract progression calculator
-```
 
 ### Tests and commits
 
@@ -2097,199 +2013,10 @@ ordering in this specification when older images differ.
 
 ---
 
-## 48. Suggested Implementation Order
+## 48. Implementation history
 
-The implementation should be incremental and usable as early as possible.
-
-### Phase 0 — Repository and infrastructure foundation
-
-Deliver:
-
-- monorepo;
-- Rails API scaffold;
-- React/Vite scaffold;
-- SwiftUI scaffold;
-- Docker Compose;
-- PostgreSQL;
-- basic Rails health endpoint;
-- CI lint/test/build;
-- no giant bootstrap commit.
-
-Acceptance:
-
-- each app builds;
-- Rails connects to Postgres;
-- web can call `/api/v1/health` in development;
-- CI passes.
-
-### Phase 1 — Exercise library
-
-Deliver:
-
-- exercise schema;
-- REST CRUD;
-- archive/restore;
-- React exercise library;
-- basic iOS exercise read/create/edit as needed;
-- load types;
-- notes/external URL;
-- tests.
-
-Acceptance:
-
-- create/edit/archive/restore exercise;
-- archived exercises disappear from normal selection;
-- data persists through Rails/Postgres.
-
-### Phase 2 — Workout templates
-
-Deliver:
-
-- templates;
-- ordered slots;
-- exercise options/substitutes;
-- prescriptions;
-- reorder UI;
-- rest time;
-- progression increment configuration.
-
-Acceptance:
-
-- build an Upper template manually from fresh exercises;
-- add/reorder slots;
-- configure default exercise/substitutes;
-- save/reload from both clients where relevant.
-
-### Phase 3 — Workout execution
-
-Deliver:
-
-- start session from template;
-- snapshot prescriptions;
-- local iPhone persistence;
-- active workout checklist;
-- out-of-order execution;
-- reps-first set logging;
-- editable load;
-- rest timer;
-- finish incomplete workout;
-- substitution.
-
-Acceptance:
-
-- workout can be completed with server unavailable;
-- user can jump between exercises;
-- saving a set is immediate;
-- incomplete session preserves correct states.
-
-### Phase 4 — Sync
-
-Deliver:
-
-- client UUIDs;
-- outbox/retry;
-- optimistic locking;
-- idempotent mutation replay;
-- pull of server configuration;
-- conflict handling.
-
-Acceptance:
-
-- multiple workouts logged offline survive relaunch and later sync exactly once;
-- a late response for one session preserves the current workout;
-- retries do not duplicate sets;
-- web template edit reaches phone;
-- active session snapshot is not mutated underneath the user.
-
-### Phase 5 — Progression
-
-Deliver:
-
-- progression state;
-- clear/not-clear calculation;
-- automatic next target;
-- manual override;
-- recalculation after historical edit.
-
-Acceptance:
-
-```text
-3×8 at 65 with target 5–8
-=> next target increases by configured increment
-
-8/7/6 at 65
-=> next target remains 65
-
-not performed
-=> target remains unchanged
-```
-
-Historical correction recomputes derived state without erasing explicit overrides.
-
-### Phase 6 — Routines and activities
-
-Deliver:
-
-- rehab routines;
-- checklist-style completion;
-- manual Basketball / Rest / Recovery / Other;
-- history.
-
-Acceptance:
-
-- user can create daily rehab routine;
-- routine does not force progression;
-- Basketball can be logged without set tracking.
-
-### Phase 7 — Suggested workout
-
-Deliver simple heuristic based on recency/focus tags.
-
-Acceptance:
-
-- suggestion is not a forced schedule;
-- recent Basketball can influence lower-body recency;
-- user can start any workout regardless of suggestion.
-
-### Phase 8 — HealthKit / Health overview
-
-Deliver:
-
-- explicit HealthKit permissions;
-- normalized sync to Rails;
-- basic health dashboard.
-
-Acceptance:
-
-- health permissions may be denied without affecting workouts;
-- selected metrics can be viewed on web after iPhone sync.
-
-### Phase 9 — Production deployment
-
-Deliver a reproducible reference deployment, a [portable hosting guide](DEPLOYMENT.md)
-and a tested backup, restore and manual failover procedure.
-
-Acceptance:
-
-- an operator can release an exact commit from `main` after CI passes;
-- a clean fork passes CI without production credentials or deployment access;
-- the production images build and run on AMD64 and ARM64;
-- a failed health check visibly fails the deployment;
-- services and private access recover after a restart;
-- clients can reach the installation remotely without any public API or
-  database endpoint;
-- the iPhone can finish offline, retry sync without duplicates and refresh
-  its next targets;
-- an independent backup restores successfully on a recovery host;
-- another operator can choose a different host without changing app code.
-
-### Post-MVE follow-up — Agent review evals
-
-After the MVE is complete and deployed, revisit agent review evals.
-
-Decide whether the lightweight review canaries should remain as documentation or
-graduate into a more structured eval system with reusable fixture patches,
-organic prompts, pass/fail criteria, and result records.
+The [original implementation plan](archive/initial-implementation-plan.md)
+records the initial milestones and acceptance criteria for historical reference.
 
 ---
 

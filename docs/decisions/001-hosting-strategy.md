@@ -1,8 +1,8 @@
-# 001. Keep Fitness portable across hosts
+# 001. Keep Cadence portable across hosts
 
 Keep SwiftUI and HealthKit on the iPhone, the editable React web app, and
 Rails with PostgreSQL. The [hosting requirements](../DEPLOYMENT.md) apply
-to any host. We deploy Fitness on the existing Mac and use Tailscale
+to any host. We deploy Cadence on the existing Mac and use Tailscale
 for private access. This keeps hosting costs down while preserving the
 full web editor. The server is available when the Mac is awake.
 
@@ -27,9 +27,10 @@ acknowledges them. A new workout can start using the last downloaded plan.
 History shows unsynced completions. The phone holds the only copy of
 unsent changes, so a longer gap increases what could be lost with the phone.
 
-With Rails on a sleeping Mac, web access, full history, template editing,
-Health uploads, and fresh progression targets wait. An internet connection
-on the phone alone cannot reach a sleeping server. When the Mac is awake,
+On iPhone, you can also create and edit exercises, create, edit and
+reorder workouts, and rename downloaded routines offline. Web access,
+full history, Health uploads and fresh progression targets wait for Rails.
+An internet connection on the phone alone cannot reach a sleeping server. When the Mac is awake,
 refresh Workouts to send pending changes and fetch current plans. Changes
 to a template leave a workout already in progress intact.
 

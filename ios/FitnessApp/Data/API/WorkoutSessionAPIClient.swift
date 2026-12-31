@@ -42,21 +42,6 @@ struct WorkoutSessionAPIClient {
         )
     }
 
-    func startWorkoutSession(templateID: UUID, startedAt: String? = nil) async throws -> WorkoutSession {
-        let envelope: WorkoutSessionEnvelope = try await request(
-            path: "/api/v1/workout_sessions",
-            method: "POST",
-            body: WorkoutSessionRequestEnvelope(
-                workoutSession: WorkoutSessionStartPayload(
-                    workoutTemplateID: templateID,
-                    startedAt: startedAt
-                )
-            )
-        )
-
-        return envelope.workoutSession
-    }
-
     func createWorkoutSession(payload: WorkoutSessionCreatePayload) async throws -> WorkoutSession {
         let envelope: WorkoutSessionEnvelope = try await request(
             path: "/api/v1/workout_sessions",
@@ -155,16 +140,6 @@ struct WorkoutSessionPage: Equatable {
 
     var hasNextPage: Bool {
         !sessions.isEmpty && nextOffset < total
-    }
-}
-
-struct WorkoutSessionStartPayload: Codable, Equatable {
-    var workoutTemplateID: UUID
-    var startedAt: String?
-
-    enum CodingKeys: String, CodingKey {
-        case workoutTemplateID = "workout_template_id"
-        case startedAt = "started_at"
     }
 }
 

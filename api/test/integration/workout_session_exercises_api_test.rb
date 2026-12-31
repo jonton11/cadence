@@ -1,6 +1,80 @@
 require "test_helper"
 
 class WorkoutSessionExercisesApiTest < AuthenticatedApiTest
+  test "corrects a pending exercise without reusing weights from the previous unit" do
+    row = start_session.exercises.first
+    option = row.workout_template_exercise_option
+    original = option.starting_load_value
+    incline_press.update!(load_type: "machine_stack")
+    assert_equal original, option.reload.starting_load_value
+    assert_nil option.planned_working_load_value
+    assert_equal "lb", row.reload.selected_exercise_load_type
+
+    patch "/api/v1/workout_session_exercises/#{row.id}", params: {
+      workout_session_exercise: { workout_template_exercise_option_id: option.id,
+                                  selected_exercise_load_type: "machine_stack", lock_version: row.lock_version }
+    }
+    assert_response :success
+    assert_equal "machine_stack", row.reload.selected_exercise_load_type
+    assert_nil row.planned_working_load_value
+    assert_nil row.progression_increment
+    assert row.workout_session_sets.all? { |set| set.planned_load_value.nil? }
+
+    get "/api/v1/workout_templates/#{template.id}"
+    assert_response :success
+    future = response.parsed_body.dig("workout_template", "slots", 0, "exercise_options", 0)
+    assert_nil future.fetch("planned_working_load_value")
+    assert_empty future.fetch("planned_session_sets")
+    assert_equal "machine_stack", future.dig("exercise", "load_type")
+    option.update!(starting_load_value: 4)
+    assert_equal 4, option.reload.planned_working_load_value
+  end
+
+  test "an invalid unit leaves the original exercise and sets untouched" do
+    row = start_session.exercises.first
+    before = row.attributes
+    sets = row.workout_session_sets.map(&:attributes)
+    patch "/api/v1/workout_session_exercises/#{row.id}", params: {
+      workout_session_exercise: { workout_template_exercise_option_id: substitute_option.id,
+                                  selected_exercise_load_type: "unknown", lock_version: row.lock_version }
+    }
+    assert_response :unprocessable_content
+    assert_equal before, row.reload.attributes
+    assert_equal sets, row.workout_session_sets.map(&:attributes)
+  end
+
+  test "an offline swap preserves its logged unit even if the definition changes before replay" do
+    row = start_session.exercises.first
+    smith_press.update!(load_type: "machine_stack")
+    patch "/api/v1/workout_session_exercises/#{row.id}", params: {
+      workout_session_exercise: { workout_template_exercise_option_id: substitute_option.id,
+                                  selected_exercise_load_type: "lb", lock_version: row.lock_version }
+    }
+    assert_response :success
+    assert_equal "lb", row.reload.selected_exercise_load_type
+    assert_nil row.planned_working_load_value
+    assert_equal "machine_stack", smith_press.reload.load_type
+  end
+
+  test "changing the definition leaves finished results intact and isolates progression" do
+    row = start_session.exercises.first
+    set = row.workout_session_sets.last
+    set.update!(actual_reps: 8, actual_load_value: 60, completion_state: "completed", completed_at: Time.current)
+    start_session.update!(status: "completed", completed_at: Time.current)
+    before = set.attributes
+    incline_press.update!(name: "Machine Press", load_type: "machine_stack")
+    option = row.workout_template_exercise_option.reload
+    assert_equal "lb", row.reload.selected_exercise_load_type
+    assert_equal "Incline Dumbbell Press", row.selected_exercise_name
+    assert_equal before, set.reload.attributes
+    next_row = WorkoutSessions::Start.call(workout_template: template.reload).exercises.first
+    assert_equal "machine_stack", next_row.selected_exercise_load_type
+    assert next_row.workout_session_sets.all? { |s| s.planned_load_value.nil? }
+    option.update!(starting_load_value: 3)
+    Progression::RecalculateFromHistory.call(workout_template_exercise_option: option)
+    assert_equal 3, option.reload.planned_working_load_value
+  end
+
   test "substitutes a pending session exercise and recalculates planned loads" do
     session_exercise = start_session.exercises.first
     warmup, working = session_exercise.workout_session_sets.to_a

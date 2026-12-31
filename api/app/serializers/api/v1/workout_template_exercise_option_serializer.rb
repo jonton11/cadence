@@ -41,6 +41,8 @@ module Api
       end
 
       def planned_session_sets(planned_working_load_value)
+        return [] unless record.targets_match?
+
         record.workout_template_slot.set_prescriptions.sort_by(&:position).map do |prescription|
           {
             workout_template_set_prescription_id: prescription.id,

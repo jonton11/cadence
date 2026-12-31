@@ -66,9 +66,9 @@ module WorkoutSessionExercises
         workout_template_exercise_option: exercise_option,
         selected_exercise:,
         selected_exercise_name: selected_exercise.name,
-        selected_exercise_load_type: selected_exercise.load_type,
+        selected_exercise_load_type: snapshot_unit,
         planned_working_load_value:,
-        progression_increment: exercise_option.progression_increment,
+        progression_increment: compatible_targets? ? exercise_option.progression_increment : nil,
         lock_version: attributes[:lock_version]
       )
     end
@@ -81,11 +81,24 @@ module WorkoutSessionExercises
       end
     end
 
+    # A phone can finish offline and edit the definition again before replay.
+    def snapshot_unit
+      attributes.fetch(:selected_exercise_load_type, exercise_option.exercise.load_type)
+    end
+
+    def compatible_targets?
+      snapshot_unit == exercise_option.exercise.load_type && exercise_option.targets_match?
+    end
+
     def planned_working_load_value
+      return unless compatible_targets?
+
       @planned_working_load_value ||= exercise_option.planned_working_load_value
     end
 
     def planned_load_for(workout_session_set)
+      return unless compatible_targets?
+
       case workout_session_set.load_strategy
       when "working_load"
         planned_working_load_value

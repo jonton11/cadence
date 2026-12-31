@@ -36,6 +36,7 @@ module Api
       def workout_session_exercise_params
         @workout_session_exercise_params ||= params.require(:workout_session_exercise).permit(
           :workout_template_exercise_option_id,
+          :selected_exercise_load_type,
           :lock_version
         )
       end

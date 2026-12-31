@@ -1,6 +1,8 @@
+import { ApiRequestError, createJsonRequest } from './request'
+
 export type WorkoutTemplateStatus = 'active' | 'archived' | 'all'
 
-export type ExerciseSummary = {
+type ExerciseSummary = {
   id: string
   name: string
   primary_muscle_group: string
@@ -8,7 +10,7 @@ export type ExerciseSummary = {
   archived_at: string | null
 }
 
-export type WorkoutTemplateExerciseOption = {
+type WorkoutTemplateExerciseOption = {
   id: string
   position: number
   exercise_id: string
@@ -22,7 +24,7 @@ export type WorkoutTemplateExerciseOption = {
   updated_at: string
 }
 
-export type WorkoutTemplateSetPrescription = {
+type WorkoutTemplateSetPrescription = {
   id: string
   position: number
   set_type: 'warmup' | 'working'
@@ -39,7 +41,7 @@ export type WorkoutTemplateSetPrescription = {
   updated_at: string
 }
 
-export type WorkoutTemplateSlot = {
+type WorkoutTemplateSlot = {
   id: string
   position: number
   label: string
@@ -74,7 +76,7 @@ export type WorkoutTemplatePayload = {
   slots?: WorkoutTemplateSlotPayload[]
 }
 
-export type WorkoutTemplateSlotPayload = {
+type WorkoutTemplateSlotPayload = {
   id?: string
   position: number
   label: string
@@ -85,7 +87,7 @@ export type WorkoutTemplateSlotPayload = {
   set_prescriptions: WorkoutTemplateSetPrescriptionPayload[]
 }
 
-export type WorkoutTemplateExerciseOptionPayload = {
+type WorkoutTemplateExerciseOptionPayload = {
   id?: string
   position: number
   exercise_id: string
@@ -94,7 +96,7 @@ export type WorkoutTemplateExerciseOptionPayload = {
   progression_increment: number | null
 }
 
-export type WorkoutTemplateSetPrescriptionPayload = {
+type WorkoutTemplateSetPrescriptionPayload = {
   id?: string
   position: number
   set_type: 'warmup' | 'working'
@@ -109,12 +111,6 @@ export type WorkoutTemplateSetPrescriptionPayload = {
   load_value: number | null
 }
 
-export type ApiError = {
-  field: string
-  code: string
-  message: string
-}
-
 type WorkoutTemplateListResponse = {
   workout_templates: WorkoutTemplate[]
 }
@@ -123,9 +119,9 @@ type WorkoutTemplateResponse = {
   workout_template: WorkoutTemplate
 }
 
-type ErrorResponse = {
-  errors: ApiError[]
-}
+export class WorkoutTemplateApiError extends ApiRequestError {}
+
+const fetchJson = createJsonRequest('Workout template', WorkoutTemplateApiError)
 
 export async function listWorkoutTemplates(
   query: string,
@@ -189,38 +185,4 @@ export async function updateWorkoutTemplate(
   )
 
   return response.workout_template
-}
-
-async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-  })
-
-  if (!response.ok) {
-    const body = (await response
-      .json()
-      .catch(() => null)) as ErrorResponse | null
-
-    if (body?.errors?.length) {
-      throw new WorkoutTemplateApiError(body.errors)
-    }
-
-    throw new Error(`Workout template request failed with ${response.status}`)
-  }
-
-  return (await response.json()) as T
-}
-
-export class WorkoutTemplateApiError extends Error {
-  readonly errors: ApiError[]
-
-  constructor(errors: ApiError[]) {
-    super(errors.map((error) => error.message).join(', '))
-    this.errors = errors
-  }
 }

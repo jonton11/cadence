@@ -1,3 +1,5 @@
+import { ApiRequestError, createJsonRequest } from './request'
+
 export const activityKinds = [
   'rest_day',
   'basketball',
@@ -28,17 +30,11 @@ export type ActivityPayload = {
   focus_tags: string[]
 }
 
-export type ActivityPage = {
+type ActivityPage = {
   activities: Activity[]
   limit: number
   offset: number
   total: number
-}
-
-export type ApiError = {
-  field: string
-  code: string
-  message: string
 }
 
 type ActivityListResponse = {
@@ -54,9 +50,9 @@ type ActivityResponse = {
   activity: Activity
 }
 
-type ErrorResponse = {
-  errors: ApiError[]
-}
+export class ActivityApiError extends ApiRequestError {}
+
+const fetchJson = createJsonRequest('Activity', ActivityApiError)
 
 export async function listActivities(
   offset = 0,
@@ -82,38 +78,4 @@ export async function createActivity(
   })
 
   return response.activity
-}
-
-async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-  })
-
-  if (!response.ok) {
-    const body = (await response
-      .json()
-      .catch(() => null)) as ErrorResponse | null
-
-    if (body?.errors?.length) {
-      throw new ActivityApiError(body.errors)
-    }
-
-    throw new Error(`Activity request failed with ${response.status}`)
-  }
-
-  return (await response.json()) as T
-}
-
-export class ActivityApiError extends Error {
-  readonly errors: ApiError[]
-
-  constructor(errors: ApiError[]) {
-    super(errors.map((error) => error.message).join(', '))
-    this.errors = errors
-  }
 }

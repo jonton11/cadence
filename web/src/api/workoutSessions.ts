@@ -1,11 +1,13 @@
-export type WorkoutSessionStatus = 'active' | 'completed' | 'canceled'
+import { ApiRequestError, createJsonRequest } from './request'
 
-export type WorkoutSessionExerciseStatus = 'pending' | 'completed' | 'skipped'
+type WorkoutSessionStatus = 'active' | 'completed' | 'canceled'
+
+type WorkoutSessionExerciseStatus = 'pending' | 'completed' | 'skipped'
 
 export type WorkoutSessionSetCompletionState =
   'pending' | 'completed' | 'attempted_but_target_not_met' | 'not_performed'
 
-export type WorkoutSessionExerciseSummary = {
+type WorkoutSessionExerciseSummary = {
   id: string
   name: string
   load_type: string
@@ -74,12 +76,6 @@ export type WorkoutSessionSetPayload = {
   lock_version: number
 }
 
-export type ApiError = {
-  field: string
-  code: string
-  message: string
-}
-
 type WorkoutSessionListResponse = {
   workout_sessions: WorkoutSession[]
 }
@@ -88,9 +84,9 @@ type WorkoutSessionSetResponse = {
   workout_session_set: WorkoutSessionSet
 }
 
-type ErrorResponse = {
-  errors: ApiError[]
-}
+export class WorkoutSessionApiError extends ApiRequestError {}
+
+const fetchJson = createJsonRequest('Workout session', WorkoutSessionApiError)
 
 export async function listWorkoutSessions(
   status: WorkoutSessionStatus | 'all' = 'completed',
@@ -118,38 +114,4 @@ export async function updateWorkoutSessionSet(
   )
 
   return response.workout_session_set
-}
-
-async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-  })
-
-  if (!response.ok) {
-    const body = (await response
-      .json()
-      .catch(() => null)) as ErrorResponse | null
-
-    if (body?.errors?.length) {
-      throw new WorkoutSessionApiError(body.errors)
-    }
-
-    throw new Error(`Workout session request failed with ${response.status}`)
-  }
-
-  return (await response.json()) as T
-}
-
-export class WorkoutSessionApiError extends Error {
-  readonly errors: ApiError[]
-
-  constructor(errors: ApiError[]) {
-    super(errors.map((error) => error.message).join(', '))
-    this.errors = errors
-  }
 }

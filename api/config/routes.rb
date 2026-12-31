@@ -14,7 +14,9 @@ Rails.application.routes.draw do
         get :nutrition, on: :collection
         post :changes, on: :collection
       end
-      resources :routines, only: %i[index show create update]
+      resources :routines, only: %i[index show create update] do
+        post :offline, on: :collection
+      end
       resources :routine_sessions, only: %i[index show create update]
       resources :routine_session_items, only: %i[update]
       resources :workout_templates, only: %i[index show create update] do

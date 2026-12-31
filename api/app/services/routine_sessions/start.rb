@@ -8,7 +8,7 @@ module RoutineSessions
 
     def initialize(routine:, attributes:)
       @routine = routine
-      @attributes = attributes.to_h.symbolize_keys
+      @attributes = attributes.to_h.deep_symbolize_keys
     end
 
     def call
@@ -29,12 +29,44 @@ module RoutineSessions
       RoutineSession.create!(
         id: attributes[:id],
         routine:,
-        routine_name: routine.name,
+        routine_name: attributes.fetch(:routine_name, routine.name),
         started_at: attributes[:started_at]
       ).tap do |routine_session|
-        routine.items.each { |item| create_session_item!(routine_session, item) }
-        AttachWorkout.call(routine_session)
+        if attributes.key?(:routine_name)
+          create_snapshot!(routine_session)
+        else
+          routine.items.each { |item| create_session_item!(routine_session, item) }
+          AttachWorkout.call(routine_session)
+        end
       end
+    end
+
+    # The routine may have changed between logging offline and uploading.
+    # Link surviving items only. Session results always use the original targets.
+    def create_snapshot!(session)
+      rows = Array(attributes[:items])
+      ids = rows.map { |row| RoutineSessionItem.type_for_attribute("id").cast(row[:id]) }
+      unless ids.any? && ids.all? && ids.uniq.size == ids.size
+        session.errors.add(:items, :invalid)
+        raise ActiveRecord::RecordInvalid, session
+      end
+      exercises = Exercise.where(id: rows.pluck(:exercise_id)).index_by(&:id)
+      links = routine.items.index_by(&:id)
+      units = {}
+      rows.each_with_index do |row, index|
+        exercise = exercises[row[:exercise_id].to_s.downcase]
+        link = links[row[:routine_item_id].to_s.downcase]
+        unless exercise
+          session.errors.add(:items, :invalid)
+          raise ActiveRecord::RecordInvalid, session
+        end
+        item = session.items.create!(
+          row.slice(:id, :exercise_name, :target_mode, :sets, :target_reps, :target_duration_seconds, :notes)
+             .merge(position: index + 1, exercise:, routine_item: link&.exercise_id == exercise.id ? link : nil)
+        )
+        units[item.id] = row[:load_type] || exercise.load_type
+      end
+      AttachWorkout.call(session, units:)
     end
 
     def create_session_item!(routine_session, routine_item)

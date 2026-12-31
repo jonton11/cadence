@@ -1,6 +1,57 @@
 require "test_helper"
 
 class RoutinesApiTest < AuthenticatedApiTest
+  test "offline saves retain client IDs and reject duplicate and stale writes" do
+    id = SecureRandom.uuid
+    payload = routine_payload.merge(client_id: id)
+    items = payload[:routine][:items]
+    items.each { |item| item[:id] = SecureRandom.uuid }
+    post "/api/v1/routines/offline", params: payload, as: :json
+    assert_response :success
+    routine = Routine.find(id)
+    assert_equal items.pluck(:id), routine.items.ids
+    post "/api/v1/routines/offline", params: payload, as: :json
+    assert_response :conflict
+
+    # Insert two items before the old ones and clear optional fields.
+    payload[:routine].delete(:notes)
+    payload[:routine][:lock_version] = 0
+    items.last.replace(item_payload(dead_bug, id: items.last[:id], target_mode: "duration", target_duration_seconds: 30))
+    2.times { items.unshift(item_payload(dead_bug, id: SecureRandom.uuid, target_mode: "completion_only")) }
+    post "/api/v1/routines/offline", params: payload, as: :json
+    assert_response :success
+    assert_nil routine.reload.notes
+    assert_equal items.pluck(:id), routine.items.ids
+    assert_nil routine.items.last.target_reps
+    assert_nil routine.items.last.notes_override
+    assert_equal 1, routine.lock_version
+
+    payload[:routine][:lock_version] = 1
+    items.reverse!
+    post "/api/v1/routines/offline", params: payload, as: :json
+    assert_response :success
+    assert_equal 2, routine.reload.lock_version
+    items.pop
+    post "/api/v1/routines/offline", params: payload, as: :json
+    assert_response :conflict
+    assert_equal 4, routine.items.count
+  end
+
+  test "rejects duplicate or foreign item IDs without replacing another routine" do
+    source = create_routine(name: "First")
+    target = create_routine(name: "Second")
+    item = item_payload(dead_bug, id: source.items.first.id, target_mode: "completion_only")
+    payload = { client_id: target.id, routine: { name: "Changed", lock_version: 0, items: [ item, item ] } }
+    post "/api/v1/routines/offline", params: payload, as: :json
+    assert_response :unprocessable_content
+    payload[:routine][:items].pop
+    post "/api/v1/routines/offline", params: payload, as: :json
+    assert_response :conflict
+    assert_equal "Second", target.reload.name
+    assert_equal 2, source.items.count
+    assert_equal 2, target.items.count
+  end
+
   test "lists active routines with pagination metadata" do
     create_routine(name: "Daily Rehab")
     create_routine(name: "Archived Mobility", archived_at: Time.current)

@@ -1,6 +1,68 @@
 require "test_helper"
 
 class RoutineSessionsApiTest < AuthenticatedApiTest
+  test "an offline start retains removed exercises, units and targets after a later edit" do
+    routine = create_routine
+    item = routine.items.last
+    payload = start_payload(routine)
+    row_id = SecureRandom.uuid
+    payload[:routine_session].merge!(routine_name: routine.name, items: [
+      { id: row_id, routine_item_id: item.id, exercise_id: item.exercise_id, exercise_name: "Dead Bug",
+        load_type: "lb", target_mode: "reps", sets: 1, target_reps: 8, notes: "Each side" }
+    ])
+    item.exercise.update!(load_type: "machine_stack")
+    item.destroy!
+    routine.update!(name: "New name")
+    post "/api/v1/routine_sessions", params: payload, as: :json
+    assert_response :created
+    row = RoutineSessionItem.find(row_id)
+    assert_equal "lb", response.parsed_body.dig("routine_session", "items", 0, "load_type")
+    assert_nil row.routine_item_id
+    assert_equal "Daily Rehab", row.routine_session.routine_name
+    assert_equal 8, row.target_reps
+    assert_equal "Each side", row.notes
+    assert_equal "lb", row.workout_session_exercise.selected_exercise_load_type
+    result = { "1" => { "unit" => "lb", "load" => 15, "value" => 0 } }
+    patch "/api/v1/routine_session_items/#{row_id}", params: {
+      routine_session_item: { completed: true, set_results: result, lock_version: 0 }
+    }, as: :json
+    assert_response :success
+    assert_equal result, row.reload.set_results
+  end
+
+  test "invalid snapshot rolls back the whole routine start" do
+    routine = create_routine
+    payload = start_payload(routine)
+    payload[:routine_session][:routine_name] = routine.name
+    payload[:routine_session][:items].each_with_index do |row, index|
+      row.merge!(id: SecureRandom.uuid, exercise_id: routine.items[index].exercise_id,
+                 exercise_name: "Stretch", load_type: "none", target_mode: "duration")
+    end
+    payload[:routine_session][:items].last[:exercise_id] = SecureRandom.uuid
+    assert_no_difference [ -> { RoutineSession.count }, -> { RoutineSessionItem.count }, -> { WorkoutSession.count } ] do
+      post "/api/v1/routine_sessions", params: payload, as: :json
+    end
+    assert_response :unprocessable_content
+  end
+
+  test "removing a planned movement preserves saved results and queued edit versions" do
+    session = start_session
+    row = session.items.last
+    result = { "1" => { "unit" => "lb", "load" => 25, "value" => 6 } }
+    patch "/api/v1/routine_session_items/#{row.id}", params: {
+      routine_session_item: { completed: false, set_results: result, lock_version: 0 }
+    }, as: :json
+    assert_response :success
+    version = row.reload.lock_version
+    patch "/api/v1/routines/#{session.routine_id}", params: {
+      routine: { lock_version: 0, items: [ { id: session.items.first.routine_item_id } ] }
+    }, as: :json
+    assert_response :success
+    assert_nil row.reload.routine_item_id
+    assert_equal version, row.lock_version
+    assert_equal result, row.set_results
+  end
+
   test "starts a routine session from a client-generated snapshot" do
     routine = create_routine
     session_id = SecureRandom.uuid

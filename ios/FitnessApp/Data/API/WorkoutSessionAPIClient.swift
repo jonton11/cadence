@@ -257,10 +257,12 @@ struct WorkoutSessionSetUpdatePayload: Codable, Equatable {
 struct WorkoutSessionExerciseUpdatePayload: Codable, Equatable {
     var workoutTemplateExerciseOptionID: UUID
     var lockVersion: Int
+    var selectedExerciseLoadType: LoadType?
 
     enum CodingKeys: String, CodingKey {
         case workoutTemplateExerciseOptionID = "workout_template_exercise_option_id"
         case lockVersion = "lock_version"
+        case selectedExerciseLoadType = "selected_exercise_load_type"
     }
 }
 

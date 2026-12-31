@@ -3,6 +3,7 @@ import Foundation
 struct WorkoutConfigurationStore: Sendable {
     var load: @Sendable () throws -> WorkoutConfigurationSnapshot?
     var save: @Sendable (WorkoutConfigurationSnapshot) throws -> Void
+    private var database: FitnessLocalDatabase?
 
     static let live = WorkoutConfigurationStore(database: .shared)
 
@@ -15,6 +16,7 @@ struct WorkoutConfigurationStore: Sendable {
     }
 
     init(database: FitnessLocalDatabase) {
+        self.database = database
         load = {
             guard let data = try database.data(forKey: WorkoutConfigurationSnapshot.storageKey) else {
                 return nil
@@ -27,6 +29,15 @@ struct WorkoutConfigurationStore: Sendable {
                 forKey: WorkoutConfigurationSnapshot.storageKey
             )
         }
+    }
+
+    // Never persist a new unit without also queuing the corresponding session snapshot.
+    func save(_ library: WorkoutConfigurationSnapshot, with workout: ActiveWorkoutState) throws {
+        guard let database else { throw CocoaError(.fileWriteUnknown) }
+        try database.save([
+            WorkoutConfigurationSnapshot.storageKey: JSONEncoder().encode(library),
+            ActiveWorkoutStore.key(workout.session.id): JSONEncoder().encode(workout)
+        ])
     }
 }
 

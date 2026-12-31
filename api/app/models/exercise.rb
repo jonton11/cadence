@@ -11,12 +11,22 @@ class Exercise < ApplicationRecord
   ].freeze
 
   before_validation :normalize_fields
+  before_update :preserve_target_units, if: :will_save_change_to_load_type?
 
   validates :name, presence: true
   validates :load_type, presence: true, inclusion: { in: LOAD_TYPES }
   validates :external_url, format: URI::DEFAULT_PARSER.make_regexp(%w[http https]), allow_blank: true
 
   private
+
+  # Existing plans inherit the exercise unit until it changes. Remember the
+  # original unit without rewriting prescriptions or historical sessions.
+  def preserve_target_units
+    # Copy only the persisted, database-checked unit. No targets change, so
+    # option validation and target-edit callbacks are unnecessary.
+    options = WorkoutTemplateExerciseOption.where(exercise: self, target_load_type: nil)
+    options.update_all(target_load_type: load_type_in_database) # rubocop:disable Rails/SkipsModelValidations
+  end
 
   def normalize_fields
     self.name = name.to_s.strip.presence

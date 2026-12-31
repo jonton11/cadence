@@ -5,6 +5,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
     @Published private(set) var session: WorkoutSession
     @Published private(set) var workoutTemplate: WorkoutTemplate?
     @Published private(set) var selectedExerciseID: UUID?
+    @Published private(set) var definitions: [UUID: Exercise] = [:]
     @Published var errorMessage: String?
     @Published private var rest: WorkoutRest?
     var restEndsAt: Date? { rest?.endsAt }
@@ -101,6 +102,10 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
         rest = store.rest(for: self.session, at: now())
         selectedExerciseID = self.session.exercises.sortedByPosition.first?.id
+        if self.session.status == .active, let records = try? library.snapshot().exercises {
+            let ids = Set(self.session.exercises.map(\.selectedExerciseID))
+            for record in records where ids.contains(record.id) { definitions[record.id] = record }
+        }
     }
 
     var selectedExercise: WorkoutSessionExercise? {
@@ -162,6 +167,69 @@ final class ActiveWorkoutViewModel: ObservableObject {
 
     func selectExercise(_ exercise: WorkoutSessionExercise) {
         selectedExerciseID = exercise.id
+    }
+
+    struct ExerciseEdit: Identifiable {
+        let id: UUID
+        let original: Exercise
+        let conflict: Exercise?
+        let canChangeUnit: Bool
+    }
+
+    func editDetails(for row: WorkoutSessionExercise) -> ExerciseEdit? {
+        guard let state = try? library.snapshot(),
+              let record = state.exercises.first(where: { $0.id == row.selectedExerciseID && $0.archivedAt == nil }) else {
+            errorMessage = "Refresh Exercises when connected to load the full exercise details."
+            return nil
+        }
+        let conflict = state.exerciseChanges?.first { $0.exercise.id == record.id }?.conflict
+        return ExerciseEdit(id: row.id, original: record, conflict: conflict, canChangeUnit: canModify(row))
+    }
+
+    func saveExercise(_ form: ExerciseFormState, edit: ExerciseEdit) -> Bool {
+        do {
+            let original = edit.original
+            guard session.status == .active,
+                  let row = session.exercises.first(where: { $0.id == edit.id && $0.selectedExerciseID == original.id }),
+                  let current = try library.snapshot().exercises.first(where: { $0.id == original.id }),
+                  current.archivedAt == nil, ExerciseFormState(exercise: current) == ExerciseFormState(exercise: original),
+                  var state = try store.loadByID(session.id), state.session == session else { return false }
+
+            var summary = current.summary
+            summary.name = form.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            summary.primaryMuscleGroup = form.primaryMuscleGroup.trimmingCharacters(in: .whitespacesAndNewlines)
+            summary.loadType = form.loadType
+            state.workoutTemplate?.apply(summary)
+            // An exercise has one unit across all of its sets. Reuse the pending
+            // swap path, leaving the original start request and logged rows intact.
+            if form.loadType != original.loadType, canModify(row) {
+                for entry in session.exercises where entry.selectedExerciseID == original.id &&
+                    entry.selectedExercise.loadType != form.loadType && canModify(entry) {
+                    var updated = entry
+                    updated.selectedExercise.loadType = form.loadType
+                    updated.selectedExercise.name = summary.name
+                    updated.plannedWorkingLoadValue = nil
+                    updated.progressionIncrement = nil
+                    for i in updated.workoutSessionSets.indices {
+                        updated.workoutSessionSets[i].plannedLoadValue = nil
+                    }
+                    state.queueReplacement(updated)
+                }
+            }
+            definitions[current.id] = try library.save(form, editing: current, resolving: edit.conflict, with: state)
+            session = state.session
+            workoutTemplate = state.workoutTemplate
+            pendingSwapIDs = state.pendingSwapIDs
+            pendingSetUpdates = state.pendingSetUpdates
+            errorMessage = nil
+            Task {
+                if pendingSessionCreation == nil { await library.retry() }
+                await retryPendingSync()
+            }
+            return true
+        } catch {
+            return false
+        }
     }
 
     func dismissRest() {
@@ -448,27 +516,25 @@ final class ActiveWorkoutViewModel: ObservableObject {
             // Never carry a different exercise's working weight into a library swap.
             replacement.workoutSessionSets[index].plannedLoadValue = plan?.plannedLoadValue ?? (set.setType == .working ? startingLoad : nil)
         }
-        let updated = session.merging(replacement)
-        let swaps = pendingSwapIDs.union([current.id])
-        var updates = pendingSetUpdates
-        let setIDs = Set(current.workoutSessionSets.map(\.id))
-        for index in updates.indices where setIDs.contains(updates[index].setID) {
-            updates[index].clearBeforeSwap = true
-        }
+        var state = ActiveWorkoutState(
+            session: session, workoutTemplate: workoutTemplate,
+            pendingSessionCreation: pendingSessionCreation, pendingSwapIDs: pendingSwapIDs,
+            pendingSetUpdates: pendingSetUpdates, pendingSessionUpdate: pendingSessionUpdate, syncIssues: syncIssues
+        )
+        state.queueReplacement(replacement)
         do {
-            try store.save(ActiveWorkoutState(
-                session: updated, workoutTemplate: workoutTemplate,
-                pendingSessionCreation: pendingSessionCreation, pendingSwapIDs: swaps,
-                pendingSetUpdates: updates, pendingSessionUpdate: pendingSessionUpdate, syncIssues: syncIssues
-            ))
+            try store.save(state)
         } catch {
             errorMessage = "Could not save the swap. Try again."
             return false
         }
         errorMessage = nil
-        session = updated
-        pendingSwapIDs = swaps
-        pendingSetUpdates = updates
+        session = state.session
+        pendingSwapIDs = state.pendingSwapIDs
+        pendingSetUpdates = state.pendingSetUpdates
+        if let record = try? library.snapshot().exercises.first(where: { $0.id == exercise.id }) {
+            definitions[exercise.id] = record
+        }
         return true
     }
 
@@ -644,7 +710,8 @@ final class ActiveWorkoutViewModel: ObservableObject {
         let server: WorkoutSessionExercise
         do {
             server = try await updateWorkoutSessionExercise(desired.id, WorkoutSessionExerciseUpdatePayload(
-                workoutTemplateExerciseOptionID: optionID, lockVersion: desired.lockVersion
+                workoutTemplateExerciseOptionID: optionID, lockVersion: desired.lockVersion,
+                selectedExerciseLoadType: desired.selectedExercise.loadType
             ))
         } catch let error as WorkoutSessionAPIError where error.isStaleConflict {
             // The server might already have accepted this exact swap.
@@ -656,6 +723,7 @@ final class ActiveWorkoutViewModel: ObservableObject {
         }
 
         guard server.id == desired.id, server.selectedExerciseID == desired.selectedExerciseID,
+              server.selectedExercise.loadType == desired.selectedExercise.loadType,
               server.workoutTemplateExerciseOptionID == optionID,
               server.workoutSessionSets.allSatisfy({ $0.completionState == .pending }),
               Set(server.workoutSessionSets.map(\.id)) == Set(desired.workoutSessionSets.map(\.id)) else {
@@ -669,7 +737,8 @@ final class ActiveWorkoutViewModel: ObservableObject {
         // plan and lock versions. A second choice in flight still needs its own PATCH.
         local.lockVersion = server.lockVersion
         var swaps = pendingSwapIDs
-        let stillSelected = local.selectedExerciseID == server.selectedExerciseID
+        let stillSelected = local.selectedExerciseID == server.selectedExerciseID &&
+            local.selectedExercise.loadType == server.selectedExercise.loadType
         if stillSelected {
             swaps.remove(local.id)
             local.workoutTemplateExerciseOptionID = optionID
@@ -982,6 +1051,17 @@ private extension ActiveWorkoutSyncError {
 private extension WorkoutSessionAPIError {
     var isStaleConflict: Bool {
         self == .requestFailed(statusCode: 409)
+    }
+}
+
+private extension ActiveWorkoutState {
+    mutating func queueReplacement(_ exercise: WorkoutSessionExercise) {
+        session = session.merging(exercise)
+        pendingSwapIDs.insert(exercise.id)
+        let ids = Set(exercise.workoutSessionSets.map(\.id))
+        for i in pendingSetUpdates.indices where ids.contains(pendingSetUpdates[i].setID) {
+            pendingSetUpdates[i].clearBeforeSwap = true
+        }
     }
 }
 

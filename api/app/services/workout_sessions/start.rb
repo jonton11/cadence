@@ -38,7 +38,7 @@ module WorkoutSessions
           selected_exercise_load_type: selected_exercise.load_type,
           rest_seconds: slot.rest_seconds,
           planned_working_load_value:,
-          progression_increment: option&.progression_increment
+          progression_increment: option&.targets_match? ? option.progression_increment : nil
         )
 
         snapshot_workout_session_sets!(session_exercise, slot, planned_working_load_value)
@@ -46,6 +46,7 @@ module WorkoutSessions
     end
 
     def snapshot_workout_session_sets!(session_exercise, slot, planned_working_load_value)
+      use_targets = session_exercise.workout_template_exercise_option&.targets_match? != false
       slot.set_prescriptions.each do |prescription|
         session_exercise.workout_session_sets.create!(
           workout_template_set_prescription: prescription,
@@ -55,7 +56,7 @@ module WorkoutSessions
           target_rep_max: prescription.rep_max,
           load_strategy: prescription.load_strategy,
           prescribed_load_value: prescription.load_value,
-          planned_load_value: prescription.planned_load_value(planned_working_load_value)
+          planned_load_value: use_targets ? prescription.planned_load_value(planned_working_load_value) : nil
         )
       end
     end

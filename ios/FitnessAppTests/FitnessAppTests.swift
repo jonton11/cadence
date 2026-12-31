@@ -4,6 +4,171 @@ import XCTest
 
 final class FitnessAppTests: XCTestCase {
     @MainActor
+    private func editableWorkout() throws -> (ActiveWorkoutViewModel, ActiveWorkoutStore, LibrarySync) {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let template = offlineWorkoutTemplateFixture()
+        let draft = try WorkoutSessionDraft(template: template)
+        let record = Exercise(id: template.slots[0].defaultExerciseID, name: "Back Squat", primaryMuscleGroup: "Legs",
+                              secondaryMuscleGroups: ["Glutes"], loadType: .lb, notes: "Rack 3",
+                              externalURL: "https://example.com/squat", createdAt: "", updatedAt: "", lockVersion: 4)
+        let library = LibrarySync(store: .init(database: database), upload: { _ in throw URLError(.notConnectedToInternet) })
+        try library.commit(.init(templates: [template], exercises: [record]))
+        try store.save(.init(session: draft.session, workoutTemplate: template,
+                             pendingSessionCreation: .init(payload: draft.payload)))
+        let vm = ActiveWorkoutViewModel(session: draft.session, store: store, library: library,
+                                        createWorkoutSession: { _ in throw URLError(.notConnectedToInternet) })
+        return (vm, store, library)
+    }
+
+    @MainActor
+    func testExerciseUnitEditSurvivesOfflineRelaunchAndReplaysBeforeResults() async throws {
+        let (vm, store, library) = try editableWorkout()
+        let original = vm.session
+        let creation = try XCTUnwrap(store.loadActive()?.pendingSessionCreation)
+        let row = original.exercises[0]
+        let edit = try XCTUnwrap(vm.editDetails(for: row))
+        XCTAssertTrue(edit.canChangeUnit)
+        var form = ExerciseFormState(exercise: edit.original)
+        form.notes = "Seat 4"
+        form.loadType = .machineStack
+        XCTAssertTrue(vm.saveExercise(form, edit: edit))
+        let pending = vm.session.exercises[0]
+        XCTAssertEqual(pending.selectedExercise.loadType, .machineStack)
+        XCTAssertNil(pending.plannedWorkingLoadValue)
+        XCTAssertNil(pending.workoutSessionSets[0].plannedLoadValue)
+        XCTAssertTrue(vm.record(set: pending.workoutSessionSets[0], exerciseID: row.id, reps: 7, load: 3))
+        await vm.retryPendingSync()
+        let queued = try XCTUnwrap(store.loadActive())
+        XCTAssertEqual(queued.pendingSessionCreation, creation)
+        XCTAssertEqual(queued.pendingSwapIDs, [row.id])
+        let next = try WorkoutSessionDraft(template: XCTUnwrap(library.snapshot().templates.first))
+        XCTAssertEqual(next.session.exercises[0].selectedExercise.loadType, .machineStack)
+        XCTAssertNil(next.session.exercises[0].workoutSessionSets[0].plannedLoadValue)
+        XCTAssertNil(next.session.exercises[0].progressionIncrement)
+
+        var order: [String] = []
+        let online = LibrarySync(store: library.store, upload: { change in
+            order.append("edit")
+            XCTAssertEqual(change.payload.lockVersion, 4)
+            XCTAssertEqual(change.payload.externalURL, "https://example.com/squat")
+            XCTAssertEqual(change.payload.secondaryMuscleGroups, ["Glutes"])
+            return change.exercise
+        })
+        let reopened = ActiveWorkoutViewModel(session: original, store: store, library: online,
+            createWorkoutSession: { payload in
+                order.append("start")
+                XCTAssertEqual(payload, creation.payload)
+                return original
+            }, updateWorkoutSessionExercise: { id, payload in
+                order.append("unit")
+                XCTAssertEqual(id, row.id)
+                XCTAssertEqual(payload.selectedExerciseLoadType, .machineStack)
+                XCTAssertEqual(payload.workoutTemplateExerciseOptionID, row.workoutTemplateExerciseOptionID)
+                var response = pending
+                response.workoutSessionSets[0].lockVersion = 1
+                return response
+            }, updateWorkoutSessionSet: { _, payload in
+                order.append("set")
+                XCTAssertEqual(payload.actualLoadValue, 3)
+                XCTAssertEqual(payload.lockVersion, 1)
+                return queued.session.exercises[0].workoutSessionSets[0]
+            })
+        XCTAssertEqual(reopened.definitions[row.selectedExerciseID]?.notes, "Seat 4")
+        await reopened.retryPendingSync()
+        XCTAssertEqual(order, ["edit", "start", "unit", "set"])
+        XCTAssertEqual(try store.loadActive()?.hasUnsentChanges, false)
+        XCTAssertEqual(reopened.session.exercises[0].workoutSessionSets[0].actualLoadValue, 3)
+    }
+
+    @MainActor
+    func testEditingOfflinePlanAfterUnitChangeDoesNotReviveOldTargets() throws {
+        let (vm, _, library) = try editableWorkout()
+        let edit = try XCTUnwrap(vm.editDetails(for: vm.session.exercises[0]))
+        var form = ExerciseFormState(exercise: edit.original)
+        form.loadType = .machineStack
+        XCTAssertTrue(vm.saveExercise(form, edit: edit))
+        let state = try library.snapshot()
+        let plan = try XCTUnwrap(state.templates.first)
+        var update = WorkoutTemplateFormState(template: plan)
+        update.name = "Leg day"
+        let renamed = try WorkoutTemplate.local(update, original: plan, exercises: state.exercises)
+        XCTAssertEqual(renamed.slots[0].exerciseOptions[0].plannedSessionSets, [])
+        update.slots[0].startingLoadValue = "4"
+        let changed = try WorkoutTemplate.local(update, original: renamed, exercises: state.exercises)
+        let next = try WorkoutSessionDraft(template: changed).session.exercises[0]
+        XCTAssertEqual(next.plannedWorkingLoadValue, 4)
+        XCTAssertEqual(next.workoutSessionSets[0].plannedLoadValue, 4)
+        XCTAssertNil(next.progressionIncrement)
+    }
+
+    @MainActor
+    func testOfflineUnitMismatchKeepsResultsQueued() async throws {
+        let (vm, store, library) = try editableWorkout()
+        let original = vm.session
+        let row = original.exercises[0]
+        let edit = try XCTUnwrap(vm.editDetails(for: row))
+        var form = ExerciseFormState(exercise: edit.original)
+        form.loadType = .machineStack
+        XCTAssertTrue(vm.saveExercise(form, edit: edit))
+        XCTAssertTrue(vm.record(set: vm.session.exercises[0].workoutSessionSets[0], exerciseID: row.id, reps: 8, load: 4))
+        await vm.retryPendingSync()
+        let reopened = ActiveWorkoutViewModel(session: original, store: store, library: library,
+            createWorkoutSession: { _ in original },
+            updateWorkoutSessionExercise: { _, _ in row },
+            updateWorkoutSessionSet: { _, _ in
+                XCTFail("Cannot upload stack results against a pound session")
+                throw URLError(.badServerResponse)
+            })
+        await reopened.retryPendingSync()
+        let queued = try XCTUnwrap(store.loadActive())
+        XCTAssertNil(queued.pendingSessionCreation)
+        XCTAssertEqual(queued.pendingSwapIDs, [row.id])
+        XCTAssertEqual(queued.pendingSetUpdates.count, 1)
+        XCTAssertEqual(queued.session.exercises[0].selectedExercise.loadType, .machineStack)
+        XCTAssertEqual(queued.session.exercises[0].workoutSessionSets[0].actualLoadValue, 4)
+    }
+
+    @MainActor
+    func testExerciseEditAfterLoggingKeepsResultsRestAndHistoryInOriginalUnits() throws {
+        let (vm, store, library) = try editableWorkout()
+        var history = workoutSessionFixture()
+        history.status = .completed
+        try store.rememberCompleted([history])
+        let row = vm.session.exercises[0]
+        XCTAssertTrue(vm.record(set: row.workoutSessionSets[0], exerciseID: row.id, reps: 0, load: 70))
+        let prior = try XCTUnwrap(store.loadActive())
+        let rest = vm.restEndsAt
+        let edit = try XCTUnwrap(vm.editDetails(for: vm.session.exercises[0]))
+        XCTAssertFalse(edit.canChangeUnit)
+        var form = ExerciseFormState(exercise: edit.original)
+        form.notes = "Seat 5"
+        form.loadType = .machineStack
+        XCTAssertTrue(vm.saveExercise(form, edit: edit))
+        let after = try XCTUnwrap(store.loadActive())
+        XCTAssertEqual(prior.session, after.session)
+        XCTAssertEqual(prior.pendingSetUpdates, after.pendingSetUpdates)
+        XCTAssertTrue(after.pendingSwapIDs.isEmpty)
+        XCTAssertEqual(store.rest(for: after.session, at: .now)?.endsAt, rest)
+        XCTAssertEqual(try store.cachedSessions(), [history])
+        XCTAssertEqual(try library.snapshot().exercises.first?.loadType, .machineStack)
+        XCTAssertEqual(vm.definitions[row.selectedExerciseID]?.notes, "Seat 5")
+    }
+
+    @MainActor
+    func testStaleExerciseEditorCannotReplaceANewerOfflineEdit() throws {
+        let (vm, store, library) = try editableWorkout()
+        let edit = try XCTUnwrap(vm.editDetails(for: vm.session.exercises[0]))
+        var form = ExerciseFormState(exercise: edit.original)
+        form.notes = "Newer setting"
+        _ = try library.save(form, editing: edit.original)
+        form.notes = "Stale setting"
+        XCTAssertFalse(vm.saveExercise(form, edit: edit))
+        XCTAssertEqual(try library.snapshot().exercises.first?.notes, "Newer setting")
+        XCTAssertEqual(try store.loadActive()?.session, vm.session)
+    }
+
+    @MainActor
     func testOfflineExerciseEditsSurviveRefreshAndReplayInOrder() async throws {
         let store = WorkoutConfigurationStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true))
         let offline = LibrarySync(store: store, upload: { _ in throw URLError(.notConnectedToInternet) })
@@ -1167,7 +1332,8 @@ final class FitnessAppTests: XCTestCase {
         )
         let payload = WorkoutSessionExerciseUpdatePayload(
             workoutTemplateExerciseOptionID: optionID,
-            lockVersion: 2
+            lockVersion: 2,
+            selectedExerciseLoadType: .machineStack
         )
 
         URLProtocolStub.requestHandler = { request in
@@ -1207,6 +1373,7 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(request.httpMethod, "PATCH")
         XCTAssertEqual(request.url?.path, "/api/v1/workout_session_exercises/\(sessionExerciseID.uuidString)")
         XCTAssertEqual(bodyPayload["workout_template_exercise_option_id"] as? String, optionID.uuidString)
+        XCTAssertEqual(bodyPayload["selected_exercise_load_type"] as? String, "machine_stack")
         XCTAssertEqual(bodyPayload["lock_version"] as? Int, 2)
         XCTAssertEqual(exercise.selectedExercise.name, "Incline Smith Press")
         XCTAssertEqual(exercise.plannedWorkingLoadValue, 80)

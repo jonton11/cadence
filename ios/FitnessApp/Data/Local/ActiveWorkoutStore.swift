@@ -128,7 +128,7 @@ struct ActiveWorkoutStore: Sendable {
 
     static let prefix = "workout_session."
 
-    private static func key(_ id: UUID) -> String {
+    static func key(_ id: UUID) -> String {
         prefix + id.uuidString
     }
 

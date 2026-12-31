@@ -25,21 +25,29 @@ extension WorkoutConfigurationSnapshot {
         exercises.removeAll { $0.id == exercise.id }
         exercises.append(exercise)
         exercises.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        for i in templates.indices {
-            for j in templates[i].slots.indices {
-                var slot = templates[i].slots[j]
-                if slot.defaultExerciseID == exercise.id { slot.defaultExercise = exercise.summary }
-                for k in slot.exerciseOptions.indices where slot.exerciseOptions[k].exerciseID == exercise.id {
-                    slot.exerciseOptions[k].exercise = exercise.summary
-                }
-                templates[i].slots[j] = slot
-            }
-        }
+        for i in templates.indices { templates[i].apply(exercise.summary) }
     }
 
     mutating func refreshExercises(_ remote: [Exercise]) {
         exercises = remote
         for change in exerciseChanges ?? [] { apply(change.exercise) }
+    }
+}
+
+extension WorkoutTemplate {
+    mutating func apply(_ exercise: TemplateExerciseSummary) {
+        for i in slots.indices {
+            if slots[i].defaultExerciseID == exercise.id { slots[i].defaultExercise = exercise }
+            for j in slots[i].exerciseOptions.indices where slots[i].exerciseOptions[j].exerciseID == exercise.id {
+                var option = slots[i].exerciseOptions[j]
+                if option.exercise.loadType != exercise.loadType {
+                    option.plannedWorkingLoadValue = nil
+                    option.plannedSessionSets = []
+                }
+                option.exercise = exercise
+                slots[i].exerciseOptions[j] = option
+            }
+        }
     }
 }
 
@@ -74,7 +82,7 @@ final class LibrarySync: ObservableObject {
     }
 
     func save(_ form: ExerciseFormState, editing original: Exercise? = nil, id: UUID = UUID(),
-              resolving conflict: Exercise? = nil) throws -> Exercise {
+              resolving conflict: Exercise? = nil, with workout: ActiveWorkoutState? = nil) throws -> Exercise {
         var state = try snapshot()
         let payload = form.payload(lockVersion: nil)
         guard form.canSave else { throw ExerciseAPIError.invalid }
@@ -107,7 +115,12 @@ final class LibrarySync: ObservableObject {
         queue.append(ExerciseChange(exercise: row, isNew: creating))
         state.exerciseChanges = queue
         state.apply(row)
-        try commit(state)
+        if let workout {
+            try store.save(state, with: workout)
+            revision += 1
+        } else {
+            try commit(state)
+        }
         return row
     }
 

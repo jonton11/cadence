@@ -1,16 +1,11 @@
+import { ApiRequestError, createJsonRequest } from './request'
 import type { Exercise } from './exercises'
 
-export const routineTargetModes = [
-  'completion_only',
-  'reps',
-  'duration',
-  'load_optional',
-] as const
-
-export type RoutineTargetMode = (typeof routineTargetModes)[number]
+export type RoutineTargetMode =
+  'completion_only' | 'reps' | 'duration' | 'load_optional'
 export type RoutineStatus = 'active' | 'archived' | 'all'
 
-export type RoutineItem = {
+type RoutineItem = {
   id: string
   position: number
   exercise_id: string
@@ -46,18 +41,12 @@ export type RoutineItemPayload = {
   notes_override: string | null
 }
 
-export type RoutinePayload = {
+type RoutinePayload = {
   name?: string
   notes?: string | null
   archived_at?: string | null
   lock_version?: number
   items?: RoutineItemPayload[]
-}
-
-export type ApiError = {
-  field: string
-  code: string
-  message: string
 }
 
 type RoutineListResponse = {
@@ -68,9 +57,9 @@ type RoutineResponse = {
   routine: Routine
 }
 
-type ErrorResponse = {
-  errors: ApiError[]
-}
+export class RoutineApiError extends ApiRequestError {}
+
+const fetchJson = createJsonRequest('Routine', RoutineApiError)
 
 export async function listRoutines(
   query: string,
@@ -105,38 +94,4 @@ export async function updateRoutine(
     body: JSON.stringify({ routine: payload }),
   })
   return response.routine
-}
-
-async function fetchJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-  })
-
-  if (!response.ok) {
-    const body = (await response
-      .json()
-      .catch(() => null)) as ErrorResponse | null
-
-    if (body?.errors?.length) {
-      throw new RoutineApiError(body.errors)
-    }
-
-    throw new Error(`Routine request failed with ${response.status}`)
-  }
-
-  return (await response.json()) as T
-}
-
-export class RoutineApiError extends Error {
-  readonly errors: ApiError[]
-
-  constructor(errors: ApiError[]) {
-    super(errors.map((error) => error.message).join(', '))
-    this.errors = errors
-  }
 }

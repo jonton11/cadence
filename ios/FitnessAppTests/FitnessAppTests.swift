@@ -4257,6 +4257,208 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
+    func testOfflineRoutineEditsPreserveEarlierStartsAndReplayInOrder() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = RoutineJournalStore(database: database, key: "routine-editor")
+        let history = routineSessionFixture(status: .completed)
+        try store.save(RoutineJournal(recent: [history]))
+        var online = false
+        var order: [String] = []
+        var remote: RoutineSession?
+        let library = LibrarySync(store: .init(database: database), upload: { change in
+            guard online else { throw URLError(.notConnectedToInternet) }
+            order.append("exercise")
+            return change.exercise
+        })
+        let movement = routineFixture().items[0].exercise
+        let added = try library.save(ExerciseFormState(exercise: movement))
+        func launch() -> RoutinesViewModel {
+            RoutinesViewModel(
+                listRoutines: { [] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+                startRoutineSession: { payload in
+                    order.append("start")
+                    XCTAssertEqual(payload.routineName, "Mobility")
+                    XCTAssertEqual(payload.items.count, 1)
+                    XCTAssertEqual(payload.items[0].targetReps, 8)
+                    XCTAssertEqual(payload.items[0].loadType, .lb)
+                    var session = try XCTUnwrap(remote)
+                    session.items[0].routineItemID = nil
+                    return session
+                },
+                updateRoutineSessionItem: { id, payload in
+                    order.append("result")
+                    var item = try XCTUnwrap(remote?.items.first)
+                    XCTAssertEqual(item.id, id)
+                    XCTAssertEqual(payload.setResults?["1"]?.value, 0)
+                    XCTAssertEqual(payload.setResults?["1"]?.load, 15)
+                    item.setResults = payload.setResults
+                    item.completedAt = payload.completedAt
+                    item.lockVersion += 1
+                    return item
+                },
+                completeRoutineSession: { _, payload in
+                    order.append("finish")
+                    var session = try XCTUnwrap(remote)
+                    session.status = .completed
+                    session.completedAt = payload.completedAt
+                    return session
+                }, routineSessionStartStore: routineSessionStartStore(), store: store, library: library,
+                saveRoutine: { routine, creating in
+                    guard online else { throw URLError(.notConnectedToInternet) }
+                    order.append("routine")
+                    XCTAssertTrue(creating)
+                    XCTAssertEqual(routine.items.map(\.exerciseID), [added.id])
+                    return routine
+                })
+        }
+        var routine = routineFixture()
+        routine.name = "Mobility"
+        routine.items[0].exercise.loadType = .lb
+        routine.items[0].sets = 1
+        let model = launch()
+        let createError = await model.save(routine, editing: nil)
+        XCTAssertNil(createError)
+        model.togglePin(routine)
+        let started = try XCTUnwrap(model.start(routine: routine))
+        remote = started
+        XCTAssertTrue(model.record(0, load: 15, unit: .lb, set: 1, itemID: started.items[0].id, in: started.id))
+        let logged = model.activeSessions
+        var edited = routine
+        edited.name = "Morning"
+        edited.items.removeAll()
+        edited.add(added)
+        edited.items[0].changeMode(to: .duration)
+        edited.items[0].targetDurationSeconds = 30
+        edited.items[0].notesOverride = "  Each side  "
+        let editError = await model.save(edited, editing: routine)
+        XCTAssertNil(editError)
+        XCTAssertEqual(model.activeSessions, logged)
+        XCTAssertTrue(model.complete(sessionID: started.id))
+        await model.load()
+        await model.sync()
+        let saved = try store.load()
+        XCTAssertTrue(saved.hasPending)
+        let reopened = launch()
+        XCTAssertEqual(reopened.pinned?.name, "Morning")
+        XCTAssertEqual(reopened.pinned?.items.first?.position, 1)
+        XCTAssertEqual(reopened.pinned?.items.first?.notesOverride, "Each side")
+        XCTAssertEqual(reopened.pinned?.items.first?.targetDurationSeconds, 30)
+        XCTAssertEqual(reopened.recent.first?.routineName, "Mobility")
+        XCTAssertEqual(reopened.recent.last, history)
+        online = true
+        await reopened.sync()
+        XCTAssertEqual(order, ["exercise", "routine", "start", "result", "finish"])
+        XCTAssertFalse(try store.load().hasPending)
+        XCTAssertEqual(try store.load().recent, saved.recent)
+    }
+
+    @MainActor
+    func testRoutineConflictAndStaleSheetPreserveBothVersions() async throws {
+        let routine = routineFixture()
+        let history = routineSessionFixture(routineID: routine.id, status: .completed)
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "edit")
+        try store.save(RoutineJournal(library: [routine], recent: [history]))
+        var mac = routine
+        mac.lockVersion += 1
+        mac.items[0].sets = 4
+        let model = RoutinesViewModel(
+            listRoutines: { [mac] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: routineSessionStartStore(), store: store,
+            saveRoutine: { plan, creating in
+                XCTAssertFalse(creating)
+                return plan.lockVersion == mac.lockVersion ? plan : mac
+            })
+        var edited = routine
+        edited.add(routineFixture().items[0].exercise)
+        edited.items.swapAt(0, 1)
+        let error = await model.save(edited, editing: routine)
+        XCTAssertNil(error)
+        await model.sync()
+        XCTAssertEqual(model.conflict(routine.id), mac)
+        XCTAssertEqual(model.routines[0].items.map(\.id), edited.items.map(\.id))
+        XCTAssertEqual(model.routines[0].items.map(\.position), [1, 2])
+        model.resolveConflict(routine.id, keepLocal: true)
+        await model.sync()
+        XCTAssertFalse(model.hasPending)
+        XCTAssertEqual(model.routines[0].lockVersion, mac.lockVersion)
+        let stale = await model.save(routine, editing: routine)
+        XCTAssertNotNil(stale)
+        XCTAssertEqual(try store.load().recent, [history])
+    }
+
+    @MainActor
+    func testRoutineSaveResponseDoesNotDiscardANewerEdit() async throws {
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "in-flight")
+        let routine = routineFixture()
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        var sent: [Routine] = []
+        let model = RoutinesViewModel(
+            listRoutines: { [] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+            startRoutineSession: { _ in throw RoutineAPIError.invalidResponse },
+            updateRoutineSessionItem: { _, _ in throw RoutineAPIError.invalidResponse },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: routineSessionStartStore(), store: store,
+            saveRoutine: { plan, creating in
+                sent.append(plan)
+                if creating {
+                    for await _ in gate.stream { break }
+                }
+                var accepted = plan
+                accepted.lockVersion += 1
+                return accepted
+            })
+        let first = await model.save(routine, editing: nil)
+        XCTAssertNil(first)
+        for _ in 0..<100 where sent.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        var edited = routine
+        edited.items[0].changeMode(to: .duration)
+        edited.items[0].targetDurationSeconds = 45
+        let second = await model.save(edited, editing: routine)
+        XCTAssertNil(second)
+        gate.continuation.finish()
+        await model.sync()
+        XCTAssertEqual(sent.map(\.lockVersion), [0, 1])
+        XCTAssertNil(sent.last?.items.first?.targetReps)
+        XCTAssertEqual(try store.load().library.first?.items.first?.targetDurationSeconds, 45)
+        XCTAssertFalse(model.hasPending)
+    }
+
+    func testRoutineClientRecoversLostCreateWithoutDuplicatingItems() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        let client = RoutineAPIClient(baseURL: URL(string: "https://fitness.example")!,
+                                      session: URLSession(configuration: configuration))
+        let routine = routineFixture()
+        let box = URLRequestBox()
+        URLProtocolStub.requestHandler = { request in
+            if request.httpMethod == "POST" {
+                box.request = request
+                return (HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, Data())
+            }
+            XCTAssertEqual(request.url?.path, "/api/v1/routines/\(routine.id.uuidString)")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    try JSONEncoder().encode(["routine": routine]))
+        }
+        defer { URLProtocolStub.requestHandler = nil }
+        let reply = try await client.save(routine, creating: true)
+        XCTAssertEqual(reply, routine)
+        let request = try XCTUnwrap(box.request)
+        XCTAssertEqual(request.url?.path, "/api/v1/routines/offline")
+        let data = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.readData())
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(body["client_id"] as? String, routine.id.uuidString)
+        let plan = try XCTUnwrap(body["routine"] as? [String: Any])
+        XCTAssertNil(plan["lock_version"])
+        let row = try XCTUnwrap((plan["items"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row["id"] as? String, routine.items[0].id.uuidString)
+        XCTAssertEqual(row["target_reps"] as? Int, 8)
+    }
+
+    @MainActor
     func testRenameUpdatesPinnedRoutineWithoutReplacingItemsOrHistory() async throws {
         let routine = routineFixture()
         let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "rename")
@@ -4298,8 +4500,8 @@ final class FitnessAppTests: XCTestCase {
         let conflict = await model.rename(try XCTUnwrap(model.pinned), to: "Conflict")
         XCTAssertNil(conflict)
         await model.sync()
-        XCTAssertEqual(model.nameConflicts.first?.name, "Conflict")
-        model.resolveName(routine.id, keepLocal: false)
+        XCTAssertEqual(model.conflictedRoutines.first?.name, "Conflict")
+        model.resolveConflict(routine.id, keepLocal: false)
         XCTAssertEqual(model.pinned, routine)
         let result = await model.rename(routine, to: "  Mobility  ")
         XCTAssertNil(result)

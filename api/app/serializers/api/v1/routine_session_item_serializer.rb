@@ -8,6 +8,7 @@ module Api
           exercise_id: record.exercise_id,
           position: record.position,
           exercise_name: record.exercise_name,
+          load_type: record.workout_session_exercise&.selected_exercise_load_type,
           target_mode: record.target_mode,
           sets: record.sets,
           set_results: record.set_results,

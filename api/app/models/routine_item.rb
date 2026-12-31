@@ -3,7 +3,9 @@ class RoutineItem < ApplicationRecord
 
   belongs_to :routine, inverse_of: :items
   belongs_to :exercise
-  has_many :routine_session_items, dependent: :nullify
+  # The foreign key nullifies this link without advancing session item lock
+  # versions. Offline results may still be queued against those versions.
+  has_many :routine_session_items
 
   before_validation :normalize_fields
 

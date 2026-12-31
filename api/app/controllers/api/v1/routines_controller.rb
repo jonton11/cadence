@@ -41,6 +41,31 @@ module Api
         render_resource(:routine, updated_routine, serializer: Api::V1::RoutineSerializer)
       end
 
+      # Like offline workout plans, both levels already have IDs on the phone.
+      def offline
+        id = Routine.type_for_attribute("id").cast(params.require(:client_id))
+        payload = routine_payload.except(:archived_at)
+        ids = Array(payload[:items]).map { |item| RoutineItem.type_for_attribute("id").cast(item[:id]) }
+        unless id && ids.any? && ids.all? && ids.uniq.size == ids.size
+          return render_api_error(field: "items", code: ERROR_CODE_INVALID,
+                                  message: "Provide a routine ID and unique item IDs.", status: :unprocessable_content)
+        end
+
+        saved = Routine.transaction do
+          record = if payload[:lock_version].nil?
+            raise ActiveRecord::StaleObjectError if Routine.exists?(id:)
+
+            Routine.new(id:)
+          else
+            Routine.lock.where(archived_at: nil).find(id)
+          end
+          Routines::Save.call(routine: record, payload:, offline: true)
+        end
+        render_resource(:routine, saved, serializer: Api::V1::RoutineSerializer)
+      rescue ActiveRecord::RecordNotUnique
+        render_conflict
+      end
+
       private
 
       def routine

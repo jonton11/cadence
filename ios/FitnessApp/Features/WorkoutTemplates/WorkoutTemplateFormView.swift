@@ -133,50 +133,11 @@ struct WorkoutTemplateFormView: View {
                 Text("Your first exercise")
             }
         case .ready where form.slots.isEmpty || choosingAnother:
-            exerciseList
+            ExerciseSelectionSection(exercises: viewModel.exercises, canCancel: !form.slots.isEmpty,
+                                     choosingAnother: $choosingAnother, exerciseSearch: $exerciseSearch, select: select)
         case .ready:
             Button("Select another exercise", systemImage: "list.bullet") {
                 choosingAnother = true
-            }
-        }
-    }
-
-    private var exerciseList: some View {
-        let showLoadTypes = viewModel.exercises.showsLoadTypes
-        let matches = viewModel.exercises.filter {
-            exerciseSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(exerciseSearch)
-        }
-        return Section {
-            if viewModel.exercises.count > 5 {
-                TextField("Search exercises", text: $exerciseSearch)
-                    .autocorrectionDisabled()
-            }
-            if matches.isEmpty {
-                Text("No matching exercises").foregroundStyle(FitnessPalette.muted)
-            }
-            ForEach(matches) { exercise in
-                Button {
-                    select(exercise)
-                } label: {
-                    HStack {
-                        ExerciseRowLabel(exercise: exercise, showLoadTypes: showLoadTypes)
-                        Spacer()
-                        Image(systemName: "plus.circle")
-                    }
-                    .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Select \(exercise.name)")
-            }
-        } header: {
-            HStack {
-                Text("Select an exercise")
-                Spacer()
-                if !form.slots.isEmpty {
-                    Button("Cancel") {
-                        choosingAnother = false
-                        exerciseSearch = ""
-                    }
-                }
             }
         }
     }
@@ -262,6 +223,54 @@ struct WorkoutTemplateFormView: View {
                 .accessibilityLabel(title)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+struct ExerciseSelectionSection: View {
+    let exercises: [Exercise]
+    let canCancel: Bool
+    @Binding var choosingAnother: Bool
+    @Binding var exerciseSearch: String
+    let select: (Exercise) -> Void
+
+    var body: some View {
+        let showLoadTypes = exercises.showsLoadTypes
+        let matches = exercises.filter {
+            exerciseSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(exerciseSearch)
+        }
+        return Section {
+            if exercises.count > 5 {
+                TextField("Search exercises", text: $exerciseSearch)
+                    .autocorrectionDisabled()
+            }
+            if matches.isEmpty {
+                Text("No matching exercises").foregroundStyle(FitnessPalette.muted)
+            }
+            ForEach(matches) { exercise in
+                Button {
+                    select(exercise)
+                } label: {
+                    HStack {
+                        ExerciseRowLabel(exercise: exercise, showLoadTypes: showLoadTypes)
+                        Spacer()
+                        Image(systemName: "plus.circle")
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Select \(exercise.name)")
+            }
+        } header: {
+            HStack {
+                Text("Select an exercise")
+                Spacer()
+                if canCancel {
+                    Button("Cancel") {
+                        choosingAnother = false
+                        exerciseSearch = ""
+                    }
+                }
+            }
         }
     }
 }

@@ -13,9 +13,10 @@ final class RoutinesViewModel: ObservableObject {
     var pinned: Routine? { routines.first { $0.id == journal.pin } }
     var activeSessions: [RoutineSession] { journal.resumable(on: now()) }
     var recent: [RoutineSession] { journal.recent }
-    var hasPending: Bool { !journal.pending.isEmpty || journal.renamed?.isEmpty == false }
-    var nameConflicts: [Routine] { routines.filter { journal.conflicts?[$0.id] != nil } }
-    func serverName(_ id: UUID) -> String? { journal.conflicts?[id]?.name }
+    var hasPending: Bool { journal.hasPending }
+    var conflictedRoutines: [Routine] { routines.filter { journal.conflicts?[$0.id] != nil } }
+    func conflict(_ id: UUID) -> Routine? { journal.conflicts?[id] }
+    func hasStructureEdit(_ id: UUID) -> Bool { journal.edited?.contains(id) == true }
     func completedToday(_ routine: Routine) -> Bool { latestToday(routine) != nil }
 
     func displayName(for session: RoutineSession) -> String {
@@ -38,6 +39,8 @@ final class RoutinesViewModel: ObservableObject {
     private var syncTask: Task<Void, Never>?
     private var readFailed = false
     private let renameRoutine: (Routine, String) async throws -> Routine
+    private let saveRoutine: (Routine, Bool) async throws -> Routine
+    private let library: LibrarySync
     private let listRoutines: () async throws -> [Routine]
     private let listActiveSessions: () async throws -> RoutineSessionPage
     private let startRoutineSession: (RoutineSessionStartPayload) async throws -> RoutineSession
@@ -58,6 +61,7 @@ final class RoutinesViewModel: ObservableObject {
             completeRoutineSession: { try await apiClient.completeRoutineSession(id: $0, payload: $1) },
             routineSessionStartStore: .live,
             store: .live,
+            saveRoutine: { try await apiClient.save($0, creating: $1) },
             renameRoutine: { try await apiClient.rename($0, to: $1) },
             fetchSession: { try await apiClient.routineSession(id: $0) }
         )
@@ -71,11 +75,15 @@ final class RoutinesViewModel: ObservableObject {
         completeRoutineSession: @escaping (UUID, RoutineSessionCompletionPayload) async throws -> RoutineSession,
         routineSessionStartStore: RoutineSessionStartStore,
         store: RoutineJournalStore? = nil,
+        library: LibrarySync = .shared,
+        saveRoutine: @escaping (Routine, Bool) async throws -> Routine = { _, _ in throw RoutineAPIError.invalidResponse },
         renameRoutine: @escaping (Routine, String) async throws -> Routine = { _, _ in throw RoutineAPIError.invalidResponse },
         fetchSession: @escaping (UUID) async throws -> RoutineSession = { _ in throw RoutineAPIError.invalidResponse },
         now: @escaping () -> Date = Date.init,
         makeID: @escaping () -> UUID = UUID.init
     ) {
+        self.library = library
+        self.saveRoutine = saveRoutine
         self.renameRoutine = renameRoutine
         self.listRoutines = listRoutines
         self.listActiveSessions = listActiveSessions
@@ -115,6 +123,47 @@ final class RoutinesViewModel: ObservableObject {
         }
     }
 
+    func save(_ draft: Routine, editing original: Routine?) async -> String? {
+        func clean(_ value: String?) -> String? {
+            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed?.isEmpty == true ? nil : trimmed
+        }
+        var updated = draft
+        updated.notes = clean(draft.notes)
+        for i in updated.items.indices {
+            updated.items[i].position = i + 1
+            updated.items[i].notesOverride = clean(updated.items[i].notesOverride)
+        }
+        updated.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !updated.name.isEmpty, !updated.items.isEmpty else { return "Enter a name and add an exercise." }
+        guard conflict(draft.id) == nil else { return "Review the conflicting change in Routines before editing." }
+        let current = routines.first { $0.id == draft.id }
+        guard current.map({ RoutineDefinition($0) }) == original.map({ RoutineDefinition($0) }) else {
+            return "This routine changed. Reopen it to see the latest version."
+        }
+        if let current {
+            updated.lockVersion = current.lockVersion
+            var renamed = current
+            renamed.name = updated.name
+            if RoutineDefinition(renamed) == RoutineDefinition(updated) && !hasStructureEdit(updated.id) {
+                return await rename(current, to: updated.name)
+            }
+        }
+        updated.updatedAt = now().apiTimestamp
+        guard commit({ state in
+            if let current { state.freezeSessions(beforeEditing: current) }
+            state.library.removeAll { $0.id == updated.id }
+            state.library.append(updated)
+            state.sortLibrary()
+            state.renamed?.remove(updated.id)
+            state.edited = (state.edited ?? []).union([updated.id])
+            if current == nil { state.created = (state.created ?? []).union([updated.id]) }
+        }) else { return "Couldn’t save the routine on this iPhone." }
+        libraryRevision += 1
+        scheduleSync()
+        return nil
+    }
+
     func rename(_ routine: Routine, to draft: String) async -> String? {
         let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return "Enter a routine name." }
@@ -132,18 +181,60 @@ final class RoutinesViewModel: ObservableObject {
         return nil
     }
 
-    func resolveName(_ id: UUID, keepLocal: Bool) {
+    func resolveConflict(_ id: UUID, keepLocal: Bool) {
         guard let remote = journal.conflicts?[id], let index = routines.firstIndex(where: { $0.id == id }) else { return }
         let name = routines[index].name
         guard commit({ state in
-            state.library[index] = remote
-            if keepLocal { state.library[index].name = name }
-            else { state.renamed?.remove(id) }
+            if keepLocal && state.edited?.contains(id) == true {
+                state.library[index].lockVersion = remote.lockVersion
+            } else {
+                state.library[index] = remote
+                if keepLocal { state.library[index].name = name }
+                else {
+                    state.renamed?.remove(id)
+                    state.edited?.remove(id)
+                }
+            }
+            state.created?.remove(id)
             state.conflicts?[id] = nil
             state.sortLibrary()
         }) else { return }
         libraryRevision += 1
         scheduleSync()
+    }
+
+    private func syncNewExercises(_ ids: Set<UUID>) async throws {
+        func hasMissingExercises() throws -> Bool {
+            try library.snapshot().exerciseChanges?.contains { $0.isNew && ids.contains($0.exercise.id) } == true
+        }
+        if try hasMissingExercises() {
+            await library.retry()
+            if try hasMissingExercises() { throw RoutineAPIError.invalidResponse }
+        }
+    }
+
+    private func uploadDefinition(_ routine: Routine) async throws {
+        try await syncNewExercises(Set(routine.items.map(\.exerciseID)))
+        let remote = try await saveRoutine(routine, journal.created?.contains(routine.id) == true)
+        try Task.checkCancellation()
+        guard remote.id == routine.id, remote.archivedAt == nil,
+              let index = routines.firstIndex(where: { $0.id == routine.id }) else { throw RoutineAPIError.invalidResponse }
+        let saved = RoutineDefinition(remote)
+        guard commit({ state in
+            state.created?.remove(routine.id)
+            if saved == RoutineDefinition(state.library[index]) {
+                state.library[index] = remote
+                state.edited?.remove(routine.id)
+            } else if saved == RoutineDefinition(routine) {
+                // Advance the version without losing a second edit made during upload.
+                state.library[index].lockVersion = remote.lockVersion
+            } else {
+                if state.conflicts == nil { state.conflicts = [:] }
+                state.conflicts?[routine.id] = remote
+            }
+            state.sortLibrary()
+        }) else { throw RoutineAPIError.invalidResponse }
+        libraryRevision += 1
     }
 
     private func uploadName(_ routine: Routine) async throws {
@@ -162,7 +253,11 @@ final class RoutinesViewModel: ObservableObject {
         }
         let current = routines[index].name
         guard commit({ state in
-            if remote.name == current {
+            if state.edited?.contains(routine.id) == true {
+                if RoutineDefinition(remote) == RoutineDefinition(routine) {
+                    state.library[index].lockVersion = remote.lockVersion
+                }
+            } else if remote.name == current {
                 state.library[index] = remote
                 state.renamed?.remove(routine.id)
             } else if remote.name == routine.name {
@@ -214,7 +309,7 @@ final class RoutinesViewModel: ObservableObject {
             guard revision == libraryRevision else { return true }
             guard id == refreshID, !Task.isCancelled else { return false }
             return commit { state in
-                let pending = state.renamed ?? []
+                let pending = state.pendingDefinitions
                 state.library = available.filter { !pending.contains($0.id) } +
                     state.library.filter { pending.contains($0.id) }
                 state.sortLibrary()
@@ -271,10 +366,7 @@ final class RoutinesViewModel: ObservableObject {
             id: id, routineID: routine.id, routineName: routine.name, status: .active,
             startedAt: time, items: rows, createdAt: time, updatedAt: time, lockVersion: 0
         )
-        let payload = RoutineSessionStartPayload(
-            id: id, routineID: routine.id, startedAt: time,
-            items: zip(rows, items).map { RoutineSessionItemStartPayload(id: $0.id, routineItemID: $1.id) }
-        )
+        guard let payload = RoutineSessionStartPayload(snapshot: session) else { return nil }
         guard commit({ state in
             state.sessions.insert(session, at: 0)
             state.pending[id] = [.start(payload)]
@@ -397,21 +489,23 @@ final class RoutinesViewModel: ObservableObject {
         defer { syncTask = nil }
         var failed = Set<UUID>()
         needsAttention = false
-        var failedNames = Set<UUID>()
+        var failedDefinitions = Set<UUID>()
         while !Task.isCancelled, let routine = routines.first(where: {
-            journal.renamed?.contains($0.id) == true && journal.conflicts?[$0.id] == nil && !failedNames.contains($0.id)
+            journal.pendingDefinitions.contains($0.id) && journal.conflicts?[$0.id] == nil && !failedDefinitions.contains($0.id)
         }) {
             do {
-                try await uploadName(routine)
+                if hasStructureEdit(routine.id) { try await uploadDefinition(routine) }
+                else { try await uploadName(routine) }
             } catch is URLError {
                 return
             } catch {
-                failedNames.insert(routine.id)
+                failedDefinitions.insert(routine.id)
                 needsAttention = true
             }
         }
         while !Task.isCancelled, let id = journal.sessions.reversed().first(where: {
-            journal.pending[$0.id] != nil && !failed.contains($0.id)
+            journal.pending[$0.id] != nil && !failed.contains($0.id) &&
+                $0.routineID.map { journal.created?.contains($0) == true } != true
         })?.id, let change = journal.pending[id]?.first {
             do {
                 try await upload(change, for: id)
@@ -431,10 +525,14 @@ final class RoutinesViewModel: ObservableObject {
         var acknowledged: RoutineSessionItem?
         switch change {
         case .start(let payload):
+            // A new exercise may have been removed from the plan after logging.
+            if payload.routineName != nil {
+                try await syncNewExercises(Set(payload.items.compactMap(\.exerciseID)))
+            }
             let remote = try await startRoutineSession(payload)
             guard remote.id == id, remote.routineID == session.routineID, remote.status == .active,
                   remote.items.count == session.items.count,
-                  zip(remote.items, session.items).allSatisfy({ $0.sameMovement(as: $1) }),
+                  zip(remote.items, session.items).allSatisfy({ $0.sameMovement(as: $1, snapshot: payload.routineName != nil) }),
                   zip(remote.items, session.items).allSatisfy({ $0.sameTargets(as: $1) }) ||
                     journal.canReplayChecklist(session, onto: remote) else {
                 throw RoutineAPIError.invalidResponse
@@ -493,9 +591,10 @@ final class RoutinesViewModel: ObservableObject {
 }
 
 private extension RoutineSessionItem {
-    func sameMovement(as other: Self) -> Bool {
-        id == other.id && routineItemID == other.routineItemID && exerciseID == other.exerciseID &&
-            position == other.position
+    func sameMovement(as other: Self, snapshot: Bool) -> Bool {
+        id == other.id && (routineItemID == other.routineItemID || (snapshot && routineItemID == nil)) &&
+            exerciseID == other.exerciseID && position == other.position &&
+            (loadType == nil || other.loadType == nil || loadType == other.loadType)
     }
 
     func sameTargets(as other: Self) -> Bool {
@@ -505,6 +604,25 @@ private extension RoutineSessionItem {
 }
 
 private extension RoutineJournal {
+    // Older journals only stored IDs in the start request and read units from
+    // the library. Preserve those sessions before replacing their definition.
+    mutating func freezeSessions(beforeEditing routine: Routine) {
+        for i in sessions.indices where sessions[i].routineID == routine.id {
+            let id = sessions[i].id
+            if sessions[i].status == .active {
+                for j in sessions[i].items.indices where sessions[i].items[j].loadType == nil {
+                    let row = sessions[i].items[j]
+                    sessions[i].items[j].loadType = row.setResults?.values.first?.unit ??
+                        routine.items.first { $0.exerciseID == row.exerciseID }?.exercise.loadType
+                }
+            }
+            if case .start(let request) = pending[id]?.first, request.routineName == nil,
+               let snapshot = RoutineSessionStartPayload(snapshot: sessions[i]) {
+                pending[id]?[0] = .start(snapshot)
+            }
+        }
+    }
+
     // Rails snapshots the current targets at start. A finished legacy checklist
     // can still replay its original timestamps onto the same untouched movements.
     func canReplayChecklist(_ local: RoutineSession, onto remote: RoutineSession) -> Bool {

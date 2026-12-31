@@ -85,7 +85,8 @@ module Api
           :id,
           :routine_id,
           :started_at,
-          items: %i[id routine_item_id]
+          :routine_name,
+          items: %i[id routine_item_id exercise_id exercise_name target_mode sets target_reps target_duration_seconds notes load_type]
         )
       end
 

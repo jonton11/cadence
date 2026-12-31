@@ -50,7 +50,7 @@ struct RoutineItem: Codable, Equatable, Identifiable {
     }
 }
 
-enum RoutineTargetMode: String, Codable {
+enum RoutineTargetMode: String, Codable, CaseIterable {
     case completionOnly = "completion_only"
     case reps
     case duration
@@ -97,6 +97,7 @@ struct RoutineSessionItem: Codable, Equatable, Identifiable {
     var completedAt: String?
     var lockVersion: Int
     var setResults: [String: RoutineSetResult]?
+    var loadType: LoadType?
 
     var isCompleted: Bool {
         completedAt != nil
@@ -115,6 +116,7 @@ struct RoutineSessionItem: Codable, Equatable, Identifiable {
         case notes
         case completedAt = "completed_at"
         case setResults = "set_results"
+        case loadType = "load_type"
         case lockVersion = "lock_version"
     }
 }
@@ -188,7 +190,7 @@ extension RoutineSession {
         let plan = library.first { $0.id == routineID }
         let rows = items.map { item in
             let exercise = plan?.items.first { $0.exerciseID == item.exerciseID }?.exercise
-            let unit = item.setResults?.values.first?.unit ?? exercise?.loadType ?? .none
+            let unit = item.setResults?.values.first?.unit ?? item.loadType ?? exercise?.loadType ?? .none
             let target = item.target ?? 0
             let sets = (1...item.setCount).map { number in
                 let result = item.setResults?[String(number)]
@@ -247,7 +249,7 @@ extension RoutineItem {
             id: rowID, routineItemID: id, exerciseID: exerciseID, position: position,
             exerciseName: exercise.name, targetMode: targetMode, sets: sets,
             targetReps: targetReps, targetDurationSeconds: targetDurationSeconds,
-            notes: notesOverride, completedAt: nil, lockVersion: 0
+            notes: notesOverride, completedAt: nil, lockVersion: 0, loadType: exercise.loadType
         )
     }
 }

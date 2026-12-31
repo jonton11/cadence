@@ -146,6 +146,7 @@ struct WorkoutTemplateFormView: View {
         let slot = binding.wrappedValue
         let id = slot.localID
         let exercise = viewModel.exercises.first { $0.id == slot.defaultExerciseID }
+        let saved = template?.slots.first { $0.id == slot.id && $0.defaultExerciseID == slot.defaultExerciseID }
 
         return Section {
             if slot.id == nil {
@@ -173,6 +174,9 @@ struct WorkoutTemplateFormView: View {
             DisclosureGroup("More options") {
                 if slot.id != nil {
                     Picker("Exercise", selection: binding.defaultExerciseID) {
+                        if exercise == nil, let saved {
+                            Text("\(saved.defaultExercise.name) · Unavailable").tag(Optional(saved.defaultExerciseID))
+                        }
                         ForEach(viewModel.exercises) { exercise in
                             Text(exercise.name).tag(Optional(exercise.id))
                         }
@@ -196,7 +200,7 @@ struct WorkoutTemplateFormView: View {
                 }
             }
         } header: {
-            Text(exercise?.name ?? slot.label)
+            Text(exercise?.name ?? saved?.defaultExercise.name ?? slot.label)
         } footer: {
             if let exercise, slot.loadStrategy == .workingLoad {
                 Text("Tracking in \(exercise.loadType.label.lowercased()). You can enter the weight while training.")

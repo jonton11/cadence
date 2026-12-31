@@ -59,7 +59,13 @@ struct RoutineJournal: Codable {
     var created: Set<UUID>?
 
     var pendingDefinitions: Set<UUID> { (edited ?? []).union(renamed ?? []) }
-    var hasPending: Bool { !pending.isEmpty || !pendingDefinitions.isEmpty }
+    // The overlay keeps the last server version available until the PATCH succeeds.
+    var archiveTargets: [UUID: Bool]?
+    var hasPending: Bool { !pending.isEmpty || !pendingDefinitions.isEmpty || archiveTargets?.isEmpty == false }
+
+    func isArchived(_ routine: Routine) -> Bool {
+        archiveTargets?[routine.id] ?? (routine.archivedAt != nil)
+    }
 
     // Keep old records and queued writes intact. An untouched start from
     // a previous day must not take over today's shortcut after a refresh.

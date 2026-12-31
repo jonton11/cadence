@@ -39,6 +39,7 @@ struct PlanChange: Codable, Equatable {
     enum Action: Codable, Equatable {
         case save(Edit)
         case order([Version])
+        case archive(Version, String?)
     }
     var id = UUID()
     var action: Action
@@ -48,8 +49,16 @@ struct PlanChange: Codable, Equatable {
         return false
     }
 
+    func changesArchive(_ id: UUID) -> Bool {
+        if case .archive(let row, _) = action { return row.id == id }
+        return false
+    }
+
     mutating func advance(after saved: WorkoutTemplate, includingSlots: Bool) {
         switch action {
+        case .archive(var row, let date) where row.id == saved.id:
+            row.lock_version = saved.lockVersion
+            action = .archive(row, date)
         case .save(var edit) where edit.client_id == saved.id:
             edit.advance(after: saved, includingSlots: includingSlots)
             action = .save(edit)
@@ -142,6 +151,16 @@ extension WorkoutTemplate {
 }
 
 extension WorkoutConfigurationSnapshot {
+    mutating func setArchived(_ archived: Bool, templateID: UUID, now: Date) -> Bool {
+        guard let index = templates.firstIndex(where: { $0.id == templateID }),
+              (templates[index].archivedAt != nil) != archived else { return false }
+        var row = templates.remove(at: index)
+        row.archivedAt = archived ? now.apiTimestamp : nil
+        templates.append(row)
+        queue(.init(action: .archive(.init(id: row.id, lock_version: row.lockVersion), row.archivedAt)))
+        return true
+    }
+
     func hasPlanEdit(_ id: UUID) -> Bool {
         planChanges?.contains { $0.edits(id) } == true
     }
@@ -158,10 +177,7 @@ extension WorkoutConfigurationSnapshot {
         for plan in saved {
             for i in pending.indices { pending[i].advance(after: plan, includingSlots: edit) }
             guard let index = templates.firstIndex(where: { $0.id == plan.id }) else { continue }
-            let newerEdit = pending.contains {
-                if case .save(let later) = $0.action { return later.client_id == plan.id }
-                return false
-            }
+            let newerEdit = pending.contains { $0.edits(plan.id) || $0.changesArchive(plan.id) }
             if newerEdit {
                 templates[index].lockVersion = plan.lockVersion
                 if edit {
@@ -175,6 +191,6 @@ extension WorkoutConfigurationSnapshot {
             } else { templates[index] = plan }
         }
         planChanges = pending
-        for change in exerciseChanges ?? [] { apply(change.exercise) }
+        reapplyExercises()
     }
 }

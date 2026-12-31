@@ -234,6 +234,262 @@ final class FitnessAppTests: XCTestCase {
         )
     }
 
+    func testArchiveRequestsPatchOnlyStatusAndVersionIncludingExplicitNull() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [URLProtocolStub.self]
+        let session = URLSession(configuration: config)
+        let url = try XCTUnwrap(URL(string: "https://fitness.example"))
+        let routine = routineFixture()
+        let exercise = routine.items[0].exercise
+        let plan = offlineWorkoutTemplateFixture()
+        defer { URLProtocolStub.requestHandler = nil }
+        for date in ["2026-10-10T12:00:00Z", nil] {
+            func check<T: Encodable>(_ key: String, _ id: UUID, _ row: T, _ version: Int) {
+                URLProtocolStub.requestHandler = { request in
+                    let url = try XCTUnwrap(request.url)
+                    XCTAssertEqual(request.httpMethod, "PATCH")
+                    XCTAssertEqual(url.path.lowercased(), "/api/v1/\(key)s/\(id)".lowercased())
+                    let data = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.readData())
+                    let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: [String: Any]])
+                    let patch = try XCTUnwrap(body[key])
+                    XCTAssertEqual(Set(patch.keys), ["archived_at", "lock_version"])
+                    XCTAssertEqual(patch["lock_version"] as? Int, version)
+                    if let date { XCTAssertEqual(patch["archived_at"] as? String, date) }
+                    else { XCTAssertTrue(patch["archived_at"] is NSNull) }
+                    return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                            try JSONEncoder().encode([key: row]))
+                }
+            }
+            var movement = exercise
+            movement.archivedAt = date
+            check("exercise", exercise.id, movement, exercise.lockVersion)
+            _ = try await ExerciseAPIClient(baseURL: url, session: session).upload(
+                .init(exercise: movement, isNew: false, archiveOnly: true))
+            var workout = plan
+            workout.archivedAt = date
+            check("workout_template", plan.id, workout, plan.lockVersion)
+            _ = try await WorkoutTemplateAPIClient(baseURL: url, session: session).uploadPlan(
+                .archive(.init(id: plan.id, lock_version: plan.lockVersion), date))
+            var saved = routine
+            saved.archivedAt = date
+            check("routine", routine.id, saved, routine.lockVersion)
+            _ = try await RoutineAPIClient(baseURL: url, session: session).archive(routine, at: date)
+        }
+    }
+
+    @MainActor
+    func testOfflineExerciseArchiveWaitsForSwapAndPreservesSetsAndPlans() async throws {
+        let (model, store, library) = try editableWorkout()
+        let row = model.session.exercises[0]
+        XCTAssertTrue(model.record(set: row.workoutSessionSets[0], exerciseID: row.id, reps: 7, load: 65))
+        await model.retryPendingSync()
+        var active = try XCTUnwrap(store.loadActive())
+        active.pendingSwapIDs.insert(row.id)
+        try store.save(active)
+        let before = try library.snapshot()
+        let exercise = before.exercises[0]
+        try library.setArchived(true, exercise: exercise)
+        var saved = try library.snapshot()
+        saved.refreshExercises(before.exercises)
+        try library.commit(saved)
+        XCTAssertTrue(saved.activeExercises.isEmpty)
+        XCTAssertEqual(saved.templates[0].archivedExercise?.id, exercise.id)
+        XCTAssertEqual(saved.templates[0].slots[0].exerciseOptions[0].plannedSessionSets,
+                       before.templates[0].slots[0].exerciseOptions[0].plannedSessionSets)
+        var versions: [Int] = []
+        let reopened = LibrarySync(store: library.store, upload: { change in
+            XCTAssertEqual(change.archiveOnly, true)
+            versions.append(change.exercise.lockVersion)
+            var response = change.exercise
+            response.lockVersion += 1
+            return response
+        })
+        await reopened.retry()
+        XCTAssertTrue(versions.isEmpty)
+        XCTAssertEqual(try store.loadActive(), active)
+        active.pendingSwapIDs = []
+        try store.save(active)
+        try reopened.setArchived(false, exercise: saved.exercises[0])
+        await reopened.retry()
+        XCTAssertEqual(versions, [4, 5])
+        XCTAssertFalse(try reopened.snapshot().hasPending)
+        XCTAssertEqual(try reopened.snapshot().activeExercises.first?.notes, "Rack 3")
+        XCTAssertEqual(try reopened.snapshot().templates, before.templates)
+        XCTAssertEqual(try store.loadActive(), active)
+    }
+
+    @MainActor
+    func testWorkoutArchiveSurvivesRelaunchAndReplaysAfterCreateBeforeRestore() async throws {
+        let (model, store, library) = try editableWorkout()
+        let active = try XCTUnwrap(store.loadActive())
+        var state = try library.snapshot()
+        var plan = state.templates[0]
+        state.queue(.init(action: .save(.init(plan: plan, original: nil))))
+        XCTAssertTrue(state.setArchived(true, templateID: plan.id, now: .now))
+        try library.commit(state)
+        let offline = WorkoutTemplatesViewModel(activeWorkoutStore: store, configurationStore: library.store)
+        XCTAssertTrue(offline.templates.isEmpty)
+        XCTAssertEqual(offline.archived.first?.slots, plan.slots)
+        XCTAssertFalse(offline.archived[0].canStart)
+        XCTAssertEqual(model.session, active.session)
+        var reopened = try library.snapshot()
+        XCTAssertTrue(reopened.setArchived(false, templateID: plan.id, now: .now))
+        try library.commit(reopened)
+        var calls: [String] = []
+        let online = LibrarySync(store: library.store, uploadPlan: { action in
+            XCTAssertEqual(try library.snapshot().activeTemplates.map(\.id), [plan.id])
+            switch action {
+            case .save: calls.append("create")
+            case .archive(let version, let date):
+                XCTAssertEqual(version.lock_version, plan.lockVersion)
+                plan.archivedAt = date
+                calls.append(date == nil ? "restore" : "archive")
+            case .order: XCTFail("Unexpected reorder")
+            }
+            plan.lockVersion += 1
+            return [plan]
+        })
+        await online.retry()
+        XCTAssertEqual(calls, ["create", "archive", "restore"])
+        XCTAssertFalse(try online.snapshot().hasPending)
+        XCTAssertEqual(try online.snapshot().activeTemplates, [plan])
+        XCTAssertEqual(try store.loadActive(), active)
+    }
+
+    @MainActor
+    func testRoutineArchiveKeepsHistoryAndPendingStartAndRestoresWithoutRepinning() async throws {
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "archive")
+        let routine = routineFixture()
+        let history = routineSessionFixture(status: .completed)
+        try store.save(.init(library: [routine], pin: routine.id, recent: [history]))
+        var online = false
+        var order: [String] = []
+        var started: RoutineSession?
+        func launch() -> RoutinesViewModel {
+            RoutinesViewModel(
+                listRoutines: { [routine] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+                startRoutineSession: { _ in
+                    guard online else { throw URLError(.notConnectedToInternet) }
+                    order.append("start")
+                    return try XCTUnwrap(started)
+                },
+                updateRoutineSessionItem: { _, payload in
+                    order.append("set")
+                    var item = try XCTUnwrap(started?.items.first)
+                    item.setResults = payload.setResults
+                    return item
+                },
+                completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+                routineSessionStartStore: routineSessionStartStore(), store: store,
+                archiveRoutine: { row, date in
+                    guard online else { throw URLError(.notConnectedToInternet) }
+                    var response = row
+                    response.archivedAt = date
+                    response.lockVersion += 1
+                    order.append(date == nil ? "restore" : "archive")
+                    return response
+                })
+        }
+        let offline = launch()
+        let session = try XCTUnwrap(offline.start(routine: routine))
+        started = session
+        XCTAssertTrue(offline.record(8, set: 1, itemID: session.items[0].id, in: session.id))
+        offline.setArchived(true, routine: routine)
+        await offline.sync()
+        let reopened = launch()
+        await reopened.load()
+        await reopened.sync()
+        XCTAssertTrue(reopened.routines.isEmpty)
+        XCTAssertNil(reopened.pinned)
+        XCTAssertTrue(reopened.hasPending)
+        XCTAssertEqual(reopened.activeSessions.first?.items[0].setResults?["1"]?.value, 8)
+        online = true
+        await reopened.sync()
+        XCTAssertFalse(reopened.hasPending)
+        XCTAssertEqual(order, ["start", "set", "archive"])
+        online = false
+        reopened.setArchived(false, routine: try XCTUnwrap(reopened.archived.first))
+        await reopened.sync()
+        let restored = launch()
+        XCTAssertEqual(restored.routines.map(\.id), [routine.id])
+        XCTAssertNil(restored.pinned)
+        online = true
+        await restored.sync()
+        XCTAssertEqual(order.last, "restore")
+        XCTAssertFalse(restored.hasPending)
+        XCTAssertEqual(restored.recent, [history])
+        XCTAssertEqual(restored.activeSessions.first?.items[0].setResults?["1"]?.value, 8)
+    }
+
+    @MainActor
+    func testRestoringLoggingAndRearchivingOfflineReplaysInOrder() async throws {
+        let store = RoutineJournalStore(database: try FitnessLocalDatabase(isStoredInMemoryOnly: true), key: "sequence")
+        var routine = routineFixture()
+        routine.archivedAt = Date.now.apiTimestamp
+        try store.save(.init(library: [routine]))
+        var order: [String] = []
+        var started: RoutineSession?
+        let model = RoutinesViewModel(
+            listRoutines: { [] }, listActiveSessions: { throw URLError(.notConnectedToInternet) },
+            startRoutineSession: { _ in
+                order.append("start")
+                return try XCTUnwrap(started)
+            },
+            updateRoutineSessionItem: { _, payload in
+                order.append("set")
+                var item = try XCTUnwrap(started?.items.first)
+                item.setResults = payload.setResults
+                return item
+            },
+            completeRoutineSession: { _, _ in throw RoutineAPIError.invalidResponse },
+            routineSessionStartStore: routineSessionStartStore(), store: store,
+            archiveRoutine: { row, date in
+                order.append(date == nil ? "restore" : "archive")
+                var remote = row
+                remote.archivedAt = date
+                remote.lockVersion += 1
+                return remote
+            })
+        XCTAssertNil(model.start(routine: routine))
+        model.setArchived(false, routine: routine)
+        let session = try XCTUnwrap(model.start(routine: routine))
+        started = session
+        XCTAssertTrue(model.record(7, set: 1, itemID: session.items[0].id, in: session.id))
+        model.setArchived(true, routine: routine)
+        await model.sync()
+        XCTAssertEqual(order, ["restore", "start", "set", "archive"])
+        XCTAssertEqual(model.archived.first?.lockVersion, routine.lockVersion + 2)
+        XCTAssertEqual(model.activeSessions.first?.items[0].setResults?["1"]?.value, 7)
+        XCTAssertFalse(model.hasPending)
+    }
+
+    @MainActor
+    func testArchiveConflictRetriesOnlyStatusWithReviewedVersion() async throws {
+        let (_, _, library) = try editableWorkout()
+        let exercise = try library.snapshot().exercises[0]
+        try library.setArchived(true, exercise: exercise)
+        var remote = exercise
+        remote.notes = "Updated on Mac"
+        remote.lockVersion += 1
+        let sync = LibrarySync(store: library.store, upload: { change in
+            XCTAssertEqual(change.archiveOnly, true)
+            if change.exercise.lockVersion == remote.lockVersion {
+                remote.archivedAt = change.exercise.archivedAt
+                remote.lockVersion += 1
+            }
+            return remote
+        })
+        await sync.retry()
+        let blocked = try XCTUnwrap(sync.snapshot().exerciseChanges?.first)
+        XCTAssertEqual(blocked.conflict, remote)
+        XCTAssertTrue(try sync.snapshot().activeExercises.isEmpty)
+        try sync.retryArchive(blocked)
+        await sync.retry()
+        XCTAssertEqual(try sync.snapshot().exercises.first?.notes, "Updated on Mac")
+        XCTAssertNotNil(try sync.snapshot().exercises.first?.archivedAt)
+        XCTAssertFalse(try sync.snapshot().hasPending)
+    }
+
     func testExerciseFormPayloadNormalizesSecondaryMuscleGroups() {
         var form = ExerciseFormState()
         form.name = "Cable Lateral Raise"
@@ -2885,7 +3141,9 @@ final class FitnessAppTests: XCTestCase {
         let choices = workout.libraryChoices(from: [
             item(template.slots[0].defaultExerciseID), item(alternative.exerciseID), item(UUID(), archived: true), library
         ])
-        XCTAssertEqual(workout.substitutionOptions, [alternative])
+        XCTAssertEqual(workout.substitutionOptions(from: []), [alternative])
+        XCTAssertTrue(workout.substitutionOptions(from: [item(alternative.exerciseID, archived: true)]).isEmpty)
+        XCTAssertEqual(workout.substitutionOptions(from: [item(alternative.exerciseID)]), [alternative])
         XCTAssertEqual(choices, [library])
         let exercise = try XCTUnwrap(workout.selectedExercise)
         XCTAssertTrue(workout.record(set: exercise.workoutSessionSets[0], exerciseID: exercise.id, reps: 7, load: 70))
@@ -3885,7 +4143,7 @@ final class FitnessAppTests: XCTestCase {
     }
 
 
-    func testRoutineAPIClientListsActiveRoutines() async throws {
+    func testRoutineAPIClientIncludesArchivedRoutinesForOfflineRestore() async throws {
         let requestBox = URLRequestBox()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [URLProtocolStub.self]
@@ -3927,8 +4185,9 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(
             queryItems,
             [
-                URLQueryItem(name: "status", value: "active"),
-                URLQueryItem(name: "limit", value: "100")
+                URLQueryItem(name: "status", value: "all"),
+                URLQueryItem(name: "limit", value: "100"),
+                URLQueryItem(name: "offset", value: "0")
             ]
         )
         XCTAssertEqual(routines, [routine])

@@ -9,12 +9,14 @@ final class RoutinesViewModel: ObservableObject {
     @Published private(set) var needsAttention = false
     @Published var errorMessage: String?
 
-    var routines: [Routine] { journal.library }
+    var routines: [Routine] { journal.library.filter { !journal.isArchived($0) } }
+    var archived: [Routine] { journal.library.filter(journal.isArchived) }
+    func archiveTarget(_ id: UUID) -> Bool? { journal.archiveTargets?[id] }
     var pinned: Routine? { routines.first { $0.id == journal.pin } }
     var activeSessions: [RoutineSession] { journal.resumable(on: now()) }
     var recent: [RoutineSession] { journal.recent }
     var hasPending: Bool { journal.hasPending }
-    var conflictedRoutines: [Routine] { routines.filter { journal.conflicts?[$0.id] != nil } }
+    var conflictedRoutines: [Routine] { journal.library.filter { journal.conflicts?[$0.id] != nil } }
     func conflict(_ id: UUID) -> Routine? { journal.conflicts?[id] }
     func hasStructureEdit(_ id: UUID) -> Bool { journal.edited?.contains(id) == true }
     func completedToday(_ routine: Routine) -> Bool { latestToday(routine) != nil }
@@ -39,6 +41,7 @@ final class RoutinesViewModel: ObservableObject {
     private var syncTask: Task<Void, Never>?
     private var readFailed = false
     private let renameRoutine: (Routine, String) async throws -> Routine
+    private let archiveRoutine: (Routine, String?) async throws -> Routine
     private let saveRoutine: (Routine, Bool) async throws -> Routine
     private let library: LibrarySync
     private let listRoutines: () async throws -> [Routine]
@@ -61,6 +64,7 @@ final class RoutinesViewModel: ObservableObject {
             completeRoutineSession: { try await apiClient.completeRoutineSession(id: $0, payload: $1) },
             routineSessionStartStore: .live,
             store: .live,
+            archiveRoutine: { try await apiClient.archive($0, at: $1) },
             saveRoutine: { try await apiClient.save($0, creating: $1) },
             renameRoutine: { try await apiClient.rename($0, to: $1) },
             fetchSession: { try await apiClient.routineSession(id: $0) }
@@ -76,6 +80,7 @@ final class RoutinesViewModel: ObservableObject {
         routineSessionStartStore: RoutineSessionStartStore,
         store: RoutineJournalStore? = nil,
         library: LibrarySync = .shared,
+        archiveRoutine: @escaping (Routine, String?) async throws -> Routine = { _, _ in throw RoutineAPIError.invalidResponse },
         saveRoutine: @escaping (Routine, Bool) async throws -> Routine = { _, _ in throw RoutineAPIError.invalidResponse },
         renameRoutine: @escaping (Routine, String) async throws -> Routine = { _, _ in throw RoutineAPIError.invalidResponse },
         fetchSession: @escaping (UUID) async throws -> RoutineSession = { _ in throw RoutineAPIError.invalidResponse },
@@ -83,6 +88,7 @@ final class RoutinesViewModel: ObservableObject {
         makeID: @escaping () -> UUID = UUID.init
     ) {
         self.library = library
+        self.archiveRoutine = archiveRoutine
         self.saveRoutine = saveRoutine
         self.renameRoutine = renameRoutine
         self.listRoutines = listRoutines
@@ -168,7 +174,7 @@ final class RoutinesViewModel: ObservableObject {
         let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return "Enter a routine name." }
         guard name != routine.name else { return nil }
-        guard let index = routines.firstIndex(of: routine) else {
+        guard let index = journal.library.firstIndex(of: routine) else {
             return "The routine changed. Reopen it to see the latest version."
         }
         guard commit({ state in
@@ -182,15 +188,17 @@ final class RoutinesViewModel: ObservableObject {
     }
 
     func resolveConflict(_ id: UUID, keepLocal: Bool) {
-        guard let remote = journal.conflicts?[id], let index = routines.firstIndex(where: { $0.id == id }) else { return }
-        let name = routines[index].name
+        guard let remote = journal.conflicts?[id], let index = journal.library.firstIndex(where: { $0.id == id }) else { return }
+        let name = journal.library[index].name
         guard commit({ state in
             if keepLocal && state.edited?.contains(id) == true {
                 state.library[index].lockVersion = remote.lockVersion
             } else {
                 state.library[index] = remote
-                if keepLocal { state.library[index].name = name }
-                else {
+                if keepLocal {
+                    if state.renamed?.contains(id) == true { state.library[index].name = name }
+                } else {
+                    state.archiveTargets?[id] = nil
                     state.renamed?.remove(id)
                     state.edited?.remove(id)
                 }
@@ -218,7 +226,7 @@ final class RoutinesViewModel: ObservableObject {
         let remote = try await saveRoutine(routine, journal.created?.contains(routine.id) == true)
         try Task.checkCancellation()
         guard remote.id == routine.id, remote.archivedAt == nil,
-              let index = routines.firstIndex(where: { $0.id == routine.id }) else { throw RoutineAPIError.invalidResponse }
+              let index = journal.library.firstIndex(where: { $0.id == routine.id }) else { throw RoutineAPIError.invalidResponse }
         let saved = RoutineDefinition(remote)
         guard commit({ state in
             state.created?.remove(routine.id)
@@ -248,10 +256,10 @@ final class RoutinesViewModel: ObservableObject {
             remote = latest
         }
         try Task.checkCancellation()
-        guard remote.id == routine.id, let index = routines.firstIndex(where: { $0.id == routine.id }) else {
+        guard remote.id == routine.id, let index = journal.library.firstIndex(where: { $0.id == routine.id }) else {
             throw RoutineAPIError.invalidResponse
         }
-        let current = routines[index].name
+        let current = journal.library[index].name
         guard commit({ state in
             if state.edited?.contains(routine.id) == true {
                 if RoutineDefinition(remote) == RoutineDefinition(routine) {
@@ -273,7 +281,46 @@ final class RoutinesViewModel: ObservableObject {
         libraryRevision += 1
     }
 
+    func setArchived(_ archived: Bool, routine: Routine) {
+        guard let current = journal.library.first(where: { $0.id == routine.id }),
+              journal.isArchived(current) != archived, conflict(current.id) == nil else { return }
+        guard commit({ state in
+            if archived {
+                state.freezeSessions(beforeEditing: current)
+                if state.pin == current.id { state.pin = nil }
+            }
+            if state.archiveTargets == nil { state.archiveTargets = [:] }
+            state.archiveTargets?[current.id] = archived
+        }) else { return }
+        libraryRevision += 1
+        scheduleSync()
+    }
+
+    private func uploadArchive(_ routine: Routine, archived: Bool) async throws {
+        let id = routine.id
+        let remote = try await archiveRoutine(routine, archived ? now().apiTimestamp : nil)
+        try Task.checkCancellation()
+        guard remote.id == id, let index = journal.library.firstIndex(where: { $0.id == id }),
+              commit({ state in
+                  if (remote.archivedAt != nil) != archived {
+                      if state.conflicts == nil { state.conflicts = [:] }
+                      state.conflicts?[id] = remote
+                      return
+                  }
+                  if state.pendingDefinitions.contains(id) {
+                      state.library[index].lockVersion = remote.lockVersion
+                      state.library[index].archivedAt = remote.archivedAt
+                  } else {
+                      state.library[index] = remote
+                      state.sortLibrary()
+                  }
+                  if state.archiveTargets?[id] == archived { state.archiveTargets?[id] = nil }
+              }) else { throw RoutineAPIError.invalidResponse }
+        libraryRevision += 1
+    }
+
     func togglePin(_ routine: Routine) {
+        guard !journal.isArchived(routine) else { return }
         commit { $0.pin = $0.pin == routine.id ? nil : routine.id }
     }
 
@@ -309,11 +356,11 @@ final class RoutinesViewModel: ObservableObject {
             guard revision == libraryRevision else { return true }
             guard id == refreshID, !Task.isCancelled else { return false }
             return commit { state in
-                let pending = state.pendingDefinitions
+                let pending = state.pendingDefinitions.union((state.archiveTargets ?? [:]).keys)
                 state.library = available.filter { !pending.contains($0.id) } +
                     state.library.filter { pending.contains($0.id) }
                 state.sortLibrary()
-                if !state.library.contains(where: { $0.id == state.pin }) { state.pin = nil }
+                if !state.library.contains(where: { $0.id == state.pin && !state.isArchived($0) }) { state.pin = nil }
             }
         } catch {
             return false
@@ -347,6 +394,7 @@ final class RoutinesViewModel: ObservableObject {
 
     func start(routine: Routine) -> RoutineSession? {
         if let existing = active(for: routine) { return existing }
+        guard !journal.isArchived(journal.library.first { $0.id == routine.id } ?? routine) else { return nil }
         errorMessage = nil
         let legacy: RoutineSessionStartPayload?
         do {
@@ -381,7 +429,7 @@ final class RoutinesViewModel: ObservableObject {
         let exercise = selection.exercise
         let set = selection.set
         guard let session = activeSessions.first(where: { $0.id == sessionID }),
-              let current = session.workout(in: routines).exercises.first(where: { $0.id == exercise.id }),
+              let current = session.workout(in: journal.library).exercises.first(where: { $0.id == exercise.id }),
               current.selectedExercise == exercise.selectedExercise,
               let row = current.workoutSessionSets.first(where: { $0.id == set.id }),
               row.actualReps == set.actualReps, row.actualLoadValue == set.actualLoadValue,
@@ -484,17 +532,37 @@ final class RoutinesViewModel: ObservableObject {
         await syncTask?.value
     }
 
+    private func hasPendingStart(_ id: UUID) -> Bool {
+        journal.sessions.contains { session in
+            guard session.routineID == id else { return false }
+            if case .start = journal.pending[session.id]?.first { return true }
+            return false
+        }
+    }
+
+    // Restoring, logging and archiving again offline still requires a restore
+    // before Rails can accept the intervening definition or session start.
+    private func needsRestore(_ routine: Routine) -> Bool {
+        guard let target = archiveTarget(routine.id) else { return false }
+        return !target || (routine.archivedAt != nil &&
+            (journal.pendingDefinitions.contains(routine.id) || hasPendingStart(routine.id)))
+    }
+
     // Serialize writes, but never hold the UI open for a network request.
     private func drain() async {
         defer { syncTask = nil }
         var failed = Set<UUID>()
         needsAttention = false
         var failedDefinitions = Set<UUID>()
-        while !Task.isCancelled, let routine = routines.first(where: {
-            journal.pendingDefinitions.contains($0.id) && journal.conflicts?[$0.id] == nil && !failedDefinitions.contains($0.id)
+        // Restore before editing or starting. Create before attempting either status change.
+        while !Task.isCancelled, let routine = journal.library.first(where: {
+            (journal.pendingDefinitions.contains($0.id) || needsRestore($0)) &&
+                conflict($0.id) == nil && !failedDefinitions.contains($0.id)
         }) {
             do {
-                if hasStructureEdit(routine.id) { try await uploadDefinition(routine) }
+                if needsRestore(routine) && journal.created?.contains(routine.id) != true {
+                    try await uploadArchive(routine, archived: false)
+                } else if hasStructureEdit(routine.id) { try await uploadDefinition(routine) }
                 else { try await uploadName(routine) }
             } catch is URLError {
                 return
@@ -505,7 +573,10 @@ final class RoutinesViewModel: ObservableObject {
         }
         while !Task.isCancelled, let id = journal.sessions.reversed().first(where: {
             journal.pending[$0.id] != nil && !failed.contains($0.id) &&
-                $0.routineID.map { journal.created?.contains($0) == true } != true
+                $0.routineID.map { id in
+                    journal.created?.contains(id) == true ||
+                        journal.library.first(where: { $0.id == id }).map(needsRestore) == true
+                } != true
         })?.id, let change = journal.pending[id]?.first {
             do {
                 try await upload(change, for: id)
@@ -515,6 +586,14 @@ final class RoutinesViewModel: ObservableObject {
                 failed.insert(id)
                 needsAttention = true
             }
+        }
+        // Rails requires an active definition for queued session starts.
+        for routine in journal.library where !Task.isCancelled && archiveTarget(routine.id) == true {
+            guard conflict(routine.id) == nil, !journal.pendingDefinitions.contains(routine.id),
+                  !hasPendingStart(routine.id) else { continue }
+            do { try await uploadArchive(routine, archived: true) }
+            catch is URLError { return }
+            catch { needsAttention = true }
         }
     }
 

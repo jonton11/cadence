@@ -26,12 +26,12 @@ final class HomeWidgetRouter: ObservableObject {
         guard let link = HomeWidgetLink(url), (try? APICredentialsStorage.load()) != nil else { return }
         let active = try? ActiveWorkoutStore.live.loadActive()
         let rotation = try? WorkoutRotation.load()
-        let templates = (try? WorkoutConfigurationStore.live.load())?.templates ?? []
+        let templates = (try? WorkoutConfigurationStore.live.load())?.activeTemplates ?? []
         let cue = try? FitnessLocalDatabase.shared.data(forKey: HomeWidgetPublisher.cueKey).flatMap {
             try HomeWidgetCoding.decoder.decode(HomeWidgetLibraryCue.self, from: $0)
         }
         let journal = (try? RoutineJournalStore.live.load()) ?? RoutineJournal()
-        let pinned = journal.library.first { $0.id == journal.pin }
+        let pinned = journal.library.first { $0.id == journal.pin && !journal.isArchived($0) }
         let checklist = pinned.flatMap { routine in
             journal.resumable(on: .now).first { $0.routineID == routine.id }
         }
@@ -138,7 +138,7 @@ struct HomeWidgetSheet: View {
     }
 
     private func storedTemplate(_ id: UUID) -> WorkoutTemplate? {
-        (try? WorkoutConfigurationStore.live.load())?.templates.first { $0.id == id }
+        (try? WorkoutConfigurationStore.live.load())?.activeTemplates.first { $0.id == id }
     }
 
     private func unavailable(_ message: String) -> some View {

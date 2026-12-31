@@ -52,16 +52,27 @@ struct WorkoutTemplatesView: View {
                     }
                 }
 
-                if viewModel.templates.isEmpty {
+                if viewModel.templates.isEmpty && viewModel.archived.isEmpty {
                     EmptyWorkoutsView(status: viewModel.libraryStatus, create: createWorkout) {
                         Task { await viewModel.load() }
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
-                } else {
+                } else if !viewModel.templates.isEmpty {
                     Section {
                         ForEach(viewModel.templates) { template in
-                            workoutRow(template)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    workoutRow(template)
+                                    if let archived = template.archivedExercise {
+                                        Text("Archived exercise · \(archived.name)")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                                LibraryMenu(name: template.name, archive: { viewModel.setArchived(true, template: template) }) {
+                                    Button("Edit workout", systemImage: "pencil") { editor = .edit(template) }
+                                }
+                            }
                         }
                     } header: {
                         HStack {
@@ -74,6 +85,8 @@ struct WorkoutTemplatesView: View {
                         }
                     }
                 }
+
+                ArchiveSection(rows: viewModel.archived, name: \.name) { viewModel.setArchived(false, template: $0) }
 
                 Section {
                     NavigationLink {
@@ -109,7 +122,7 @@ struct WorkoutTemplatesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .fitnessChrome()
             .toolbar {
-                if !viewModel.templates.isEmpty {
+                if !viewModel.templates.isEmpty || !viewModel.archived.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
                         Button("New", action: createWorkout)
                             .accessibilityLabel("Create workout")
@@ -170,6 +183,7 @@ struct WorkoutTemplatesView: View {
     private func conflictName(_ change: PlanChange) -> String {
         switch change.action {
         case .order: "workout order"
+        case .archive(let row, _): (viewModel.templates + viewModel.archived).first { $0.id == row.id }?.name ?? "workout"
         case .save(let edit): edit.workout_template.name
         }
     }
@@ -224,6 +238,14 @@ struct WorkoutTemplatesView: View {
 }
 
 extension WorkoutTemplate {
+    var archivedExercise: TemplateExerciseSummary? {
+        for slot in slots {
+            if slot.defaultExercise.archivedAt != nil { return slot.defaultExercise }
+            if let option = slot.exerciseOptions.first(where: { $0.exercise.archivedAt != nil }) { return option.exercise }
+        }
+        return nil
+    }
+
     var summary: String {
         let sets = slots.reduce(0) { $0 + $1.setPrescriptions.count }
         return "\(slots.count) \(slots.count == 1 ? "exercise" : "exercises") · \(sets) \(sets == 1 ? "set" : "sets")"

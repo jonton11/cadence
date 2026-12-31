@@ -50,17 +50,30 @@ struct RoutineAPIClient {
     }
 
     func listRoutines() async throws -> [Routine] {
-        let envelope: RoutineListEnvelope = try await request(
-            path: "/api/v1/routines",
-            method: "GET",
-            timeout: Self.listTimeout,
-            queryItems: [
-                URLQueryItem(name: "status", value: "active"),
-                URLQueryItem(name: "limit", value: "100")
-            ]
-        )
+        var rows: [Routine] = []
+        while true {
+            let page: RoutineListEnvelope = try await request(
+                path: "/api/v1/routines", method: "GET", timeout: Self.listTimeout, queryItems: [
+                    URLQueryItem(name: "status", value: "all"), URLQueryItem(name: "limit", value: "100"),
+                    URLQueryItem(name: "offset", value: String(rows.count))
+                ])
+            rows.append(contentsOf: page.routines)
+            guard let total = page.meta?.total, rows.count < total else { return rows }
+            guard !page.routines.isEmpty else { throw RoutineAPIError.invalidResponse }
+        }
+    }
 
-        return envelope.routines
+    func archive(_ routine: Routine, at date: String?) async throws -> Routine {
+        struct Response: Decodable { let routine: Routine }
+        let path = "/api/v1/routines/\(routine.id)"
+        let patch = ArchivePatch(archivedAt: date, lockVersion: routine.lockVersion)
+        let response: Response
+        do {
+            response = try await request(path: path, method: "PATCH", body: ["routine": patch])
+        } catch RoutineAPIError.requestFailed(statusCode: 409) {
+            response = try await request(path: path, method: "GET", timeout: Self.listTimeout)
+        }
+        return response.routine
     }
 
     func save(_ routine: Routine, creating: Bool) async throws -> Routine {
@@ -315,6 +328,7 @@ struct RoutineSessionCompletionPayload: Codable, Equatable {
 
 private struct RoutineListEnvelope: Decodable {
     var routines: [Routine]
+    var meta: RoutinePaginationMeta?
 }
 
 private struct RoutineSessionListEnvelope: Decodable {

@@ -116,10 +116,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         return session.exercises.first { $0.id == selectedExerciseID }
     }
 
-    var currentSet: WorkoutSessionSet? {
-        selectedExercise?.workoutSessionSets.sortedByPosition.first { $0.completionState == .pending }
-    }
-
     var isSessionComplete: Bool {
         session.exercises.allSatisfy { exercise in
             exercise.workoutSessionSets.allSatisfy { $0.completionState != .pending }
@@ -535,12 +531,6 @@ final class ActiveWorkoutViewModel: ObservableObject {
         if let record = try? library.snapshot().exercises.first(where: { $0.id == exercise.id }) {
             definitions[exercise.id] = record
         }
-        return true
-    }
-
-    func substituteSelectedExercise(with option: WorkoutTemplateExerciseOption) async -> Bool {
-        guard queueSwap(to: option.exercise, option: option) else { return false }
-        await retryPendingSync()
         return true
     }
 
@@ -1165,12 +1155,6 @@ private extension WorkoutSessionSet {
 
 private extension Array where Element == WorkoutSessionExercise {
     var sortedByPosition: [WorkoutSessionExercise] {
-        sorted { $0.position < $1.position }
-    }
-}
-
-private extension Array where Element == WorkoutSessionSet {
-    var sortedByPosition: [WorkoutSessionSet] {
         sorted { $0.position < $1.position }
     }
 }

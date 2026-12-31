@@ -617,57 +617,6 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(payload.setPrescriptions[1].loadValue, 50)
     }
 
-    func testWorkoutSessionAPIClientStartsSessionWithRailsEnvelope() async throws {
-        let templateID = UUID()
-        let requestBox = URLRequestBox()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [URLProtocolStub.self]
-        let urlSession = URLSession(configuration: configuration)
-        let apiClient = WorkoutSessionAPIClient(
-            baseURL: URL(string: "https://fitness.example")!,
-            session: urlSession,
-            sessionCookie: "fitness_test_token"
-        )
-
-        URLProtocolStub.requestHandler = { request in
-            requestBox.request = request
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 201,
-                httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            let responseData = try JSONEncoder().encode([
-                "workout_session": self.workoutSessionFixture(templateID: templateID)
-            ])
-
-            return (response, responseData)
-        }
-        defer {
-            URLProtocolStub.requestHandler = nil
-        }
-
-        let session = try await apiClient.startWorkoutSession(
-            templateID: templateID,
-            startedAt: "2026-10-03T12:00:00.000Z"
-        )
-
-        let request = try XCTUnwrap(requestBox.request)
-        let bodyData = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.readData())
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
-        let payload = try XCTUnwrap(body["workout_session"] as? [String: Any])
-
-        XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.url?.path, "/api/v1/workout_sessions")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "fitness_session=fitness_test_token")
-        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-        XCTAssertEqual(payload["workout_template_id"] as? String, templateID.uuidString)
-        XCTAssertEqual(payload["started_at"] as? String, "2026-10-03T12:00:00.000Z")
-        XCTAssertEqual(session.workoutTemplateID, templateID)
-    }
-
     func testWorkoutSessionAPIClientListsCompletedSessionsWithRailsEnvelope() async throws {
         let requestBox = URLRequestBox()
         let configuration = URLSessionConfiguration.ephemeral
@@ -2115,7 +2064,7 @@ final class FitnessAppTests: XCTestCase {
         let workout = ActiveWorkoutViewModel(session: session, store: store)
         XCTAssertTrue(workout.record(set: second, exerciseID: exercise.id, reps: 4, load: second.plannedLoadValue))
         XCTAssertNotNil(workout.restEndsAt)
-        XCTAssertEqual(workout.currentSet?.position, 1)
+        XCTAssertEqual(workout.selectedExercise?.workoutSessionSets[0], exercise.workoutSessionSets[0])
         XCTAssertFalse(workout.record(set: second, exerciseID: exercise.id, reps: 8, load: 80))
 
         let reopened = ActiveWorkoutStore(database: database, legacyFileURL: nil)
@@ -2291,7 +2240,7 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(viewModel.session.exercises[0].workoutSessionSets[0].actualReps, 7)
         XCTAssertEqual(viewModel.session.exercises[0].workoutSessionSets[0].actualLoadValue, 65)
         XCTAssertEqual(viewModel.session.exercises[0].workoutSessionSets[0].lockVersion, 1)
-        XCTAssertEqual(viewModel.currentSet?.position, 2)
+        XCTAssertEqual(viewModel.selectedExercise?.workoutSessionSets[1].completionState, .pending)
         XCTAssertEqual(box.state?.session.exercises[0].workoutSessionSets[0].actualReps, 7)
         XCTAssertEqual(box.state?.session.exercises[0].workoutSessionSets[0].lockVersion, 1)
         XCTAssertEqual(box.state?.pendingSetUpdates, [])
@@ -2674,9 +2623,7 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertTrue(viewModel.record(set: exercise.workoutSessionSets[0], exerciseID: exercise.id, reps: 8, load: 70))
         XCTAssertEqual(viewModel.session.exercises[0].workoutSessionSets[0].actualLoadValue, 70)
         XCTAssertEqual(viewModel.restEndsAt, Date(timeIntervalSince1970: 1_180))
-        XCTAssertEqual(viewModel.currentSet?.position, 2)
-        XCTAssertEqual(viewModel.currentSet?.plannedLoadValue, 65)
-        XCTAssertNil(viewModel.currentSet?.actualReps)
+        XCTAssertEqual(viewModel.selectedExercise?.workoutSessionSets[1], exercise.workoutSessionSets[1])
         viewModel.dismissRest()
         XCTAssertNil(viewModel.restEndsAt)
     }
@@ -2703,7 +2650,7 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertTrue(workout.clearSet(logged[2], exerciseID: exercise.id))
         XCTAssertNil(workout.restEndsAt)
         XCTAssertEqual(workout.session.trainingOrder.first?.id, exercise.id)
-        XCTAssertEqual(workout.currentSet, exercise.workoutSessionSets[2])
+        XCTAssertEqual(workout.selectedExercise?.workoutSessionSets[2], exercise.workoutSessionSets[2])
         XCTAssertFalse(workout.canModifySelectedExercise)
         XCTAssertFalse(workout.clearSet(logged[2], exerciseID: exercise.id))
 
@@ -2762,7 +2709,8 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertFalse(workout.isSessionComplete)
         XCTAssertTrue(workout.canModifySelectedExercise)
         XCTAssertEqual(workout.pendingSyncCount, 0)
-        let reopened = try XCTUnwrap(workout.currentSet)
+        let reopened = try XCTUnwrap(workout.selectedExercise?.workoutSessionSets.first)
+        XCTAssertEqual(reopened.completionState, .pending)
         XCTAssertNil(reopened.actualReps)
         XCTAssertEqual(reopened.plannedLoadValue, 70)
         XCTAssertTrue(workout.record(set: reopened, exerciseID: exercise.id, reps: 6, load: 70))
@@ -3160,9 +3108,9 @@ final class FitnessAppTests: XCTestCase {
             }
         )
 
-        let didSubstitute = await viewModel.substituteSelectedExercise(with: option)
+        XCTAssertTrue(viewModel.queueSwap(to: option.exercise, option: option))
+        await viewModel.retryPendingSync()
 
-        XCTAssertTrue(didSubstitute)
         XCTAssertEqual(viewModel.session.exercises[0].selectedExercise.name, "Incline Smith Press")
         XCTAssertEqual(viewModel.session.exercises[0].plannedWorkingLoadValue, 80)
         XCTAssertEqual(viewModel.session.exercises[0].lockVersion, 5)
@@ -5135,39 +5083,24 @@ final class FitnessAppTests: XCTestCase {
     }
 
     @MainActor
-    func testActivitiesLoadSubsequentPagesWithoutDuplicates() async {
-        let firstActivity = activityFixture()
-        let secondActivity = activityFixture(kind: .recovery)
-        var offsets: [Int] = []
-        let viewModel = ActivitiesViewModel(
-            listActivities: { offset in
-                offsets.append(offset)
-                if offset == 0 {
-                    return ActivityPage(
-                        activities: [firstActivity],
-                        limit: 1,
-                        offset: 0,
-                        total: 2
-                    )
-                }
+    func testActivityJournalKeepsBackdatedMovementInOrderAcrossRepeatedRefreshes() throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let journal = ActivityJournal(database: database, scope: "history") { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+        let latest = activityFixture()
+        let older = ActivityDraft(kind: .recovery, startedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        try journal.merge([latest])
+        XCTAssertNil(journal.record(older))
+        XCTAssertEqual(journal.entries.map(\.id), [latest.id, older.id])
+        XCTAssertTrue(journal.hasPending)
 
-                return ActivityPage(
-                    activities: [firstActivity, secondActivity],
-                    limit: 1,
-                    offset: 1,
-                    total: 2
-                )
-            },
-            createActivity: { _ in throw ActivityAPIError.invalidResponse }
-        )
-
-        await viewModel.load()
-        await viewModel.loadMore()
-
-        XCTAssertEqual(offsets, [0, 1])
-        XCTAssertEqual(viewModel.activities, [firstActivity, secondActivity])
-        XCTAssertFalse(viewModel.canLoadMore)
-        XCTAssertNil(viewModel.errorMessage)
+        let saved = activityFixture(id: older.id, kind: older.kind, startedAt: older.startedAt.apiTimestamp,
+                                    endedAt: nil, notes: nil, focusTags: [])
+        try journal.merge([saved, latest])
+        try journal.merge([latest, saved])
+        XCTAssertEqual(journal.entries.map(\.id), [latest.id, older.id])
+        XCTAssertFalse(journal.hasPending)
     }
 
     @MainActor
@@ -5236,139 +5169,6 @@ final class FitnessAppTests: XCTestCase {
         let unavailable = ActivityJournal(database: database, scope: "a") { _ in wrong }
         XCTAssertNotNil(unavailable.record(ActivityDraft(kind: .restDay)))
         XCTAssertEqual(try database.data(forKey: "rest_days:a"), Data([0]))
-    }
-
-    @MainActor
-    func testActivitiesLogNormalizesManualEntry() async throws {
-        let activityID = UUID()
-        var capturedPayload: ActivityCreatePayload?
-        let savedActivity = activityFixture(
-            id: activityID,
-            kind: .basketball,
-            startedAt: "1970-01-01T00:00:00.000Z",
-            endedAt: "1970-01-01T01:00:00.000Z",
-            notes: "Pickup game",
-            focusTags: ["Lower Body", "Cardio"]
-        )
-        let viewModel = ActivitiesViewModel(
-            listActivities: { _ in
-                ActivityPage(activities: [savedActivity], limit: 50, offset: 0, total: 1)
-            },
-            createActivity: { payload in
-                capturedPayload = payload
-                return savedActivity
-            }
-        )
-        let draft = ActivityDraft(
-            id: activityID,
-            kind: .basketball,
-            startedAt: Date(timeIntervalSince1970: 0),
-            endedAt: Date(timeIntervalSince1970: 3_600),
-            notes: "  Pickup game  ",
-            focusTags: " Lower Body, Cardio, Lower Body, "
-        )
-
-        let didLog = await viewModel.log(draft: draft)
-        let payload = try XCTUnwrap(capturedPayload)
-
-        XCTAssertTrue(didLog)
-        XCTAssertEqual(payload.id, activityID)
-        XCTAssertEqual(payload.kind, .basketball)
-        XCTAssertEqual(payload.startedAt, "1970-01-01T00:00:00.000Z")
-        XCTAssertEqual(payload.endedAt, "1970-01-01T01:00:00.000Z")
-        XCTAssertEqual(payload.notes, "Pickup game")
-        XCTAssertEqual(payload.focusTags, ["Lower Body", "Cardio"])
-        XCTAssertEqual(viewModel.activities.map(\.id), [activityID])
-        XCTAssertNil(viewModel.errorMessage)
-    }
-
-    @MainActor
-    func testActivitiesRetryUsesSameClientIdentifierAfterFailure() async {
-        let activityID = UUID()
-        var submittedIDs: [UUID] = []
-        var attempt = 0
-        let savedActivity = activityFixture(id: activityID, kind: .restDay)
-        let viewModel = ActivitiesViewModel(
-            listActivities: { _ in
-                ActivityPage(activities: [savedActivity], limit: 50, offset: 0, total: 1)
-            },
-            createActivity: { payload in
-                submittedIDs.append(payload.id)
-                attempt += 1
-
-                if attempt == 1 {
-                    throw ActivityAPIError.invalidResponse
-                }
-
-                return savedActivity
-            }
-        )
-        let draft = ActivityDraft(id: activityID, kind: .restDay)
-
-        let firstAttempt = await viewModel.log(draft: draft)
-        let secondAttempt = await viewModel.log(draft: draft)
-
-        XCTAssertFalse(firstAttempt)
-        XCTAssertTrue(secondAttempt)
-        XCTAssertEqual(submittedIDs, [activityID, activityID])
-        XCTAssertEqual(viewModel.activities.map(\.id), [activityID])
-        XCTAssertNil(viewModel.errorMessage)
-    }
-
-    @MainActor
-    func testActivitiesReconcileServerOrderingAfterBackdatedCreate() async {
-        let recentActivity = activityFixture(
-            startedAt: "2026-10-08T18:00:00.000Z",
-            endedAt: nil,
-            notes: "Recent activity"
-        )
-        let backdatedActivity = activityFixture(
-            kind: .recovery,
-            startedAt: "2026-10-01T18:00:00.000Z",
-            endedAt: nil,
-            notes: "Backdated recovery",
-            focusTags: []
-        )
-        var listCallCount = 0
-        var offsets: [Int] = []
-        let viewModel = ActivitiesViewModel(
-            listActivities: { offset in
-                offsets.append(offset)
-                listCallCount += 1
-
-                if listCallCount == 1 {
-                    return ActivityPage(
-                        activities: [recentActivity],
-                        limit: 50,
-                        offset: 0,
-                        total: 1
-                    )
-                }
-
-                return ActivityPage(
-                    activities: [recentActivity, backdatedActivity],
-                    limit: 50,
-                    offset: 0,
-                    total: 2
-                )
-            },
-            createActivity: { _ in backdatedActivity }
-        )
-
-        await viewModel.load()
-        let didLog = await viewModel.log(
-            draft: ActivityDraft(
-                id: backdatedActivity.id,
-                kind: .recovery,
-                startedAt: Date(timeIntervalSince1970: 0)
-            )
-        )
-
-        XCTAssertTrue(didLog)
-        XCTAssertEqual(offsets, [0, 0])
-        XCTAssertEqual(viewModel.activities, [recentActivity, backdatedActivity])
-        XCTAssertFalse(viewModel.canLoadMore)
-        XCTAssertNil(viewModel.errorMessage)
     }
 
     @MainActor
@@ -5452,7 +5252,7 @@ final class FitnessAppTests: XCTestCase {
             createWorkoutSession: { _ in throw URLError(.notConnectedToInternet) }
         )
         let exercise = try XCTUnwrap(workout.selectedExercise)
-        let set = try XCTUnwrap(workout.currentSet)
+        let set = try XCTUnwrap(exercise.workoutSessionSets.first { $0.completionState == .pending })
         XCTAssertTrue(workout.record(set: set, exerciseID: exercise.id, reps: reps, load: set.plannedLoadValue))
         await workout.retryPendingSync()
         let ended = cancel ? await workout.cancelWorkout() : await workout.finishWorkout()

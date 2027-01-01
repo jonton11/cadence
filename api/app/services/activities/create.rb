@@ -17,18 +17,18 @@ module Activities
         next Result.new(activity: prior, created: false) if prior
 
         activity.validate!
-        if activity.source == "oura"
-          duplicate = nearby(Activity.oura.where(workout_type: activity.workout_type)).find do |other|
+        if activity.imported?
+          duplicate = nearby(Activity.imported.where(source: activity.source)).find do |other|
             overlap(other) >= 0.8 * [ span(activity), span(other) ].max
           end
           next Result.new(activity: duplicate, created: false) if duplicate
 
-          activity.manual_activity = matching(Activity.combined.manual)
+          activity.manual_activity = matching(Activity.combined.manual) if activity.matchable?
           activity.save!
         else
           activity.save!
-          if %w[basketball other].include?(activity.kind)
-            matching(Activity.oura.where(manual_activity_id: nil))&.update!(manual_activity: activity)
+          if activity.matchable?
+            matching(Activity.imported.where(manual_activity_id: nil))&.update!(manual_activity: activity)
           end
         end
         Result.new(activity:, created: true)

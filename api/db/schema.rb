@@ -34,8 +34,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_000000) do
     t.index ["manual_activity_id"], name: "index_activities_on_manual_activity_id", unique: true
     t.index ["started_at"], name: "index_activities_on_started_at"
     t.check_constraint "ended_at IS NULL OR ended_at >= started_at", name: "activities_end_after_start"
-    t.check_constraint "kind::text = ANY (ARRAY['basketball'::character varying, 'rest_day'::character varying, 'recovery'::character varying, 'other'::character varying]::text[])", name: "activities_kind_valid"
-    t.check_constraint "source::text = 'manual'::text AND workout_type IS NULL AND manual_activity_id IS NULL OR source::text = 'oura'::text AND (kind::text = ANY (ARRAY['basketball'::character varying, 'other'::character varying]::text[])) AND workout_type IS NOT NULL AND ended_at IS NOT NULL AND ended_at > started_at AND duration_seconds IS NOT NULL AND duration_seconds > 0::double precision AND (manual_activity_id IS NULL OR manual_activity_id <> id)", name: "activities_source_valid"
+    t.check_constraint "source::text = 'manual'::text AND (kind::text = ANY (ARRAY['basketball'::character varying, 'rest_day'::character varying, 'recovery'::character varying, 'other'::character varying]::text[])) OR source::text <> 'manual'::text AND kind::text <> ''::text AND (kind::text <> ALL (ARRAY['rest_day'::character varying, 'recovery'::character varying]::text[]))", name: "activities_kind_valid"
+    t.check_constraint "source::text = 'manual'::text AND workout_type IS NULL AND manual_activity_id IS NULL OR source::text = 'oura'::text AND workout_type IS NOT NULL AND ended_at IS NOT NULL AND ended_at > started_at AND duration_seconds IS NOT NULL AND duration_seconds > 0::double precision AND (manual_activity_id IS NULL OR manual_activity_id <> id)", name: "activities_source_valid"
   end
 
   create_table "api_tokens", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|

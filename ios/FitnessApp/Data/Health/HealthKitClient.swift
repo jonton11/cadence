@@ -17,26 +17,15 @@ struct OuraBatch: Sendable {
 struct HealthKitClient: Sendable {
     static func ouraType(source: String, activity: HKWorkoutActivityType) -> String? {
         guard source == "com.ouraring.oura" else { return nil }
-        switch activity {
-        case .basketball: return "Basketball"
-        case .traditionalStrengthTraining, .functionalStrengthTraining: return "Strength training"
-        case .running: return "Running"
-        case .walking: return "Walking"
-        case .cycling: return "Cycling"
-        case .swimming: return "Swimming"
-        case .hiking: return "Hiking"
-        case .yoga: return "Yoga"
-        case .pilates: return "Pilates"
-        case .highIntensityIntervalTraining: return "HIIT"
-        case .tennis: return "Tennis"
-        case .soccer: return "Soccer"
-        case .golf: return "Golf"
-        case .rowing: return "Rowing"
-        case .elliptical: return "Elliptical"
-        case .pickleball: return "Pickleball"
-        case .volleyball: return "Volleyball"
-        default: return "Other workout"
+        // Strength is the only family with special journal behavior.
+        if activity == .traditionalStrengthTraining || activity == .functionalStrengthTraining {
+            return "Strength training"
         }
+        guard let name = HealthKitWorkoutNames.names[activity.rawValue] else {
+            return "Workout \(activity.rawValue)"
+        }
+        let words = name.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+        return words.prefix(1) + words.dropFirst().lowercased()
     }
 
     var isAvailable: @Sendable () -> Bool

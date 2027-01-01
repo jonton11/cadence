@@ -4455,7 +4455,7 @@ final class FitnessAppTests: XCTestCase {
             [
                 URLQueryItem(name: "limit", value: "25"),
                 URLQueryItem(name: "offset", value: "25"),
-                URLQueryItem(name: "include_oura", value: "true")
+                URLQueryItem(name: "include_imports", value: "true")
             ]
         )
         XCTAssertEqual(page.activities, [activity])
@@ -4473,10 +4473,15 @@ final class FitnessAppTests: XCTestCase {
         let manualID = UUID()
         URLProtocolStub.requestHandler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertEqual(request.url?.path, "/api/v1/activities/oura")
+            XCTAssertEqual(request.url?.path, "/api/v1/activity_imports")
             let data = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.readData())
-            let body = try JSONDecoder().decode([String: OuraWorkout].self, from: data)
-            XCTAssertEqual(body, ["oura_workout": game])
+            struct Import: Decodable {
+                let source: String
+                let workout: OuraWorkout
+            }
+            let body = try JSONDecoder().decode([String: Import].self, from: data)
+            XCTAssertEqual(body["activity_import"]?.source, "oura")
+            XCTAssertEqual(body["activity_import"]?.workout, game)
             let saved = Activity(id: game.id, kind: .basketball, startedAt: game.startedAt, endedAt: game.endedAt,
                                  notes: "Pickup", focusTags: [], source: .oura, createdAt: "", updatedAt: "",
                                  oura: game, manualActivityID: manualID)

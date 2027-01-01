@@ -893,11 +893,17 @@ Turning off imports retains history and the checkpoint. Signing out resets
 consent and the checkpoint. Manual logging stays available without access.
 
 Use the HealthKit UUID for replay. Treat same-type Oura intervals covering
-at least 80% of the longer interval as duplicates. Link one matching manual
-basketball or other movement when at least half the shorter interval overlaps
+at least 80% of the longer interval as duplicates. Link a manual movement
+of the same specific kind when at least half the shorter interval overlaps
 (or starts are within five minutes for a point entry). Show Oura times and
 preserve the original row, notes and tags. Keep separate games, recovery and
-rest days. Health deletions never delete Cadence history.
+rest days. A generic Other entry cannot identify a sport and stays separate.
+Health deletions never delete Cadence history.
+
+The import payload contains a source and workout. Derive activity kinds from
+the detected type without limiting them to the manual form choices. Generate
+workout names from the selected HealthKit SDK. Keep distinct numeric identifiers
+for future types the installed build cannot name.
 
 On iPhone, show matching Oura strength details with the completed Cadence
 workout. Keep exercises, set results, loads, workout times and progression
@@ -1366,8 +1372,8 @@ and paths. The following paths are relative to `/api/v1`.
 - Start with `POST /routine_sessions`, record checks or set results with
   `PATCH /routine_session_items/:id` and finish with `PATCH /routine_sessions/:id`.
 - List or log other movement with `GET /activities` or `POST /activities`.
-  Use `GET /activities?include_oura=true` for combined history and
-  `POST /activities/oura` for imports. Legacy lists remain manual only.
+  Use `GET /activities?include_imports=true` for combined history and
+  `POST /activity_imports` for imports. Legacy lists remain manual only.
 - Upload HealthKit changes with `POST /health_metrics/changes`. Read
   samples with `GET /health_metrics` and supply a time zone for
   `GET /health_metrics/daily` and `GET /health_metrics/nutrition`.

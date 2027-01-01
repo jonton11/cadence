@@ -486,7 +486,7 @@ struct HomeView: View {
     private var journalActions: some View {
         DisclosureGroup {
             VStack(spacing: 0) {
-                ForEach(ActivityKind.allCases) { kind in
+                ForEach(ActivityKind.manualChoices) { kind in
                     Button {
                         presentedKind = kind
                     } label: {
@@ -516,7 +516,7 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Log \(kind.title.lowercased())")
                     .accessibilityHint(kind.detail)
-                    if kind != ActivityKind.allCases.last {
+                    if kind != ActivityKind.manualChoices.last {
                         Divider().padding(.leading, 60)
                     }
                 }
@@ -654,6 +654,8 @@ extension ActivityKind {
             "Recovery"
         case .other:
             "Other movement"
+        default:
+            rawValue.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 
@@ -662,7 +664,7 @@ extension ActivityKind {
         case .restDay: "A day off training"
         case .basketball: "Practice or a game"
         case .recovery: "Stretching or mobility work"
-        case .other: "A walk, bike ride or another sport"
+        default: "A walk, bike ride or another sport"
         }
     }
 
@@ -674,7 +676,7 @@ extension ActivityKind {
             "basketball.fill"
         case .recovery:
             "heart.fill"
-        case .other:
+        default:
             "figure.mixed.cardio"
         }
     }

@@ -1,17 +1,17 @@
 class Activity < ApplicationRecord
-  KINDS = %w[basketball rest_day recovery other].freeze
-  SOURCES = %w[manual oura].freeze
+  MANUAL_KINDS = %w[basketball rest_day recovery other].freeze
+  IMPORT_SOURCES = %w[oura].freeze
 
   belongs_to :manual_activity, class_name: "Activity", optional: true
 
   # Keep the manual row for its notes, tags and original times. Older
   # clients understand only manual activity and never see the import.
   scope :manual, -> { where(source: "manual") }
-  scope :oura, -> { where(source: "oura") }
-  scope :combined, -> { where.not(id: oura.where.not(manual_activity_id: nil).select(:manual_activity_id)) }
+  scope :imported, -> { where(source: IMPORT_SOURCES) }
+  scope :combined, -> { where.not(id: imported.where.not(manual_activity_id: nil).select(:manual_activity_id)) }
 
-  with_options if: -> { source == "oura" } do
-    validates :kind, inclusion: { in: %w[basketball other] }
+  with_options if: :imported? do
+    validates :kind, presence: true, exclusion: { in: %w[rest_day recovery] }
     validates :workout_type, presence: true, length: { maximum: 80 }
     validates :duration_seconds, numericality: { greater_than: 0 }
     validates :average_bpm, :active_kcal, :distance_m, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
@@ -20,10 +20,18 @@ class Activity < ApplicationRecord
 
   before_validation :normalize_fields
 
-  validates :kind, inclusion: { in: KINDS }
-  validates :source, inclusion: { in: SOURCES }
+  validates :kind, inclusion: { in: MANUAL_KINDS }, unless: :imported?
+  validates :source, inclusion: { in: [ "manual", *IMPORT_SOURCES ] }
   validates :started_at, presence: true
   validate :ended_at_follows_started_at
+
+  def imported?
+    IMPORT_SOURCES.include?(source)
+  end
+
+  def matchable?
+    !%w[rest_day recovery other].include?(kind)
+  end
 
   private
 
@@ -34,8 +42,9 @@ class Activity < ApplicationRecord
   end
 
   def normalize_fields
-    self.kind = kind.to_s.strip.presence
     self.source = source.to_s.strip.presence
+    self.workout_type = workout_type.to_s.strip.presence
+    self.kind = imported? ? workout_type&.parameterize(separator: "_") : kind.to_s.strip.presence
     self.notes = notes.to_s.strip.presence
     self.focus_tags = Array(focus_tags).map { |tag| tag.to_s.strip }.reject(&:blank?).uniq
   end

@@ -34,7 +34,7 @@ describe('ActivityManager', () => {
         {
           ...basketball,
           source: 'oura',
-          oura: {
+          workout: {
             workout_type: 'Basketball',
             duration_seconds: 3600,
             average_bpm: 141,
@@ -50,6 +50,26 @@ describe('ActivityManager', () => {
     expect(screen.getByText('Pickup game')).toBeInTheDocument()
   })
 
+  it('displays an imported sport outside the manual choices', async () => {
+    mockJsonResponse({
+      activities: [
+        {
+          ...basketball,
+          kind: 'underwater_diving',
+          source: 'oura',
+          workout: {
+            workout_type: 'Underwater diving',
+            duration_seconds: 1800,
+          },
+        },
+      ],
+      meta: { limit: 50, offset: 0, total: 1 },
+    })
+    render(<ActivityManager />)
+    expect(await screen.findByText('Underwater diving')).toBeInTheDocument()
+    expect(screen.getByText('Oura · 30 min')).toBeInTheDocument()
+  })
+
   it('renders manual activity history', async () => {
     mockJsonResponse({
       activities: [basketball],
@@ -62,7 +82,7 @@ describe('ActivityManager', () => {
     expect(screen.getByText('72 min')).toBeInTheDocument()
     expect(screen.getByText('Lower Body')).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith(
-      '/api/v1/activities?limit=50&offset=0&include_oura=true',
+      '/api/v1/activities?limit=50&offset=0&include_imports=true',
       expect.objectContaining({ headers: expect.any(Object) }),
     )
   })
@@ -181,7 +201,7 @@ describe('ActivityManager', () => {
     expect(await screen.findByText('Backdated recovery')).toBeInTheDocument()
     expect(fetch).toHaveBeenNthCalledWith(
       4,
-      '/api/v1/activities?limit=50&offset=50&include_oura=true',
+      '/api/v1/activities?limit=50&offset=50&include_imports=true',
       expect.objectContaining({ headers: expect.any(Object) }),
     )
   })

@@ -53,7 +53,7 @@ final class ActivityJournal: ObservableObject {
         var movement: ActivityKind?
         var endedAt: Date?
         var focusTags: [String]?
-        var kind: ActivityKind { movement ?? .restDay }
+        var kind: ActivityKind { oura?.kind ?? movement ?? .restDay }
         var oura: OuraWorkout?
         var manualActivityID: UUID?
         var title: String { oura?.workoutType ?? kind.title }
@@ -69,7 +69,7 @@ final class ActivityJournal: ObservableObject {
         }
 
         func duplicates(_ other: Entry) -> Bool {
-            oura != nil && oura?.workoutType == other.oura?.workoutType &&
+            oura != nil && other.oura != nil && kind == other.kind &&
                 overlaps(other.date, other.endedAt, duplicate: true)
         }
 
@@ -98,7 +98,7 @@ final class ActivityJournal: ObservableObject {
         let imports = rows.filter { $0.oura != nil }
         guard !imports.isEmpty else { return rows }
         var linked = Set(imports.compactMap(\.manualActivityID))
-        let manual = rows.filter { $0.oura == nil && ($0.kind == .basketball || $0.kind == .other) }
+        let manual = rows.filter { $0.oura == nil && $0.kind.matchable }
         var result = imports.map { entry in
             var combined = entry
             let match: Entry?
@@ -277,7 +277,7 @@ final class ActivityJournal: ObservableObject {
                 guard !Task.isCancelled else { return }
                 if let workout = day.oura {
                     guard saved.source == .oura, let imported = saved.oura, imported.id == saved.id,
-                          workout.workoutType == imported.workoutType,
+                          workout.kind == imported.kind, saved.kind == imported.kind,
                           let start = saved.startedAt.workoutHistoryDate,
                           day.overlaps(start, saved.endedAt?.workoutHistoryDate, duplicate: true) else {
                         needsAttention = true

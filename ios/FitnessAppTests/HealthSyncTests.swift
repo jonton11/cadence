@@ -7,9 +7,46 @@ final class HealthSyncTests: XCTestCase {
         XCTAssertNil(HealthKitClient.ouraType(source: "com.apple.Health", activity: .basketball))
         XCTAssertNil(HealthKitClient.ouraType(source: "com.ouraring.oura.other", activity: .walking))
         XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: .basketball), "Basketball")
+        XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: .underwaterDiving), "Underwater diving")
+        XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: .badminton), "Badminton")
         for type in [HKWorkoutActivityType.traditionalStrengthTraining, .functionalStrengthTraining] {
             XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: type), "Strength training")
         }
+    }
+
+    @MainActor
+    func testLegacyQueueKeepsOtherSeparateFromDifferentImportedSportsAcrossRelaunch() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let id = UUID()
+        let old = """
+        [{"id":"\(id.uuidString)","date":3600,"notes":"Movement drill","pending":true,
+        "movement":"other","endedAt":5400,"focusTags":["Balance"]}]
+        """
+        try database.save(Data(old.utf8), forKey: "rest_days:offline")
+        let offline = ActivityJournal(database: database, scope: "offline") { _ in throw URLError(.notConnectedToInternet) }
+        let start = Date(timeIntervalSinceReferenceDate: 3600)
+        let sports = ["Underwater diving", "Trail skating"].map {
+            OuraWorkout(id: UUID(), workoutType: $0, startedAt: start.apiTimestamp,
+                        endedAt: start.addingTimeInterval(1800).apiTimestamp, durationSeconds: 1800)
+        }
+        try offline.importWorkouts(sports + sports)
+        await offline.sync()
+        XCTAssertEqual(Set(offline.entries.map(\.kind.rawValue)), ["other", "underwater_diving", "trail_skating"])
+        XCTAssertTrue(offline.hasPending)
+
+        let restored = ActivityJournal(database: database, scope: "offline") { payload in
+            Activity(id: payload.id, kind: payload.kind, startedAt: payload.startedAt, endedAt: payload.endedAt,
+                     notes: payload.notes, focusTags: payload.focusTags, source: payload.oura == nil ? .manual : .oura,
+                     createdAt: "", updatedAt: "", oura: payload.oura)
+        }
+        await restored.sync()
+        XCTAssertFalse(restored.hasPending)
+        XCTAssertEqual(restored.entries.count, 3)
+        let manual = try XCTUnwrap(restored.entries.first { $0.id == id })
+        XCTAssertEqual(manual.notes, "Movement drill")
+        XCTAssertEqual(manual.focusTags, ["Balance"])
+        XCTAssertEqual(manual.date, start)
+        XCTAssertEqual(Set(restored.entries.compactMap(\.oura?.id)), Set(sports.map(\.id)))
     }
 
     @MainActor

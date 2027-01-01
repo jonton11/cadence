@@ -279,15 +279,15 @@ function ActivityHistoryRow({ activity }: { activity: Activity }) {
     <article className={`activity-row activity-${activity.kind}`}>
       <div className="activity-row-heading">
         <strong>
-          {activity.oura?.workout_type ?? activityKindLabel(activity.kind)}
+          {activity.workout?.workout_type ?? activityKindLabel(activity.kind)}
         </strong>
         <span>{formatDate(activity.started_at)}</span>
       </div>
-      {activity.oura ? (
+      {activity.workout ? (
         <small>
-          Oura · {Math.round(activity.oura.duration_seconds / 60)} min
-          {activity.oura.average_bpm
-            ? ' · ' + Math.round(activity.oura.average_bpm) + ' bpm'
+          Oura · {Math.round(activity.workout.duration_seconds / 60)} min
+          {activity.workout.average_bpm
+            ? ' · ' + Math.round(activity.workout.average_bpm) + ' bpm'
             : ''}
         </small>
       ) : activity.ended_at ? (
@@ -364,7 +364,7 @@ function localDateTimeValue(date: Date): string {
   return offsetDate.toISOString().slice(0, 16)
 }
 
-function activityKindLabel(kind: ActivityKind): string {
+function activityKindLabel(kind: string): string {
   switch (kind) {
     case 'rest_day':
       return 'Rest Day'
@@ -374,6 +374,8 @@ function activityKindLabel(kind: ActivityKind): string {
       return 'Recovery'
     case 'other':
       return 'Other'
+    default:
+      return kind.replaceAll('_', ' ')
   }
 }
 

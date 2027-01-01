@@ -23,20 +23,23 @@ struct Activity: Codable, Equatable, Identifiable {
         case source
         case createdAt = "created_at"
         case updatedAt = "updated_at"
-        case oura
+        case oura = "workout"
         case manualActivityID = "manual_activity_id"
     }
 }
 
-enum ActivityKind: String, Codable, CaseIterable, Identifiable {
-    case restDay = "rest_day"
-    case basketball
-    case recovery
-    case other
+// The form offers the existing manual choices. HealthKit can supply any kind.
+struct ActivityKind: RawRepresentable, Codable, Hashable, Identifiable, Sendable {
+    let rawValue: String
+    var id: String { rawValue }
 
-    var id: Self {
-        self
-    }
+    static let restDay = Self(rawValue: "rest_day")
+    static let basketball = Self(rawValue: "basketball")
+    static let recovery = Self(rawValue: "recovery")
+    static let other = Self(rawValue: "other")
+    static let manualChoices: [Self] = [.restDay, .basketball, .recovery, .other]
+
+    var matchable: Bool { self != .restDay && self != .recovery && self != .other }
 }
 
 enum ActivitySource: String, Codable {
@@ -99,7 +102,9 @@ struct OuraWorkout: Codable, Equatable, Sendable, Identifiable {
         case distanceM = "distance_m"
     }
 
-    var kind: ActivityKind { workoutType == "Basketball" ? .basketball : .other }
+    var kind: ActivityKind {
+        ActivityKind(rawValue: workoutType.lowercased().replacingOccurrences(of: " ", with: "_"))
+    }
 
     var summary: String {
         var parts = ["Oura", "\((durationSeconds / 60).rounded().formatted()) min"]

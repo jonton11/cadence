@@ -5,7 +5,9 @@ Rails.application.routes.draw do
     namespace :v1 do
       resource :device_session, only: :destroy
       resource :session, only: %i[show create destroy]
-      resources :activities, only: %i[index show create]
+      resources :activities, only: %i[index show create] do
+        post :oura, on: :collection
+      end
       resources :exercises, only: %i[index show create update] do
         post :offline, on: :collection
       end

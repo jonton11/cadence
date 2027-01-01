@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_000000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -24,11 +24,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_000000) do
     t.string "source", default: "manual", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "manual_activity_id"
+    t.string "workout_type"
+    t.float "duration_seconds"
+    t.float "average_bpm"
+    t.float "active_kcal"
+    t.float "distance_m"
     t.index ["kind"], name: "index_activities_on_kind"
+    t.index ["manual_activity_id"], name: "index_activities_on_manual_activity_id", unique: true
     t.index ["started_at"], name: "index_activities_on_started_at"
     t.check_constraint "ended_at IS NULL OR ended_at >= started_at", name: "activities_end_after_start"
     t.check_constraint "kind::text = ANY (ARRAY['basketball'::character varying, 'rest_day'::character varying, 'recovery'::character varying, 'other'::character varying]::text[])", name: "activities_kind_valid"
-    t.check_constraint "source::text = 'manual'::text", name: "activities_source_valid"
+    t.check_constraint "source::text = 'manual'::text AND workout_type IS NULL AND manual_activity_id IS NULL OR source::text = 'oura'::text AND (kind::text = ANY (ARRAY['basketball'::character varying, 'other'::character varying]::text[])) AND workout_type IS NOT NULL AND ended_at IS NOT NULL AND ended_at > started_at AND duration_seconds IS NOT NULL AND duration_seconds > 0::double precision AND (manual_activity_id IS NULL OR manual_activity_id <> id)", name: "activities_source_valid"
   end
 
   create_table "api_tokens", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -337,6 +344,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_000000) do
     t.unique_constraint ["display_position"], deferrable: :deferred
   end
 
+  add_foreign_key "activities", "activities", column: "manual_activity_id"
   add_foreign_key "api_tokens", "users"
   add_foreign_key "health_metrics", "users"
   add_foreign_key "routine_items", "exercises"

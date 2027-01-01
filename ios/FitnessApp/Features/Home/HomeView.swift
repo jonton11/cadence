@@ -69,7 +69,7 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .onChange(of: activities.entries.map(\.id)) { old, new in
-                guard let day = activities.entries.first(where: { $0.pending && !old.contains($0.id) }),
+                guard let day = activities.entries.first(where: { $0.oura == nil && $0.pending && !old.contains($0.id) }),
                       !Calendar.current.isDateInToday(day.date) else { return }
                 backdatedEntry = day
             }
@@ -138,10 +138,11 @@ struct HomeView: View {
                 NavigationStack {
                     List {
                         Text(entry.date.formatted(date: .long, time: entry.kind == .restDay ? .omitted : .shortened))
+                        if let workout = entry.oura { OuraDetails(workout: workout) }
                         if let notes = entry.notes { Text(notes) }
                         if let tags = entry.focusTags, !tags.isEmpty { Text(tags.joined(separator: ", ")) }
                     }
-                    .navigationTitle(entry.kind.title)
+                    .navigationTitle(entry.title)
                     .toolbar { Button("Close") { reviewedActivity = nil } }
                 }
             }
@@ -213,11 +214,11 @@ struct HomeView: View {
                 }
             }
         }
-        let entries = activities.entries.filter { Calendar.current.isDate($0.date, inSameDayAs: date) }
+        let entries = activities.movements(excluding: completedWorkouts).filter { Calendar.current.isDate($0.date, inSameDayAs: date) }
         if !entries.isEmpty {
             resultCard("Rest & movement", icon: "figure.walk") {
                 ForEach(entries) { day in
-                    CompletedRow(title: day.kind.title, detail: day.notes) { reviewedActivity = day }
+                    CompletedRow(title: day.title, detail: day.oura?.summary ?? day.notes) { reviewedActivity = day }
                     if day.pending {
                         Text(activities.needsAttention ? "Saved on iPhone · Sync needs attention" : "Saved on iPhone · Sync pending")
                             .font(.caption).foregroundStyle(FitnessPalette.muted)

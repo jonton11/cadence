@@ -161,6 +161,18 @@ struct ConnectionSettingsView: View {
                 .foregroundStyle(.secondary)
 
             if healthSyncViewModel.isEnabled {
+                Toggle("Import Oura workouts", isOn: Binding(
+                    get: { healthSyncViewModel.ouraEnabled },
+                    set: { enabled in Task { await healthSyncViewModel.setOuraEnabled(enabled) } }
+                ))
+                .disabled(healthSyncViewModel.isSyncing)
+                Text("Sync Oura workouts and available heart rate, calories and distance to your server. Starts with the last 30 days.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if let error = healthSyncViewModel.workoutError {
+                    Text(error).font(.footnote).foregroundStyle(FitnessPalette.danger)
+                }
+
                 Toggle("Include nutrition", isOn: Binding(
                     get: { healthSyncViewModel.nutritionEnabled },
                     set: { enabled in Task { await healthSyncViewModel.setNutritionEnabled(enabled) } }

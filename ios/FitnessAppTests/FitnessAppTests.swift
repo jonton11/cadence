@@ -4454,12 +4454,40 @@ final class FitnessAppTests: XCTestCase {
             queryItems,
             [
                 URLQueryItem(name: "limit", value: "25"),
-                URLQueryItem(name: "offset", value: "25")
+                URLQueryItem(name: "offset", value: "25"),
+                URLQueryItem(name: "include_oura", value: "true")
             ]
         )
         XCTAssertEqual(page.activities, [activity])
         XCTAssertEqual(page.nextOffset, 26)
         XCTAssertTrue(page.hasNextPage)
+    }
+
+    func testOuraUploadUsesDedicatedEndpointAndDecodesLinkedActivity() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        let api = ActivityAPIClient(baseURL: URL(string: "https://fitness.example")!,
+                                    session: URLSession(configuration: configuration))
+        let game = OuraWorkout(id: UUID(), workoutType: "Basketball", startedAt: "2026-12-28T18:30:00.000Z",
+                               endedAt: "2026-12-28T19:30:00.000Z", durationSeconds: 3600, averageBPM: 140)
+        let manualID = UUID()
+        URLProtocolStub.requestHandler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/v1/activities/oura")
+            let data = try XCTUnwrap(request.httpBody ?? request.httpBodyStream?.readData())
+            let body = try JSONDecoder().decode([String: OuraWorkout].self, from: data)
+            XCTAssertEqual(body, ["oura_workout": game])
+            let saved = Activity(id: game.id, kind: .basketball, startedAt: game.startedAt, endedAt: game.endedAt,
+                                 notes: "Pickup", focusTags: [], source: .oura, createdAt: "", updatedAt: "",
+                                 oura: game, manualActivityID: manualID)
+            return (HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil, headerFields: nil)!,
+                    try JSONEncoder().encode(["activity": saved]))
+        }
+        defer { URLProtocolStub.requestHandler = nil }
+        let result = try await api.createActivity(payload: .init(id: game.id, kind: .basketball,
+            startedAt: game.startedAt, endedAt: game.endedAt, focusTags: [], oura: game))
+        XCTAssertEqual(result.manualActivityID, manualID)
+        XCTAssertEqual(result.oura, game)
     }
 
     func testActivityAPIClientCreatesManualActivity() async throws {
@@ -5541,6 +5569,34 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(viewModel.sessions, [firstSession, secondSession])
         XCTAssertFalse(viewModel.canLoadMore)
         XCTAssertNil(viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testOuraStrengthSupplementsCompletedSetsAndLeavesUnmatchedWorkoutsVisible() throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let journal = ActivityJournal(database: database, scope: "owner") { _ in throw URLError(.notConnectedToInternet) }
+        let start = Date()
+        let end = start.addingTimeInterval(3600)
+        let draft = try WorkoutSessionDraft(template: offlineWorkoutTemplateFixture(), startedAt: start)
+        var session = draft.session.finishingForTest(completedAt: end.apiTimestamp)
+        session.exercises[0].workoutSessionSets[0].actualReps = 8
+        session.exercises[0].workoutSessionSets[0].actualLoadValue = 70
+        session.exercises[0].workoutSessionSets[0].completionState = .completed
+        let strength = OuraWorkout(id: UUID(), workoutType: "Strength training", startedAt: start.apiTimestamp,
+                                   endedAt: end.apiTimestamp, durationSeconds: 3590, averageBPM: 115)
+        let repeatSample = OuraWorkout(id: UUID(), workoutType: strength.workoutType,
+                                       startedAt: start.addingTimeInterval(20).apiTimestamp,
+                                       endedAt: end.apiTimestamp, durationSeconds: 3580)
+        let later = OuraWorkout(id: UUID(), workoutType: strength.workoutType, startedAt: end.apiTimestamp,
+                                endedAt: end.addingTimeInterval(3600).apiTimestamp, durationSeconds: 3600)
+        try journal.importWorkouts([strength, repeatSample, later])
+        XCTAssertEqual(journal.movements(excluding: [draft.session]).count, 2)
+        XCTAssertEqual(journal.movements(excluding: [session]).map(\.id), [later.id])
+        XCTAssertEqual(journal.strengthContext(for: session)?.oura, strength)
+        XCTAssertEqual(session.exercises[0].workoutSessionSets[0].actualReps, 8)
+        XCTAssertEqual(session.exercises[0].workoutSessionSets[0].actualLoadValue, 70)
+        XCTAssertNil(journal.record(.init(kind: .restDay, startedAt: start)))
+        XCTAssertEqual(journal.entries.count, 3)
     }
 
     @MainActor

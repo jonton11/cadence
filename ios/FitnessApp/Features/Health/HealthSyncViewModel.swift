@@ -4,6 +4,9 @@ import Foundation
 final class HealthSyncViewModel: ObservableObject {
     @Published private(set) var isEnabled: Bool
     @Published private(set) var nutritionEnabled: Bool
+    @Published private(set) var ouraEnabled: Bool
+    @Published private(set) var workoutError: String?
+    private let journal: ActivityJournal?
     var syncKinds: [HealthMetricKind] { nutritionEnabled ? HealthMetricKind.allCases : HealthMetricKind.standard }
 
     @Published private(set) var isSyncing = false
@@ -51,6 +54,7 @@ final class HealthSyncViewModel: ObservableObject {
     init(
         healthKitClient: HealthKitClient = .live,
         healthSyncStore: HealthSyncStore = .live,
+        journal: ActivityJournal? = nil,
         ingestMetrics: @escaping @Sendable (
             [HealthMetricUpload],
             [UUID], HealthMetricKind, Date?
@@ -59,6 +63,8 @@ final class HealthSyncViewModel: ObservableObject {
         },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.journal = journal
+        ouraEnabled = healthSyncStore.ouraEnabled
         self.healthKitClient = healthKitClient
         self.healthSyncStore = healthSyncStore
         self.ingestMetrics = ingestMetrics
@@ -110,6 +116,28 @@ final class HealthSyncViewModel: ObservableObject {
         await performSync(requestAuthorization: false, requestNutrition: true)
     }
 
+    func setOuraEnabled(_ enabled: Bool) async {
+        guard isEnabled, !isSyncing else { return }
+        workoutError = nil
+        if !enabled {
+            healthSyncStore.ouraEnabled = false
+            ouraEnabled = false
+            return
+        }
+        await performSync(requestAuthorization: false, requestWorkouts: true)
+    }
+
+    private func importWorkouts(generation: Int) async throws {
+        let start = healthSyncStore.ouraStart(now: now())
+        while true {
+            let page = try await healthKitClient.workoutChanges(healthSyncStore.ouraAnchor, start)
+            try ensureCurrentSync(generation)
+            try (journal ?? DailyCheckIn.shared.journal).importWorkouts(page.workouts)
+            healthSyncStore.ouraAnchor = page.nextAnchor
+            if !page.hasMore { break }
+        }
+    }
+
     func syncNow() async {
         await performSync(requestAuthorization: false)
     }
@@ -148,6 +176,8 @@ final class HealthSyncViewModel: ObservableObject {
         pause()
         progress = nil
         healthSyncStore.reset()
+        ouraEnabled = false
+        workoutError = nil
         nutritionEnabled = false
         isEnabled = false
         isSyncing = false
@@ -156,7 +186,7 @@ final class HealthSyncViewModel: ObservableObject {
         confirmationMessage = nil
     }
 
-    private func performSync(requestAuthorization: Bool, requestNutrition: Bool = false) async {
+    private func performSync(requestAuthorization: Bool, requestNutrition: Bool = false, requestWorkouts: Bool = false) async {
         guard isAvailable, !isSyncing else {
             return
         }
@@ -166,12 +196,15 @@ final class HealthSyncViewModel: ObservableObject {
         manuallyPaused = false
         isSyncing = true
         progress = nil
-        let task = Task { await runSync(requestAuthorization: requestAuthorization, requestNutrition: requestNutrition, generation: generation) }
+        let task = Task {
+            await runSync(requestAuthorization: requestAuthorization, requestNutrition: requestNutrition,
+                          requestWorkouts: requestWorkouts, generation: generation)
+        }
         transfer = task
         await task.value
     }
 
-    private func runSync(requestAuthorization: Bool, requestNutrition: Bool, generation: Int) async {
+    private func runSync(requestAuthorization: Bool, requestNutrition: Bool, requestWorkouts: Bool, generation: Int) async {
         guard generation == syncGeneration else { return }
         errorMessage = nil
         confirmationMessage = nil
@@ -195,6 +228,21 @@ final class HealthSyncViewModel: ObservableObject {
                 try ensureCurrentSync(generation)
                 healthSyncStore.nutritionEnabled = true
                 nutritionEnabled = true
+            }
+            if requestWorkouts {
+                try await healthKitClient.requestWorkouts()
+                try ensureCurrentSync(generation)
+                healthSyncStore.ouraEnabled = true
+                ouraEnabled = true
+            }
+            if ouraEnabled {
+                do {
+                    try await importWorkouts(generation: generation)
+                    workoutError = nil
+                } catch {
+                    try ensureCurrentSync(generation)
+                    workoutError = "Couldn’t import Oura workouts. Cadence will retry on the next sync."
+                }
             }
             try await syncChanges(generation: generation)
             try ensureCurrentSync(generation)

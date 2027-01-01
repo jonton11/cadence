@@ -1,6 +1,22 @@
 class Activity < ApplicationRecord
   KINDS = %w[basketball rest_day recovery other].freeze
-  SOURCES = %w[manual].freeze
+  SOURCES = %w[manual oura].freeze
+
+  belongs_to :manual_activity, class_name: "Activity", optional: true
+
+  # Keep the manual row for its notes, tags and original times. Older
+  # clients understand only manual activity and never see the import.
+  scope :manual, -> { where(source: "manual") }
+  scope :oura, -> { where(source: "oura") }
+  scope :combined, -> { where.not(id: oura.where.not(manual_activity_id: nil).select(:manual_activity_id)) }
+
+  with_options if: -> { source == "oura" } do
+    validates :kind, inclusion: { in: %w[basketball other] }
+    validates :workout_type, presence: true, length: { maximum: 80 }
+    validates :duration_seconds, numericality: { greater_than: 0 }
+    validates :average_bpm, :active_kcal, :distance_m, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
+    validate :valid_workout_interval
+  end
 
   before_validation :normalize_fields
 
@@ -10,6 +26,12 @@ class Activity < ApplicationRecord
   validate :ended_at_follows_started_at
 
   private
+
+  def valid_workout_interval
+    return if ended_at && started_at && ended_at > started_at
+
+    errors.add(:ended_at, :invalid)
+  end
 
   def normalize_fields
     self.kind = kind.to_s.strip.presence

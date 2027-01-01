@@ -5,7 +5,8 @@ module Api
       rescue_from ActiveRecord::RecordInvalid, with: :render_record_invalid
 
       def index
-        activities = Activity.order(started_at: :desc, created_at: :desc)
+        scope = params[:include_oura] == "true" ? Activity.combined.preload(:manual_activity) : Activity.manual
+        activities = scope.order(started_at: :desc, created_at: :desc)
         total = activities.count
         activities = activities.limit(limit).offset(offset)
 
@@ -25,7 +26,29 @@ module Api
         attributes = activity_attributes
         return if performed?
 
-        result = Activities::Create.call(attributes:)
+        render_activity(Activities::Create.call(attributes:))
+      end
+
+      def oura
+        payload = params.require(:oura_workout).permit(
+          :id, :workout_type, :started_at, :ended_at, :duration_seconds, :average_bpm, :active_kcal, :distance_m
+        )
+        unless Activity.type_for_attribute("id").cast(payload[:id])
+          return render_api_error(field: "id", code: ERROR_CODE_INVALID, message: "Expected a workout UUID",
+                                  status: :unprocessable_content)
+        end
+        attributes = payload.to_h.symbolize_keys
+        %i[started_at ended_at].each do |field|
+          attributes[field] = parsed_time(payload[field], field: field.to_s)
+          return if performed?
+        end
+        attributes[:kind] = payload[:workout_type] == "Basketball" ? "basketball" : "other"
+        render_activity(Activities::Create.call(attributes:, source: "oura"))
+      end
+
+      private
+
+      def render_activity(result)
         render_resource(
           :activity,
           result.activity,
@@ -33,8 +56,6 @@ module Api
           status: result.created ? :created : :ok
         )
       end
-
-      private
 
       def activity
         @activity ||= Activity.find(params[:id])
@@ -67,7 +88,7 @@ module Api
         return if value.blank?
 
         Time.iso8601(value)
-      rescue ArgumentError
+      rescue ArgumentError, TypeError
         render_api_error(
           field:,
           code: ERROR_CODE_INVALID,

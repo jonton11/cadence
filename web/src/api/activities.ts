@@ -16,7 +16,12 @@ export type Activity = {
   ended_at: string | null
   notes: string | null
   focus_tags: string[]
-  source: 'manual'
+  source: 'manual' | 'oura'
+  oura?: {
+    workout_type: string
+    duration_seconds: number
+    average_bpm?: number | null
+  }
   created_at: string
   updated_at: string
 }
@@ -61,6 +66,7 @@ export async function listActivities(
   const params = new URLSearchParams({
     limit: String(limit),
     offset: String(offset),
+    include_oura: 'true',
   })
   const response = await fetchJson<ActivityListResponse>(
     `/api/v1/activities?${params.toString()}`,

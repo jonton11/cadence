@@ -814,7 +814,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FitnessApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Cadence;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional calories and macros, for Today and your private server’s history.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional nutrition, Oura workouts and heart rate, for Today and your private server’s history.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -846,7 +846,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FitnessApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Cadence;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional calories and macros, for Today and your private server’s history.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional nutrition, Oura workouts and heart rate, for Today and your private server’s history.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

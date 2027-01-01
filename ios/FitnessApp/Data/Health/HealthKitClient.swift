@@ -8,12 +8,45 @@ struct HealthSampleBatch: Equatable, Sendable {
     var hasMore: Bool
 }
 
+struct OuraBatch: Sendable {
+    var workouts: [OuraWorkout]
+    var nextAnchor: Data
+    var hasMore: Bool
+}
+
 struct HealthKitClient: Sendable {
+    static func ouraType(source: String, activity: HKWorkoutActivityType) -> String? {
+        guard source == "com.ouraring.oura" else { return nil }
+        switch activity {
+        case .basketball: return "Basketball"
+        case .traditionalStrengthTraining, .functionalStrengthTraining: return "Strength training"
+        case .running: return "Running"
+        case .walking: return "Walking"
+        case .cycling: return "Cycling"
+        case .swimming: return "Swimming"
+        case .hiking: return "Hiking"
+        case .yoga: return "Yoga"
+        case .pilates: return "Pilates"
+        case .highIntensityIntervalTraining: return "HIIT"
+        case .tennis: return "Tennis"
+        case .soccer: return "Soccer"
+        case .golf: return "Golf"
+        case .rowing: return "Rowing"
+        case .elliptical: return "Elliptical"
+        case .pickleball: return "Pickleball"
+        case .volleyball: return "Volleyball"
+        default: return "Other workout"
+        }
+    }
+
     var isAvailable: @Sendable () -> Bool
     var requestAuthorization: @Sendable () async throws -> Void
     var changes: @Sendable (HealthMetricKind, Data?, Date?) async throws -> HealthSampleBatch
 
     var requestNutrition: @Sendable () async throws -> Void = {}
+
+    var requestWorkouts: @Sendable () async throws -> Void = {}
+    var workoutChanges: @Sendable (Data?, Date) async throws -> OuraBatch = { _, _ in throw CancellationError() }
 
     static let live: HealthKitClient = {
         let reader = HealthKitReader()
@@ -23,7 +56,9 @@ struct HealthKitClient: Sendable {
             changes: { kind, anchor, start in
                 try await reader.changes(for: kind, anchorData: anchor, start: start)
             },
-            requestNutrition: { try await reader.requestAuthorization(for: HealthMetricKind.nutrition) }
+            requestNutrition: { try await reader.requestAuthorization(for: HealthMetricKind.nutrition) },
+            requestWorkouts: { try await reader.requestWorkouts() },
+            workoutChanges: { try await reader.workoutChanges(anchorData: $0, start: $1) }
         )
     }()
 }
@@ -36,6 +71,58 @@ private final class HealthKitReader: @unchecked Sendable {
     func requestAuthorization(for kinds: [HealthMetricKind]) async throws {
         let readTypes = Set(kinds.map(sampleType))
         try await healthStore.requestAuthorization(toShare: [], read: readTypes)
+    }
+
+    func requestWorkouts() async throws {
+        try await healthStore.requestAuthorization(toShare: [], read: [HKObjectType.workoutType(), HKQuantityType(.heartRate)])
+    }
+
+    func workoutChanges(anchorData: Data?, start: Date) async throws -> OuraBatch {
+        let anchor = try anchorData.flatMap {
+            try NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0)
+        }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: nil, options: .strictStartDate)
+        let query = HKAnchoredObjectQueryDescriptor(
+            predicates: [.workout(predicate)], anchor: anchor, limit: Self.batchLimit
+        )
+        let result = try await query.result(for: healthStore)
+        try Task.checkCancellation()
+        var workouts: [OuraWorkout] = []
+        for sample in result.addedSamples {
+            try Task.checkCancellation()
+            guard let type = HealthKitClient.ouraType(source: sample.sourceRevision.source.bundleIdentifier,
+                                                       activity: sample.workoutActivityType),
+                  sample.endDate > sample.startDate, sample.duration > 0 else { continue }
+            let rate = await averageHeartRate(for: sample)
+            let energy = sample.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()
+            let workout = OuraWorkout(
+                id: sample.uuid, workoutType: type,
+                startedAt: Self.serialize(sample.startDate), endedAt: Self.serialize(sample.endDate),
+                durationSeconds: sample.duration,
+                averageBPM: rate?.doubleValue(for: .count().unitDivided(by: .minute())),
+                activeKcal: energy?.doubleValue(for: .kilocalorie()),
+                distanceM: sample.totalDistance?.doubleValue(for: .meter())
+            )
+            workouts.append(workout)
+        }
+        // A deletion in Health must never erase journal history.
+        return OuraBatch(workouts: workouts,
+                         nextAnchor: try NSKeyedArchiver.archivedData(withRootObject: result.newAnchor, requiringSecureCoding: true),
+                         hasMore: result.addedSamples.count + result.deletedObjects.count == Self.batchLimit)
+    }
+
+    private func averageHeartRate(for workout: HKWorkout) async -> HKQuantity? {
+        let type = HKQuantityType(.heartRate)
+        if let rate = workout.statistics(for: type)?.averageQuantity() { return rate }
+        // Some exports store readings separately. Never mix in another device's samples.
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForObjects(from: workout.sourceRevision.source),
+            HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate,
+                                        options: [.strictStartDate, .strictEndDate])
+        ])
+        let query = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: type, predicate: predicate),
+                                                options: .discreteAverage)
+        return try? await query.result(for: healthStore)?.averageQuantity()
     }
 
     func changes(for kind: HealthMetricKind, anchorData: Data?, start: Date?) async throws -> HealthSampleBatch {

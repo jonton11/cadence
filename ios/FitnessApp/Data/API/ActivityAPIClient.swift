@@ -25,7 +25,8 @@ struct ActivityAPIClient {
             method: "GET",
             queryItems: [
                 URLQueryItem(name: "limit", value: String(limit)),
-                URLQueryItem(name: "offset", value: String(offset))
+                URLQueryItem(name: "offset", value: String(offset)),
+                URLQueryItem(name: "include_oura", value: "true")
             ]
         )
 
@@ -38,6 +39,12 @@ struct ActivityAPIClient {
     }
 
     func createActivity(payload: ActivityCreatePayload) async throws -> Activity {
+        if let workout = payload.oura {
+            let envelope: ActivityEnvelope = try await request(
+                path: "/api/v1/activities/oura", method: "POST", body: ["oura_workout": workout]
+            )
+            return envelope.activity
+        }
         let envelope: ActivityEnvelope = try await request(
             path: "/api/v1/activities",
             method: "POST",

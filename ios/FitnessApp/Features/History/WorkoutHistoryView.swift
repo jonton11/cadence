@@ -28,22 +28,9 @@ struct WorkoutHistoryView: View {
                 Section {
                     if activities.readFailed {
                         Label("Couldn’t open saved entries", systemImage: "exclamationmark.triangle")
-                    } else if let latest = activities.entries.first {
+                    } else if let latest = activities.movements(excluding: viewModel.entries.map(\.session)).first {
                         NavigationLink {
-                            List(activities.entries) { day in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Label(day.kind.title, systemImage: day.kind.systemImage)
-                                    Text(day.date.formatted(date: .long, time: .omitted))
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                    if let notes = day.notes { Text(notes) }
-                                    if day.pending {
-                                        Text(activities.needsAttention ? "Sync needs attention" : "Saved on iPhone · Sync pending")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            .navigationTitle("Rest & movement")
-                            .refreshable { await activities.sync() }
+                            MovementHistoryView(sessions: viewModel.entries.map(\.session))
                         } label: {
                             Label {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -76,7 +63,7 @@ struct WorkoutHistoryView: View {
 
                 ForEach(viewModel.entries) { entry in
                     NavigationLink {
-                        WorkoutHistoryDetailView(entry: entry)
+                        WorkoutHistoryDetailView(entry: entry, sessions: viewModel.entries.map(\.session))
                     } label: {
                         WorkoutHistoryRow(entry: entry)
                     }
@@ -157,8 +144,56 @@ private struct WorkoutHistoryRow: View {
     }
 }
 
+struct MovementHistoryView: View {
+    @EnvironmentObject private var activities: ActivityJournal
+    let sessions: [WorkoutSession]
+
+    var body: some View {
+        List(activities.movements(excluding: sessions)) { day in
+            VStack(alignment: .leading, spacing: 5) {
+                Label(day.title, systemImage: day.kind.systemImage)
+                Text(day.date.formatted(date: .long, time: day.oura == nil ? .omitted : .shortened))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if let workout = day.oura {
+                    Text(workout.summary).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let notes = day.notes { Text(notes) }
+                if day.pending {
+                    Text(activities.needsAttention ? "Sync needs attention" : "Saved on iPhone · Sync pending")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Rest & movement")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await activities.sync() }
+    }
+}
+
+struct OuraDetails: View {
+    let workout: OuraWorkout
+
+    var body: some View {
+        Section("Oura") {
+            LabeledContent("Duration", value: "\((workout.durationSeconds / 60).rounded().formatted()) min")
+            if let bpm = workout.averageBPM {
+                LabeledContent("Average heart rate", value: "\(bpm.rounded().formatted()) bpm")
+            }
+            if let kcal = workout.activeKcal {
+                LabeledContent("Active energy", value: "\(kcal.rounded().formatted()) kcal")
+            }
+            if let meters = workout.distanceM, meters > 0 {
+                LabeledContent("Distance", value: Measurement(value: meters, unit: UnitLength.meters)
+                    .formatted(.measurement(width: .abbreviated, usage: .road)))
+            }
+        }
+    }
+}
+
 struct WorkoutHistoryDetailView: View {
+    @EnvironmentObject private var activities: ActivityJournal
     let entry: WorkoutHistoryEntry
+    var sessions: [WorkoutSession] = []
 
     var body: some View {
         List {
@@ -172,6 +207,16 @@ struct WorkoutHistoryDetailView: View {
                 if let syncState = entry.syncState {
                     Label(syncState.detailLabel, systemImage: syncState.systemImage)
                         .foregroundStyle(syncState == .needsAttention ? .red : .orange)
+                }
+            }
+
+            if let context = activities.strengthContext(for: entry.session, in: sessions), let workout = context.oura {
+                OuraDetails(workout: workout)
+                if let notes = context.notes { Text(notes) }
+                if let tags = context.focusTags, !tags.isEmpty { Text(tags.joined(separator: ", ")) }
+                if context.pending {
+                    Text(activities.needsAttention ? "Oura sync needs attention" : "Oura saved on iPhone · Sync pending")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
 

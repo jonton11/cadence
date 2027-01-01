@@ -28,6 +28,28 @@ describe('ActivityManager', () => {
     vi.unstubAllGlobals()
   })
 
+  it('shows the imported duration beside retained manual notes', async () => {
+    mockJsonResponse({
+      activities: [
+        {
+          ...basketball,
+          source: 'oura',
+          oura: {
+            workout_type: 'Basketball',
+            duration_seconds: 3600,
+            average_bpm: 141,
+          },
+        },
+      ],
+      meta: { limit: 50, offset: 0, total: 1 },
+    })
+    render(<ActivityManager />)
+    expect(
+      await screen.findByText('Oura · 60 min · 141 bpm'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Pickup game')).toBeInTheDocument()
+  })
+
   it('renders manual activity history', async () => {
     mockJsonResponse({
       activities: [basketball],
@@ -40,7 +62,7 @@ describe('ActivityManager', () => {
     expect(screen.getByText('72 min')).toBeInTheDocument()
     expect(screen.getByText('Lower Body')).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith(
-      '/api/v1/activities?limit=50&offset=0',
+      '/api/v1/activities?limit=50&offset=0&include_oura=true',
       expect.objectContaining({ headers: expect.any(Object) }),
     )
   })
@@ -159,7 +181,7 @@ describe('ActivityManager', () => {
     expect(await screen.findByText('Backdated recovery')).toBeInTheDocument()
     expect(fetch).toHaveBeenNthCalledWith(
       4,
-      '/api/v1/activities?limit=50&offset=50',
+      '/api/v1/activities?limit=50&offset=50&include_oura=true',
       expect.objectContaining({ headers: expect.any(Object) }),
     )
   })

@@ -10,6 +10,8 @@ struct Activity: Codable, Equatable, Identifiable {
     var source: ActivitySource
     var createdAt: String
     var updatedAt: String
+    var oura: OuraWorkout?
+    var manualActivityID: UUID?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -21,6 +23,8 @@ struct Activity: Codable, Equatable, Identifiable {
         case source
         case createdAt = "created_at"
         case updatedAt = "updated_at"
+        case oura
+        case manualActivityID = "manual_activity_id"
     }
 }
 
@@ -37,6 +41,7 @@ enum ActivityKind: String, Codable, CaseIterable, Identifiable {
 
 enum ActivitySource: String, Codable {
     case manual
+    case oura
 }
 
 struct ActivityCreatePayload: Codable, Equatable {
@@ -46,6 +51,7 @@ struct ActivityCreatePayload: Codable, Equatable {
     var endedAt: String?
     var notes: String?
     var focusTags: [String]
+    var oura: OuraWorkout?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -69,5 +75,35 @@ struct ActivityPage: Equatable {
 
     var hasNextPage: Bool {
         !activities.isEmpty && nextOffset < total
+    }
+}
+
+struct OuraWorkout: Codable, Equatable, Sendable, Identifiable {
+    let id: UUID
+    var workoutType: String
+    var startedAt: String
+    var endedAt: String
+    var durationSeconds: Double
+    var averageBPM: Double?
+    var activeKcal: Double?
+    var distanceM: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case workoutType = "workout_type"
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+        case durationSeconds = "duration_seconds"
+        case averageBPM = "average_bpm"
+        case activeKcal = "active_kcal"
+        case distanceM = "distance_m"
+    }
+
+    var kind: ActivityKind { workoutType == "Basketball" ? .basketball : .other }
+
+    var summary: String {
+        var parts = ["Oura", "\((durationSeconds / 60).rounded().formatted()) min"]
+        if let averageBPM { parts.append("\(averageBPM.rounded().formatted()) bpm") }
+        return parts.joined(separator: " · ")
     }
 }

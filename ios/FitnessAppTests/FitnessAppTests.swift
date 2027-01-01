@@ -94,7 +94,7 @@ final class FitnessAppTests: XCTestCase {
         update.name = "Leg day"
         let renamed = try WorkoutTemplate.local(update, original: plan, exercises: state.exercises)
         XCTAssertEqual(renamed.slots[0].exerciseOptions[0].plannedSessionSets, [])
-        update.slots[0].startingLoadValue = "4"
+        update.slots[0].options[0].startingLoadValue = "4"
         let changed = try WorkoutTemplate.local(update, original: renamed, exercises: state.exercises)
         let next = try WorkoutSessionDraft(template: changed).session.exercises[0]
         XCTAssertEqual(next.plannedWorkingLoadValue, 4)
@@ -653,7 +653,7 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertNotNil(form.validationMessage)
         form.addExercise(exercise)
         form.slots[0].setCount = 3
-        form.slots[0].startingLoadValue = "25"
+        form.slots[0].options[0].startingLoadValue = "25"
         XCTAssertNil(form.validationMessage)
         let slot = try XCTUnwrap(form.payload(lockVersion: nil).slots.first)
         XCTAssertEqual(slot.label, exercise.name)
@@ -673,10 +673,10 @@ final class FitnessAppTests: XCTestCase {
         form.slots[1].label = "  "
         XCTAssertNotNil(form.validationMessage)
         form.slots[1] = slot
-        form.slots[1].repMin = "9"
+        form.slots[1].sets[0].repMin = "9"
         XCTAssertNotNil(form.validationMessage)
         form.slots[1] = slot
-        form.slots[1].startingLoadValue = "ten"
+        form.slots[1].options[0].startingLoadValue = "ten"
         XCTAssertNotNil(form.validationMessage)
         form.slots[1] = slot
         form.slots[1].defaultExerciseID = nil
@@ -744,14 +744,14 @@ final class FitnessAppTests: XCTestCase {
         ]
         form.slots[0].label = "Upper Chest Press"
         form.slots[0].restSeconds = "180"
-        form.slots[0].startingLoadValue = "60"
-        form.slots[0].nextLoadValue = "65"
-        form.slots[0].progressionIncrement = "5"
-        form.slots[0].setType = .warmup
-        form.slots[0].repMin = "4"
-        form.slots[0].repMax = "6"
-        form.slots[0].loadStrategy = .percentageOfWorkingLoad
-        form.slots[0].loadValue = "65"
+        form.slots[0].options[0].startingLoadValue = "60"
+        form.slots[0].options[0].nextLoadValue = "65"
+        form.slots[0].options[0].progressionIncrement = "5"
+        form.slots[0].sets[0].setType = .warmup
+        form.slots[0].sets[0].repMin = "4"
+        form.slots[0].sets[0].repMax = "6"
+        form.slots[0].sets[0].loadStrategy = .percentageOfWorkingLoad
+        form.slots[0].sets[0].loadValue = "65"
 
         let payload = form.payload(lockVersion: 2)
 
@@ -851,13 +851,13 @@ final class FitnessAppTests: XCTestCase {
         )
         var form = WorkoutTemplateFormState(template: template)
         form.slots[0].defaultExerciseID = substituteExerciseID
-        form.slots[0].repMin = "6"
+        form.slots[0].sets[0].repMin = "6"
 
         let payload = try XCTUnwrap(form.payload(lockVersion: template.lockVersion).slots.first)
 
-        XCTAssertEqual(form.slots[0].startingLoadValue, "80.0")
-        XCTAssertEqual(form.slots[0].nextLoadValue, "85.0")
-        XCTAssertEqual(form.slots[0].progressionIncrement, "10.0")
+        XCTAssertEqual(form.slots[0].options[1].startingLoadValue, "80.0")
+        XCTAssertEqual(form.slots[0].options[1].nextLoadValue, "85.0")
+        XCTAssertEqual(form.slots[0].options[1].progressionIncrement, "10.0")
         XCTAssertEqual(payload.defaultExerciseID, substituteExerciseID)
         XCTAssertEqual(payload.exerciseOptions.map(\.id), [defaultOptionID, substituteOptionID])
         XCTAssertEqual(payload.exerciseOptions[0].startingLoadValue, 60)
@@ -871,6 +871,179 @@ final class FitnessAppTests: XCTestCase {
         XCTAssertEqual(payload.setPrescriptions[0].repMin, 6)
         XCTAssertEqual(payload.setPrescriptions[1].repMin, 10)
         XCTAssertEqual(payload.setPrescriptions[1].loadValue, 50)
+    }
+
+    func testWorkoutEditorKeepsTargetsWithTheirExerciseAndValidatesEachDraft() throws {
+        var plan = offlineWorkoutTemplateFixture()
+        let other = workoutTemplateExerciseOptionFixture(exerciseID: UUID(), name: "Leg Press")
+        plan.slots[0].exerciseOptions.append(other)
+        var row = WorkoutTemplateSlotFormState(slot: plan.slots[0])
+        let first = row.options[0]
+        row.options[0].nextLoadValue = "95"
+        row.options[1].startingLoadValue = "100"
+        row.defaultExerciseID = other.exerciseID
+        row.removeOption(other.exerciseID)
+        XCTAssertEqual(row.defaultIndex, 1)
+        row.removeOption(first.id)
+        row.addOption(first.id)
+        row.addOption(first.id)
+        XCTAssertEqual(row.options.count, 2)
+        XCTAssertEqual(row.options[1].optionID, first.optionID)
+        XCTAssertEqual(row.options[1].nextLoadValue, "95")
+        XCTAssertEqual(row.options[0].startingLoadValue, "100")
+        row.options[1].progressionIncrement = "-1"
+        XCTAssertNotNil(row.validationMessage)
+        row.removeOption(first.id)
+        XCTAssertNil(row.validationMessage)
+        XCTAssertEqual(row.payload(position: 1)?.exerciseOptions.map(\.id), [other.id])
+        row.setCount = 3
+        row.sets[2].repMax = "1"
+        XCTAssertNotNil(row.validationMessage)
+        row.sets[2].repMax = "10"
+        row.sets[2].loadStrategy = .explicit
+        XCTAssertNotNil(row.validationMessage)
+        row.sets[2].loadValue = "55"
+        XCTAssertNil(row.validationMessage)
+        let before = row.sets
+        row.setCount = 1
+        XCTAssertEqual(row.payload(position: 1)?.setPrescriptions.count, 1)
+        row.setCount = 3
+        XCTAssertEqual(row.sets, before)
+        XCTAssertEqual(Set(row.sets.map(\.id)).count, 3)
+        row.sets[2].loadStrategy = .bodyweight
+        XCTAssertNil(row.payload(position: 1)?.setPrescriptions[2].loadValue)
+        row.removeSet(before[1].id)
+        XCTAssertEqual(row.sets.map(\.id), [before[0].id, before[2].id])
+        XCTAssertEqual(row.payload(position: 1)?.setPrescriptions.map(\.position), [1, 2])
+        row.removeSet(before[0].id)
+        row.removeSet(before[2].id)
+        XCTAssertEqual(row.setCount, 1)
+    }
+
+    @MainActor
+    func testOfflinePlanReordersAndRebuildsEachSetWithoutChangingLoggedData() async throws {
+        let (workout, store, library) = try editableWorkout()
+        let row = try XCTUnwrap(workout.selectedExercise)
+        XCTAssertTrue(workout.record(set: row.workoutSessionSets[0], exerciseID: row.id, reps: 7, load: 65))
+        await workout.retryPendingSync()
+        let active = try XCTUnwrap(store.loadActive())
+        let history = workoutSessionFixture().finishingForTest(completedAt: "2026-10-10T18:00:00.000Z")
+        try store.rememberCompleted([history])
+        var state = try library.snapshot()
+        let original = state.templates[0]
+        let alternative = routineFixture().items[0].exercise
+        let second = routineFixture().items[0].exercise
+        state.exercises += [alternative, second]
+        var form = WorkoutTemplateFormState(template: original)
+        form.addExercise(second)
+        form.slots.swapAt(0, 1)
+        form.slots[1].setCount = 3
+        form.slots[1].sets[0].setType = .warmup
+        form.slots[1].sets[0].loadStrategy = .percentageOfWorkingLoad
+        form.slots[1].sets[0].loadValue = "50"
+        form.slots[1].sets[1].repMin = "7"
+        form.slots[1].sets[2].loadStrategy = .explicit
+        form.slots[1].sets[2].loadValue = "45"
+        form.slots[1].addOption(alternative.id)
+        form.slots[1].options[1].startingLoadValue = "80"
+        let plan = try WorkoutTemplate.local(form, original: original, exercises: state.exercises)
+        state.templates = [plan]
+        state.queue(.saving(plan, original: original))
+        try library.commit(state)
+        let offline = LibrarySync(store: library.store, uploadPlan: { _ in throw URLError(.notConnectedToInternet) })
+        await offline.retry()
+        let saved = try offline.snapshot().templates[0]
+        XCTAssertEqual(saved.slots.map(\.position), [1, 2])
+        XCTAssertEqual(saved.slots[1].id, original.slots[0].id)
+        let prescriptions = saved.slots[1].setPrescriptions
+        XCTAssertEqual(prescriptions.first?.id, original.slots[0].setPrescriptions.first?.id)
+        XCTAssertEqual(Set(prescriptions.map(\.id)).count, 3)
+        XCTAssertEqual(saved.slots[1].exerciseOptions[1].plannedSessionSets?.compactMap(\.plannedLoadValue), [40, 80, 45])
+        let next = try WorkoutSessionDraft(template: saved).session
+        XCTAssertEqual(next.exercises.map(\.selectedExerciseID), [second.id, row.selectedExerciseID])
+        XCTAssertEqual(next.exercises[1].workoutSessionSets.map(\.targetRepMin), [5, 7, 5])
+        XCTAssertEqual(next.exercises[1].workoutSessionSets.compactMap(\.plannedLoadValue), [35, 70, 45])
+        var reduced = WorkoutTemplateFormState(template: saved)
+        reduced.slots[1].setCount = 2
+        let final = try WorkoutTemplate.local(reduced, original: saved, exercises: state.exercises)
+        XCTAssertEqual(final.slots[1].setPrescriptions.map(\.id), Array(prescriptions.prefix(2)).map(\.id))
+        state.templates = [final]
+        state.queue(.saving(final, original: saved))
+        try library.commit(state)
+        var uploads = 0
+        let online = LibrarySync(store: library.store, uploadPlan: { action in
+            guard case .save(let edit) = action else { throw WorkoutTemplateAPIError.requestFailed }
+            var result = uploads == 0 ? saved : final
+            XCTAssertTrue(edit.matches(result))
+            XCTAssertEqual(edit.workout_template.slots[1].setPrescriptions.map(\.id),
+                           result.slots[1].setPrescriptions.map(\.id))
+            uploads += 1
+            result.lockVersion = uploads
+            return [result]
+        })
+        await online.retry()
+        XCTAssertEqual(uploads, 2)
+        XCTAssertFalse(try online.snapshot().hasPending)
+        XCTAssertEqual(try store.loadActive(), active)
+        XCTAssertEqual(try store.cachedSessions(), [history])
+    }
+
+    @MainActor
+    func testRemovingAnAlternativeWaitsForAnEarlierOfflineSwapAndResults() async throws {
+        var original = offlineWorkoutTemplateFixture()
+        let option = workoutTemplateExerciseOptionFixture(exerciseID: UUID(), name: "Leg Press")
+        original.slots[0].exerciseOptions.append(option)
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        let draft = try WorkoutSessionDraft(template: original)
+        try store.save(.init(session: draft.session, workoutTemplate: original,
+                             pendingSessionCreation: .init(payload: draft.payload)))
+        var form = WorkoutTemplateFormState(template: original)
+        form.slots[0].removeOption(option.exerciseID)
+        let edited = try WorkoutTemplate.local(form, original: original, exercises: [])
+        var state = WorkoutConfigurationSnapshot(templates: [edited], exercises: [])
+        state.queue(.saving(edited, original: original))
+        var calls: [String] = []
+        let library = LibrarySync(store: .init(database: database), uploadPlan: { _ in
+            calls.append("remove")
+            return [edited]
+        })
+        try library.commit(state)
+        await library.retry()
+        XCTAssertTrue(calls.isEmpty)
+        let model = ActiveWorkoutViewModel(session: draft.session, store: store, library: library,
+            createWorkoutSession: { _ in throw URLError(.notConnectedToInternet) })
+        XCTAssertTrue(model.queueSwap(to: option.exercise, option: option))
+        let swapped = try XCTUnwrap(model.selectedExercise)
+        XCTAssertTrue(model.record(set: swapped.workoutSessionSets[0], exerciseID: swapped.id, reps: 6, load: 105))
+        let finished = await model.finishWorkout()
+        XCTAssertTrue(finished)
+        let queued = try XCTUnwrap(store.pendingWorkouts().first)
+        await library.retry()
+        XCTAssertTrue(calls.isEmpty)
+        let reopened = ActiveWorkoutViewModel(session: queued.session, store: store, library: library,
+            createWorkoutSession: { payload in
+                calls.append("start")
+                XCTAssertEqual(payload, draft.payload)
+                return draft.session
+            }, updateWorkoutSession: { _, _ in
+                calls.append("finish")
+                return queued.session
+            }, updateWorkoutSessionExercise: { _, payload in
+                calls.append("swap")
+                XCTAssertEqual(payload.workoutTemplateExerciseOptionID, option.id)
+                return swapped
+            }, updateWorkoutSessionSet: { _, payload in
+                calls.append("set")
+                XCTAssertEqual(payload.actualLoadValue, 105)
+                XCTAssertEqual(payload.actualReps, 6)
+                return queued.session.exercises[0].workoutSessionSets[0]
+            })
+        await reopened.retryPendingSync()
+        await library.retry()
+        XCTAssertEqual(calls, ["start", "swap", "set", "finish", "remove"])
+        XCTAssertFalse(try library.snapshot().hasPending)
+        XCTAssertEqual(store.recentWorkouts().sessions.first?.exercises.first?.selectedExerciseID, option.exerciseID)
     }
 
     func testWorkoutSessionAPIClientListsCompletedSessionsWithRailsEnvelope() async throws {
@@ -1343,7 +1516,7 @@ final class FitnessAppTests: XCTestCase {
         form.name = "Upper"
         form.addExercise(row)
         form.slots[0].setCount = 3
-        form.slots[0].startingLoadValue = "75"
+        form.slots[0].options[0].startingLoadValue = "75"
         let plan = try WorkoutTemplate.local(form, original: nil, exercises: [row])
         var state = WorkoutConfigurationSnapshot(templates: [plan], exercises: [row])
         state.queue(.init(action: .save(.init(plan: plan, original: nil))))

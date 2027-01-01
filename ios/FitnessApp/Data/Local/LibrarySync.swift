@@ -231,6 +231,8 @@ final class LibrarySync: ObservableObject {
                 let state = try snapshot()
                 guard let change = state.planChanges?.first, state.planConflict == nil else { return }
                 if case .save(let edit) = change.action {
+                    if change.removedOptionIDs != nil,
+                       try store.workoutsForSync().contains(where: change.waitsForSwaps) { return }
                     let ids = Set(edit.workout_template.slots.flatMap { $0.exerciseOptions.map(\.exerciseID) })
                     guard !(state.exerciseChanges ?? []).contains(where: { $0.isNew && ids.contains($0.exercise.id) }) else { return }
                 }

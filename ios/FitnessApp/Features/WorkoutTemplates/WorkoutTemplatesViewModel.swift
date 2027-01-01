@@ -293,7 +293,7 @@ final class WorkoutTemplatesViewModel: ObservableObject {
                 state.planChanges?.insert(.init(action: .save(.init(plan: plan, original: nil))), at: 0)
                 state.planConflict = nil
             } else {
-                state.queue(.init(action: .save(.init(plan: plan, original: template))))
+                state.queue(.saving(plan, original: template))
             }
             try saveLibrary(state)
             return true

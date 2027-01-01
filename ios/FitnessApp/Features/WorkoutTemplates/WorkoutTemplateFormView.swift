@@ -7,8 +7,7 @@ struct WorkoutTemplateFormView: View {
     @State private var form: WorkoutTemplateFormState
     @State private var isSaving = false
 
-    @State private var exerciseStatus = WorkoutTemplatesViewModel.LibraryStatus.loading
-    @State private var creatingFirstExercise = false
+    @State private var creatingExercise = false
     @State private var choosingAnother = false
     @State private var exerciseSearch = ""
     @State private var saveFailed = false
@@ -89,8 +88,8 @@ struct WorkoutTemplateFormView: View {
             } message: {
                 Text("Check your exercises and try again. Your edits are still here.")
             }
-            .task { await refreshExercises() }
-            .sheet(isPresented: $creatingFirstExercise) {
+            .task { _ = await viewModel.refreshExercises() }
+            .sheet(isPresented: $creatingExercise) {
                 ExerciseFormView(exercise: nil) { draft in
                     do {
                         let exercise = try await viewModel.createExercise(draft)
@@ -104,11 +103,6 @@ struct WorkoutTemplateFormView: View {
         }
     }
 
-    private func refreshExercises() async {
-        exerciseStatus = .ready
-        _ = await viewModel.refreshExercises()
-    }
-
     private func select(_ exercise: Exercise) {
         form.addExercise(exercise)
         choosingAnother = false
@@ -117,117 +111,228 @@ struct WorkoutTemplateFormView: View {
 
     @ViewBuilder
     private var exerciseSelection: some View {
-        switch exerciseStatus {
-        case .loading:
-            ProgressView("Loading exercises…")
-        case .offline:
-            Button("Add exercise") { creatingFirstExercise = true }
-        case .ready where viewModel.exercises.isEmpty:
-            Section {
-                Text("Your exercise library is empty. Create an exercise to use in this workout.")
-                    .foregroundStyle(FitnessPalette.muted)
-                Button("Create exercise", systemImage: "plus.circle.fill") {
-                    creatingFirstExercise = true
-                }
-            } header: {
-                Text("Your first exercise")
+        if form.slots.isEmpty || choosingAnother || viewModel.exercises.isEmpty {
+            if !viewModel.exercises.isEmpty {
+                ExerciseSelectionSection(exercises: viewModel.exercises, canCancel: !form.slots.isEmpty,
+                                         choosingAnother: $choosingAnother, exerciseSearch: $exerciseSearch, select: select)
             }
-        case .ready where form.slots.isEmpty || choosingAnother:
-            ExerciseSelectionSection(exercises: viewModel.exercises, canCancel: !form.slots.isEmpty,
-                                     choosingAnother: $choosingAnother, exerciseSearch: $exerciseSearch, select: select)
-        case .ready:
-            Button("Select another exercise", systemImage: "list.bullet") {
-                choosingAnother = true
-            }
+            Button("Create exercise", systemImage: "plus.circle") { creatingExercise = true }
+        } else {
+            Button("Select another exercise", systemImage: "list.bullet") { choosingAnother = true }
         }
     }
 
     private func exerciseSection(_ binding: Binding<WorkoutTemplateSlotFormState>) -> some View {
         let slot = binding.wrappedValue
-        let id = slot.localID
+        let saved = template?.slots.first { $0.id == slot.id }
         let exercise = viewModel.exercises.first { $0.id == slot.defaultExerciseID }
-        let saved = template?.slots.first { $0.id == slot.id && $0.defaultExerciseID == slot.defaultExerciseID }
+        let name = exercise?.name ?? saved?.defaultExercise.name ?? slot.label
+        let reps = Set(slot.sets.map(\.repRange))
+        let summary = reps.count == 1 ? "\(slot.setCount) × \(reps.first ?? "") reps" : "\(slot.setCount) · Mixed reps"
 
         return Section {
-            if slot.id == nil {
-                Stepper("Sets  \(slot.setCount)", value: binding.setCount, in: 1...12)
-            } else if slot.setCount > 1 {
-                Text("Editing the first of \(slot.setCount) sets. The remaining sets stay as saved.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            NavigationLink {
+                WorkoutSetEditor(slot: binding)
+            } label: {
+                LabeledContent("Sets", value: summary)
             }
-            HStack {
-                Text("Reps")
-                Spacer()
-                numberField("Minimum reps", value: binding.repMin)
-                Text("to").foregroundStyle(.secondary)
-                numberField("Maximum reps", value: binding.repMax)
-            }
-            if slot.loadStrategy == .workingLoad || slot.loadStrategy == .percentageOfWorkingLoad {
-                decimalRow("Starting weight", value: binding.startingLoadValue)
+            if let index = slot.defaultIndex, slot.sets.contains(where: { $0.loadStrategy.usesWorkingLoad }) {
+                decimalRow("Starting weight", value: binding.options[index].startingLoadValue)
             }
             HStack {
                 Text("Rest (seconds)")
                 Spacer()
                 numberField("Rest seconds", value: binding.restSeconds)
             }
+            NavigationLink {
+                WorkoutAlternativesEditor(slot: binding, saved: saved, exercises: viewModel.exercises)
+            } label: {
+                LabeledContent("Alternatives", value: "\(max(0, slot.options.count - 1))")
+            }
             DisclosureGroup("More options") {
-                if slot.id != nil {
-                    Picker("Exercise", selection: binding.defaultExerciseID) {
-                        if exercise == nil, let saved {
-                            Text("\(saved.defaultExercise.name) · Unavailable").tag(Optional(saved.defaultExerciseID))
-                        }
-                        ForEach(viewModel.exercises) { exercise in
-                            Text(exercise.name).tag(Optional(exercise.id))
-                        }
+                Picker("Exercise", selection: binding.defaultExerciseID) {
+                    if exercise == nil, let saved {
+                        Text("\(saved.defaultExercise.name) · Unavailable").tag(Optional(saved.defaultExerciseID))
+                    }
+                    ForEach(viewModel.exercises) { exercise in
+                        Text(exercise.name).tag(Optional(exercise.id))
                     }
                 }
                 TextField("Exercise label", text: binding.label)
                     .accessibilityLabel("Exercise label")
-                Picker("Set type", selection: binding.setType) {
-                    ForEach(SetType.allCases) { type in Text(type.label).tag(type) }
-                }
-                Picker("Weight per set", selection: binding.loadStrategy) {
-                    ForEach(LoadStrategy.allCases) { strategy in Text(strategy.label).tag(strategy) }
-                }
-                if slot.loadStrategy == .explicit || slot.loadStrategy == .percentageOfWorkingLoad {
-                    decimalRow(slot.loadStrategy == .explicit ? "Weight" : "Percentage", value: binding.loadValue)
-                }
-                decimalRow("Next weight", value: binding.nextLoadValue)
-                decimalRow("Weight increase", value: binding.progressionIncrement)
-                Button("Remove exercise", role: .destructive) {
-                    form.slots.removeAll { $0.localID == id }
+                if let index = slot.defaultIndex {
+                    decimalRow("Next weight", value: binding.options[index].nextLoadValue)
+                    decimalRow("Weight increase", value: binding.options[index].progressionIncrement)
                 }
             }
         } header: {
-            Text(exercise?.name ?? saved?.defaultExercise.name ?? slot.label)
+            HStack {
+                Text(name)
+                Spacer()
+                Menu {
+                    if let i = form.slots.firstIndex(where: { $0.localID == slot.localID }) {
+                        if i > 0 {
+                            Button("Move up", systemImage: "arrow.up") { form.slots.swapAt(i, i - 1) }
+                        }
+                        if i + 1 < form.slots.count {
+                            Button("Move down", systemImage: "arrow.down") { form.slots.swapAt(i, i + 1) }
+                        }
+                    }
+                    Button("Remove exercise", systemImage: "minus.circle", role: .destructive) {
+                        form.slots.removeAll { $0.localID == slot.localID }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Options for \(name)")
+            }
         } footer: {
-            if let exercise, slot.loadStrategy == .workingLoad {
+            if let exercise, exercise.loadType.hasLoad, slot.sets.contains(where: { $0.loadStrategy.usesWorkingLoad }) {
                 Text("Tracking in \(exercise.loadType.label.lowercased()). You can enter the weight while training.")
             }
         }
     }
+}
 
-    private func numberField(_ title: String, value: Binding<String>) -> some View {
-        TextField(title, text: value)
-            .accessibilityLabel(title)
-            .keyboardType(.numberPad)
-            .multilineTextAlignment(.center)
-            .frame(width: 64)
-            .textFieldStyle(.roundedBorder)
+private extension LoadStrategy {
+    var usesWorkingLoad: Bool { self == .workingLoad || self == .percentageOfWorkingLoad }
+}
+
+struct WorkoutSetEditor: View {
+    @Binding var slot: WorkoutTemplateSlotFormState
+
+    var body: some View {
+        Form {
+            Stepper("Sets  \(slot.setCount)", value: $slot.setCount, in: 1...slot.setLimit)
+            ForEach($slot.sets) { $set in
+                Section {
+                    Picker("Set type", selection: $set.setType) {
+                        ForEach(SetType.allCases) { type in Text(type.label).tag(type) }
+                    }
+                    HStack {
+                        Text("Reps")
+                        Spacer()
+                        numberField("Minimum reps", value: $set.repMin)
+                        Text("to").foregroundStyle(.secondary)
+                        numberField("Maximum reps", value: $set.repMax)
+                    }
+                    Picker("Weight", selection: $set.loadStrategy) {
+                        ForEach(LoadStrategy.allCases) { strategy in
+                            Text(strategy == .explicit ? "Fixed weight" : strategy.label).tag(strategy)
+                        }
+                    }
+                    if set.loadStrategy == .explicit || set.loadStrategy == .percentageOfWorkingLoad {
+                        decimalRow(set.loadStrategy == .explicit ? "Weight per set" : "Percentage", value: $set.loadValue,
+                                   placeholder: "Required")
+                    }
+                } header: {
+                    if let i = slot.sets.firstIndex(where: { $0.id == set.id }) {
+                        HStack {
+                            Text("Set \(i + 1)")
+                            Spacer()
+                            if slot.setCount > 1 {
+                                Menu {
+                                    Button("Remove set", systemImage: "minus.circle", role: .destructive) {
+                                        slot.removeSet(set.id)
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel("Options for set \(i + 1)")
+                            }
+                        }
+                    }
+                } footer: {
+                    if let message = set.validationMessage { Text(message).foregroundStyle(FitnessPalette.danger) }
+                }
+            }
+        }
+        .navigationTitle("Sets")
+        .navigationBarTitleDisplayMode(.inline)
+        .fitnessChrome()
+    }
+}
+
+struct WorkoutAlternativesEditor: View {
+    @Binding var slot: WorkoutTemplateSlotFormState
+    let saved: WorkoutTemplateSlot?
+    let exercises: [Exercise]
+    @State private var choosing = false
+    @State private var search = ""
+
+    private var available: [Exercise] {
+        exercises.filter { row in !slot.options.contains { $0.id == row.id } && row.archivedAt == nil }
     }
 
-    private func decimalRow(_ title: String, value: Binding<String>) -> some View {
-        HStack {
-            Text(title)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            Spacer()
-            TextField("Optional", text: value)
-                .accessibilityLabel(title)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
+    private func name(_ id: UUID) -> String {
+        if let row = exercises.first(where: { $0.id == id }) { return row.name }
+        let prior = saved?.exerciseOptions.first { $0.exerciseID == id }
+        return (prior?.exercise.name ?? slot.label) + " · Unavailable"
+    }
+
+    var body: some View {
+        Form {
+            if let id = slot.defaultExerciseID {
+                Section("Default exercise") { Text(name(id)) }
+            }
+            if slot.options.count > 1 {
+                Section("Saved alternatives") {
+                    ForEach($slot.options) { $option in
+                        if option.id != slot.defaultExerciseID {
+                            DisclosureGroup(name(option.id)) {
+                                decimalRow("Starting weight", value: $option.startingLoadValue)
+                                decimalRow("Next weight", value: $option.nextLoadValue)
+                                decimalRow("Weight increase", value: $option.progressionIncrement)
+                                if !option.valid { Text("Use positive numbers or zero.").foregroundStyle(FitnessPalette.danger) }
+                                if exercises.contains(where: { $0.id == option.id }) {
+                                    Button("Make default") { slot.defaultExerciseID = option.id }
+                                        .buttonStyle(.borderless)
+                                }
+                                Button("Remove alternative", role: .destructive) { slot.removeOption(option.id) }
+                                    .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+            }
+            if available.isEmpty {
+                Text("No other exercises available.").foregroundStyle(.secondary)
+            } else if choosing {
+                ExerciseSelectionSection(exercises: available, canCancel: true, choosingAnother: $choosing,
+                                         exerciseSearch: $search) { exercise in
+                    slot.addOption(exercise.id)
+                    search = ""
+                    choosing = false
+                }
+            } else {
+                Button("Add alternative", systemImage: "plus.circle") { choosing = true }
+            }
         }
+        .navigationTitle("Alternatives")
+        .navigationBarTitleDisplayMode(.inline)
+        .fitnessChrome()
+    }
+}
+
+private func numberField(_ title: String, value: Binding<String>) -> some View {
+    TextField(title, text: value)
+        .accessibilityLabel(title)
+        .keyboardType(.numberPad)
+        .multilineTextAlignment(.center)
+        .frame(width: 64)
+        .textFieldStyle(.roundedBorder)
+}
+
+private func decimalRow(_ title: String, value: Binding<String>, placeholder: String = "Optional") -> some View {
+    HStack {
+        Text(title)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+        Spacer()
+        TextField(placeholder, text: value)
+            .accessibilityLabel(title)
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing)
     }
 }
 

@@ -10,14 +10,14 @@ struct WorkoutTemplateFormState: Equatable {
         name = template?.name ?? ""
         notes = template?.notes ?? ""
         focusTags = template?.focusTags.joined(separator: ", ") ?? ""
-        slots = template?.slots.map(WorkoutTemplateSlotFormState.init(slot:)) ?? []
+        slots = template?.slots.sorted { $0.position < $1.position }.map(WorkoutTemplateSlotFormState.init(slot:)) ?? []
     }
 
     mutating func addExercise(_ exercise: Exercise) {
         var slot = WorkoutTemplateSlotFormState(defaultExerciseID: exercise.id)
         slot.label = exercise.name
-        if exercise.loadType == .bodyweight { slot.loadStrategy = .bodyweight }
-        if exercise.loadType == .none { slot.loadStrategy = .none }
+        if exercise.loadType == .bodyweight { slot.sets[0].loadStrategy = .bodyweight }
+        if exercise.loadType == .none { slot.sets[0].loadStrategy = .none }
         slots.append(slot)
     }
 
@@ -48,86 +48,30 @@ struct WorkoutTemplateFormState: Equatable {
     }
 }
 
-struct WorkoutTemplateSlotFormState: Identifiable, Equatable {
-    var localID = UUID()
-    var setCount = 1
-    var id: UUID?
-    var lockVersion: Int?
-    var label: String
-    var defaultExerciseID: UUID? {
-        didSet {
-            guard defaultExerciseID != oldValue else {
-                return
-            }
+struct WorkoutSetDraft: Equatable, Identifiable {
+    var id = UUID()
+    var prescriptionID: UUID?
+    var setType: SetType = .working
+    var repMin = "5"
+    var repMax = "8"
+    var loadStrategy: LoadStrategy = .workingLoad
+    var loadValue = ""
 
-            loadProgressionDrafts(for: defaultExerciseID)
-        }
-    }
-    var restSeconds: String
-    var startingLoadValue: String
-    var nextLoadValue: String
-    var progressionIncrement: String
-    var setType: SetType
-    var repMin: String
-    var repMax: String
-    var loadStrategy: LoadStrategy
-    var loadValue: String
-    private var existingExerciseOptions: [WorkoutTemplateExerciseOption]
-    private var existingSetPrescriptions: [WorkoutTemplateSetPrescription]
-
-    init(defaultExerciseID: UUID?) {
-        id = nil
-        lockVersion = nil
-        label = ""
-        self.defaultExerciseID = defaultExerciseID
-        restSeconds = "180"
-        startingLoadValue = ""
-        nextLoadValue = ""
-        progressionIncrement = ""
-        setType = .working
-        repMin = "5"
-        repMax = "8"
-        loadStrategy = .workingLoad
-        loadValue = ""
-        existingExerciseOptions = []
-        existingSetPrescriptions = []
+    init(_ saved: WorkoutTemplateSetPrescription? = nil) {
+        guard let saved else { return }
+        prescriptionID = saved.id
+        setType = saved.setType
+        repMin = String(saved.repMin)
+        repMax = String(saved.repMax)
+        loadStrategy = saved.loadStrategy
+        loadValue = saved.loadValue.draftString
     }
 
-    init(slot: WorkoutTemplateSlot) {
-        let defaultOption = slot.exerciseOptions.first { $0.exerciseID == slot.defaultExerciseID }
-        let firstPrescription = slot.setPrescriptions.sortedByPosition.first
-
-        id = slot.id
-        lockVersion = slot.lockVersion
-        label = slot.label
-        defaultExerciseID = slot.defaultExerciseID
-        restSeconds = String(slot.restSeconds)
-        startingLoadValue = defaultOption?.startingLoadValue.draftString ?? ""
-        nextLoadValue = defaultOption?.nextLoadValue.draftString ?? ""
-        progressionIncrement = defaultOption?.progressionIncrement.draftString ?? ""
-        setType = firstPrescription?.setType ?? .working
-        repMin = firstPrescription.map { String($0.repMin) } ?? "5"
-        repMax = firstPrescription.map { String($0.repMax) } ?? "8"
-        loadStrategy = firstPrescription?.loadStrategy ?? .workingLoad
-        loadValue = firstPrescription?.loadValue.draftString ?? ""
-        existingExerciseOptions = slot.exerciseOptions
-        existingSetPrescriptions = slot.setPrescriptions
-        setCount = max(1, slot.setPrescriptions.count)
-    }
+    var repRange: String { repMin == repMax ? repMin : "\(repMin)–\(repMax)" }
 
     var validationMessage: String? {
-        guard defaultExerciseID != nil, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return "Choose an exercise and give it a name."
-        }
-        guard let min = Int(repMin), let max = Int(repMax), min > 0, max >= min else {
+        guard let min = Int32(repMin), let max = Int32(repMax), min > 0, max >= min else {
             return "Enter a valid rep range, starting at 1 or higher."
-        }
-        guard let rest = Int(restSeconds), rest >= 0 else { return "Enter a rest time in seconds." }
-        let amounts = [startingLoadValue, nextLoadValue, progressionIncrement]
-        for amount in amounts where !amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard let value = amount.optionalDouble, value.isFinite, value >= 0 else {
-                return "Use positive numbers or zero for weights and increases."
-            }
         }
         if loadStrategy.requiresValue {
             guard let value = loadValue.optionalDouble, value.isFinite, value >= 0 else {
@@ -137,109 +81,142 @@ struct WorkoutTemplateSlotFormState: Identifiable, Equatable {
         return nil
     }
 
-    func payload(position: Int) -> WorkoutTemplateSlotPayload? {
-        guard let defaultExerciseID else {
-            return nil
-        }
-
-        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedLabel.isEmpty else {
-            return nil
-        }
-
-        return WorkoutTemplateSlotPayload(
-            id: id,
-            position: position,
-            label: trimmedLabel,
-            defaultExerciseID: defaultExerciseID,
-            restSeconds: Int(restSeconds) ?? 0,
-            lockVersion: lockVersion,
-            exerciseOptions: exerciseOptionPayloads(defaultExerciseID: defaultExerciseID),
-            setPrescriptions: setPrescriptionPayloads()
-        )
-    }
-
-    private func exerciseOptionPayloads(defaultExerciseID: UUID) -> [WorkoutTemplateExerciseOptionPayload] {
-        let optionPayloads = existingExerciseOptions.map { option in
-            WorkoutTemplateExerciseOptionPayload(
-                id: option.id,
-                position: option.position,
-                exerciseID: option.exerciseID,
-                startingLoadValue: option.exerciseID == defaultExerciseID
-                    ? startingLoadValue.optionalDouble
-                    : option.startingLoadValue,
-                nextLoadValue: option.exerciseID == defaultExerciseID
-                    ? nextLoadValue.optionalDouble
-                    : option.nextLoadValue,
-                progressionIncrement: option.exerciseID == defaultExerciseID
-                    ? progressionIncrement.optionalDouble
-                    : option.progressionIncrement
-            )
-        }
-
-        guard optionPayloads.contains(where: { $0.exerciseID == defaultExerciseID }) else {
-            return optionPayloads + [
-                WorkoutTemplateExerciseOptionPayload(
-                    position: (optionPayloads.map(\.position).max() ?? 0) + 1,
-                    exerciseID: defaultExerciseID,
-                    startingLoadValue: startingLoadValue.optionalDouble,
-                    nextLoadValue: nextLoadValue.optionalDouble,
-                    progressionIncrement: progressionIncrement.optionalDouble
-                )
-            ]
-        }
-
-        return optionPayloads
-    }
-
-    private mutating func loadProgressionDrafts(for exerciseID: UUID?) {
-        let option = existingExerciseOptions.first { $0.exerciseID == exerciseID }
-        startingLoadValue = option?.startingLoadValue.draftString ?? ""
-        nextLoadValue = option?.nextLoadValue.draftString ?? ""
-        progressionIncrement = option?.progressionIncrement.draftString ?? ""
-    }
-
-    private func setPrescriptionPayloads() -> [WorkoutTemplateSetPrescriptionPayload] {
-        guard let firstPrescriptionID = existingSetPrescriptions.sortedByPosition.first?.id else {
-            return (0..<setCount).map { editedSetPrescriptionPayload(id: nil, position: $0 + 1) }
-        }
-
-        return existingSetPrescriptions.map { prescription in
-            guard prescription.id == firstPrescriptionID else {
-                return WorkoutTemplateSetPrescriptionPayload(
-                    id: prescription.id,
-                    position: prescription.position,
-                    setType: prescription.setType,
-                    repMin: prescription.repMin,
-                    repMax: prescription.repMax,
-                    loadStrategy: prescription.loadStrategy,
-                    loadValue: prescription.loadValue
-                )
-            }
-
-            return editedSetPrescriptionPayload(id: prescription.id, position: prescription.position)
-        }
-    }
-
-    private func editedSetPrescriptionPayload(
-        id: UUID?,
-        position: Int
-    ) -> WorkoutTemplateSetPrescriptionPayload {
-        WorkoutTemplateSetPrescriptionPayload(
-            id: id,
-            position: position,
-            setType: setType,
-            repMin: Int(repMin) ?? 0,
-            repMax: Int(repMax) ?? 0,
-            loadStrategy: loadStrategy,
-            loadValue: loadStrategy.requiresValue ? loadValue.optionalDouble : nil
-        )
+    func payload(position: Int) -> WorkoutTemplateSetPrescriptionPayload {
+        .init(id: prescriptionID, position: position, setType: setType,
+              repMin: Int(repMin) ?? 0, repMax: Int(repMax) ?? 0,
+              loadStrategy: loadStrategy, loadValue: loadStrategy.requiresValue ? loadValue.optionalDouble : nil)
     }
 }
 
-private extension Array where Element == WorkoutTemplateSetPrescription {
-    var sortedByPosition: [Element] {
-        sorted { $0.position < $1.position }
+struct WorkoutOptionDraft: Identifiable, Equatable {
+    let id: UUID // Exercise ID, unique within this slot.
+    var optionID: UUID?
+    var startingLoadValue = ""
+    var nextLoadValue = ""
+    var progressionIncrement = ""
+
+    init(id: UUID) { self.id = id }
+
+    init(_ saved: WorkoutTemplateExerciseOption) {
+        id = saved.exerciseID
+        optionID = saved.id
+        startingLoadValue = saved.startingLoadValue.draftString
+        nextLoadValue = saved.nextLoadValue.draftString
+        progressionIncrement = saved.progressionIncrement.draftString
+    }
+
+    var valid: Bool {
+        [startingLoadValue, nextLoadValue, progressionIncrement].allSatisfy { amount in
+            if amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+            guard let value = amount.optionalDouble else { return false }
+            return value.isFinite && value >= 0
+        }
+    }
+
+    func payload(position: Int) -> WorkoutTemplateExerciseOptionPayload {
+        .init(id: optionID, position: position, exerciseID: id,
+              startingLoadValue: startingLoadValue.optionalDouble, nextLoadValue: nextLoadValue.optionalDouble,
+              progressionIncrement: progressionIncrement.optionalDouble)
+    }
+}
+
+struct WorkoutTemplateSlotFormState: Equatable {
+    let localID = UUID()
+    var id: UUID?
+    var lockVersion: Int?
+    var label = ""
+    var restSeconds = "180"
+    var sets = [WorkoutSetDraft()]
+    var options: [WorkoutOptionDraft] = []
+    private var removedOptions: [UUID: WorkoutOptionDraft] = [:]
+    private var trimmedSets: [WorkoutSetDraft] = []
+    var defaultExerciseID: UUID? {
+        didSet {
+            if let defaultExerciseID { addOption(defaultExerciseID) }
+        }
+    }
+
+    init(defaultExerciseID: UUID?) {
+        self.defaultExerciseID = defaultExerciseID
+        if let defaultExerciseID { addOption(defaultExerciseID) }
+    }
+
+    init(slot: WorkoutTemplateSlot) {
+        id = slot.id
+        lockVersion = slot.lockVersion
+        label = slot.label
+        defaultExerciseID = slot.defaultExerciseID
+        restSeconds = String(slot.restSeconds)
+        options = slot.exerciseOptions.sorted { $0.position < $1.position }.map(WorkoutOptionDraft.init)
+        addOption(slot.defaultExerciseID)
+        if !slot.setPrescriptions.isEmpty {
+            sets = slot.setPrescriptions.sorted { $0.position < $1.position }.map { WorkoutSetDraft($0) }
+        }
+    }
+
+    var defaultIndex: Int? { options.firstIndex { $0.id == defaultExerciseID } }
+
+    mutating func addOption(_ id: UUID) {
+        guard !options.contains(where: { $0.id == id }) else { return }
+        options.append(removedOptions.removeValue(forKey: id) ?? WorkoutOptionDraft(id: id))
+    }
+
+    mutating func removeOption(_ id: UUID) {
+        guard id != defaultExerciseID, let i = options.firstIndex(where: { $0.id == id }) else { return }
+        removedOptions[id] = options.remove(at: i)
+    }
+
+    var setLimit: Int { max(12, sets.count + trimmedSets.count) }
+
+    mutating func removeSet(_ id: UUID) {
+        guard sets.count > 1 else { return }
+        sets.removeAll { $0.id == id }
+        trimmedSets.removeAll()
+    }
+
+    var setCount: Int {
+        get { sets.count }
+        set {
+            guard newValue > 0 else { return }
+            while sets.count > newValue { trimmedSets.append(sets.removeLast()) }
+            while sets.count < newValue {
+                // Undoing a step down restores the original targets and saved ID.
+                if let saved = trimmedSets.popLast() {
+                    sets.append(saved)
+                } else {
+                    var row = sets.last ?? WorkoutSetDraft()
+                    row.id = UUID()
+                    row.prescriptionID = nil
+                    sets.append(row)
+                }
+            }
+        }
+    }
+
+    var validationMessage: String? {
+        guard defaultIndex != nil, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "Choose an exercise and give it a name."
+        }
+        guard let rest = Int32(restSeconds), rest >= 0 else { return "Enter a rest time in seconds." }
+        guard !sets.isEmpty else { return "Add at least one set." }
+        for (index, set) in sets.enumerated() {
+            if let error = set.validationMessage { return "Set \(index + 1) — \(error)" }
+        }
+        if let option = options.first(where: { !$0.valid }) {
+            return option.id == defaultExerciseID ? "Use positive numbers or zero for weights and increases." :
+                "Check the weights and increases in Alternatives."
+        }
+        return nil
+    }
+
+    func payload(position: Int) -> WorkoutTemplateSlotPayload? {
+        guard let defaultExerciseID else { return nil }
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return .init(id: id, position: position, label: trimmed, defaultExerciseID: defaultExerciseID,
+                     restSeconds: Int(restSeconds) ?? 0, lockVersion: lockVersion,
+                     exerciseOptions: options.enumerated().map { $1.payload(position: $0 + 1) },
+                     setPrescriptions: sets.enumerated().map { $1.payload(position: $0 + 1) })
     }
 }
 

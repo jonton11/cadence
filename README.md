@@ -73,7 +73,7 @@ The same Rails API backs the React web client and the SwiftUI Exercises tab.
 
 ## Workout Templates
 
-Workout templates can be created, edited, archived, and restored. Templates contain ordered slots with a default exercise, rest time, set prescription, starting/next load, and progression increment. Use the web editor to configure substitutes and reorder slots. On iPhone, create, edit and reorder workouts offline. You can start a newly saved workout before it syncs.
+Workout templates can be created, edited, archived, and restored. Templates contain ordered slots with a default exercise, rest time, set prescription, starting/next load, and progression increment. On iPhone, create, edit and reorder workouts offline. You can also move exercises, manage alternatives and adjust individual sets. You can start a newly saved workout before it syncs.
 
 ## API
 

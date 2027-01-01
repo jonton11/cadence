@@ -205,6 +205,16 @@ plans. Open Workouts to review a conflicting change. Choosing **Use Mac version*
 discards the indicated local plan edits or order only. Keeping
 them on the phone pauses further plan uploads until you resolve it.
 
+In **Edit workout**, use **…** beside an exercise to move or remove it.
+Open **Sets** to change the count and edit each set’s type, rep range and
+weight. Adding a set copies the last one. Open **Alternatives** to add a
+saved exercise. Expand an alternative to edit its weights, make it the
+default or remove it. Return to the workout and tap **Save**.
+
+Edits apply to future sessions. If an active workout or an unsynced swap
+still needs a removed alternative, the phone waits to sync the removal
+until you finish or cancel and the swap syncs.
+
 Before switching servers or downgrading, verify that every workout and
 cancellation reached the original server. Keep the app and its data
 intact if a workout is missing or shows a sync issue.

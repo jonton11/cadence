@@ -43,6 +43,30 @@ struct PlanChange: Codable, Equatable {
     }
     var id = UUID()
     var action: Action
+    // Local queue metadata only. Rails still receives the existing Edit payload.
+    var removedOptionIDs: Set<UUID>?
+
+    static func saving(_ plan: WorkoutTemplate, original: WorkoutTemplate?) -> PlanChange {
+        var change = PlanChange(action: .save(.init(plan: plan, original: original)))
+        if let original {
+            let removed = original.optionIDs.subtracting(plan.optionIDs)
+            if !removed.isEmpty { change.removedOptionIDs = removed }
+        }
+        return change
+    }
+
+    func waitsForSwaps(in state: ActiveWorkoutState) -> Bool {
+        guard let removedOptionIDs, edits(state.session.workoutTemplateID) else { return false }
+        // An active workout can still select any of its original alternatives.
+        if state.session.status == .active, let snapshot = state.workoutTemplate,
+           !snapshot.optionIDs.isDisjoint(with: removedOptionIDs) { return true }
+        return state.session.exercises.contains { row in
+            guard state.pendingSwapIDs.contains(row.id) else { return false }
+            if let option = row.workoutTemplateExerciseOptionID { return removedOptionIDs.contains(option) }
+            guard case .save(let edit) = action else { return false }
+            return !edit.workout_template.slots.contains { $0.id == row.workoutTemplateSlotID }
+        }
+    }
 
     func edits(_ id: UUID) -> Bool {
         if case .save(let edit) = action { return edit.client_id == id }
@@ -73,6 +97,8 @@ struct PlanChange: Codable, Equatable {
 }
 
 extension WorkoutTemplate {
+    fileprivate var optionIDs: Set<UUID> { Set(slots.flatMap { $0.exerciseOptions.map(\.id) }) }
+
     var slotVersions: [PlanChange.Version] { slots.map { .init(id: $0.id, lock_version: $0.lockVersion) } }
 
     static func local(_ form: WorkoutTemplateFormState, original: WorkoutTemplate?,

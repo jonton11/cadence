@@ -627,7 +627,11 @@ final class ActiveWorkoutViewModel: ObservableObject {
                 if current.exerciseChanges?.contains(where: { $0.isNew && dependencies.contains($0.exercise.id) }) == true {
                     return
                 }
-                if current.hasPlanEdit(session.workoutTemplateID) { return }
+                // Start the older snapshot first when a later plan edit is
+                // deliberately waiting for this workout's swap references.
+                if let edit = current.planChanges?.first(where: { $0.edits(session.workoutTemplateID) }) {
+                    guard let saved = try store.loadByID(session.id), edit.waitsForSwaps(in: saved) else { return }
+                }
             }
             let created = try await createWorkoutSession(pendingSessionCreation.payload)
             // A reopened workout can have newer local edits than this view model.

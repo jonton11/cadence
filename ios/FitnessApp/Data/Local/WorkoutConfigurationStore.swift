@@ -31,13 +31,16 @@ struct WorkoutConfigurationStore: Sendable {
         }
     }
 
+    func workoutsForSync() throws -> [ActiveWorkoutState] {
+        guard let database else { return [] }
+        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
+        return try store.pendingWorkouts() + [store.loadActive()].compactMap { $0 }
+    }
+
     // The swap API requires an active exercise. Let any earlier swaps reach
     // the server before hiding it there, even for workouts finished offline.
     func hasPendingSwap(to id: UUID) throws -> Bool {
-        guard let database else { return false }
-        let store = ActiveWorkoutStore(database: database, legacyFileURL: nil)
-        let workouts = try store.pendingWorkouts() + [store.loadActive()].compactMap { $0 }
-        return workouts.contains { state in
+        try workoutsForSync().contains { state in
             state.session.exercises.contains { $0.selectedExerciseID == id && state.pendingSwapIDs.contains($0.id) }
         }
     }

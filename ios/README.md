@@ -149,9 +149,10 @@ saved exercises or create one. Choose completion only, reps, duration or
 optional load. Use **…** beside an exercise to move or remove it.
 
 Save and start offline. Edits apply the next time you start. In-progress
-sessions keep their exercises, targets and results. History keeps the
-original name. If the Mac changed the same routine, compare both versions
-in Routines and choose which to keep. Update the Mac API before the iPhone.
+sessions keep their exercises, targets and results. Routine History shows
+the current name when available and falls back to the recorded name.
+If the same routine changed on the server, compare both versions
+in Routines and choose which to keep.
 
 Open Cadence once while signed in and connected to download your routines.
 In **Workouts → Routines**, open the menu beside a routine and choose

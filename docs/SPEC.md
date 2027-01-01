@@ -2,8 +2,7 @@
 
 This specification is the source of truth for a single-user fitness journal.
 
-Spreadsheet import is out of scope. Moving an existing
-installation must preserve its database and any unsynced phone records.
+Moving an installation must preserve its database and any unsynced phone records.
 
 ---
 
@@ -56,7 +55,7 @@ React + TypeScript web app
 - next-session target generation;
 - workout completion behavior;
 - historical recalculation;
-- exercise/template archive behavior;
+- exercise, workout and routine archive behavior;
 - substitution relationships;
 - validation of domain invariants;
 - normalization of shared health data.
@@ -844,8 +843,9 @@ notes override (optional)
 
 ### Recording a routine
 
-Build routines on the web. On iPhone, a completion-only item takes one
-tap. For other items, log reps or seconds, add a load when relevant,
+Build routines on the web or iPhone. The phone can save and start a new
+routine offline. A completion-only item takes one tap. For other items,
+log reps or seconds, add a load when relevant,
 and correct, clear or skip sets in the same grid used for workouts.
 Keep timed results separate from reps. Previous loads can carry forward
 per set without automatic progression.
@@ -855,7 +855,7 @@ results in Routine History and exclude them from the workout rotation,
 workout history and progression. Preserve old checklist completions
 without inventing set results.
 
-A routine name can change offline. Keep the original lock version for
+When editing a routine offline, keep the original lock version for
 sync and let the owner resolve conflicting edits. Today and Routine
 History use the current library name when available and fall back to
 the name recorded on the session.
@@ -918,15 +918,11 @@ started_at / date
 ended_at (optional)
 notes (optional)
 focus tags / muscle impact tags (optional)
-source:
-- manual
-- healthkit
-- oura (future)
+source: manual
 ```
 
-v1 only requires manual activity creation.
-
-Basketball does not need sets/reps.
+The [activity model](../api/app/models/activity.rb) accepts manual entries.
+HealthKit samples are stored separately as health metrics.
 
 ---
 
@@ -980,7 +976,7 @@ offline. Upload retries, rest, cancellations and other workouts leave the
 position alone. If the next template is unavailable, offer to edit the
 rotation. Turning it off restores suggestions.
 
-Do not use Oura readiness/recovery scoring to drive v1 suggestions.
+Keep readiness and recovery scores out of workout suggestions.
 
 ---
 
@@ -1081,7 +1077,7 @@ again requires the server. Keep readings out of persistent browser storage.
 Architecture:
 
 ```text
-Oura / MyFitnessPal / Renpho
+Apple Health data sources
           ↓
       Apple Health
           ↓
@@ -1096,7 +1092,7 @@ Oura / MyFitnessPal / Renpho
    Web + iPhone views
 ```
 
-Not every proprietary Oura metric will be available through Apple Health. Direct proprietary Oura integration is out of scope for v1.
+Only sync supported HealthKit samples the owner has authorized.
 
 ### Permissions
 
@@ -1112,8 +1108,8 @@ Do not block workout functionality on health permissions.
 
 Do not implement:
 
-- automatic Oura activity importing/grouping;
-- automatic linking/merging fragmented Oura Basketball records;
+- direct integrations with third-party health services;
+- automatic import or merging of movement records;
 - advanced readiness/recovery coaching;
 - large built-in exercise database;
 - permanent destructive exercise deletion;
@@ -1123,9 +1119,7 @@ Do not implement:
 - subscriptions/payments;
 - multi-tenant organizations;
 - complex AI coaching;
-- spreadsheet history import.
-
-The data model should not intentionally make future external activity imports impossible, but do not build those features now.
+- bulk imports of historical workouts.
 
 ---
 
@@ -1240,6 +1234,14 @@ midnight and after a local commit. iOS decides when the Home Screen catches
 up. If the snapshot is missing, unreadable, or past that second midnight,
 both widgets say to open Cadence.
 
+### Offline archive and restore
+
+Archive and restore exercises, workouts and routines locally, then sync the
+changes when connected. Preserve history and in-progress sessions. Keep
+references to archived exercises in saved workouts and exclude them from
+add and swap lists. Archiving a routine removes its Today pin. Restoring
+the routine leaves it unpinned until the owner pins it again.
+
 ### Workouts
 
 - Create a workout from Home or Workouts. Refresh exercises when the
@@ -1332,8 +1334,9 @@ and paths. The following paths are relative to `/api/v1`.
   with `DELETE /session`.
 - Manage `/exercises`, `/workout_templates` and `/routines`. Archive or
   restore with `PATCH` on the record's `archived_at` field. The phone uses
-  `POST /exercises/offline` for creates and `POST /workout_templates/offline`
-  for plan saves. Reorder with `PATCH /workout_templates/reorder`.
+  `POST /exercises/offline` for exercise creation, `POST /workout_templates/offline`
+  for workout saves and `POST /routines/offline` for routine definitions.
+  Reorder workouts with `PATCH /workout_templates/reorder`.
 - Start a workout with `POST /workout_sessions`. Update an existing set
   with `PATCH /workout_session_sets/:id` and swap with
   `PATCH /workout_session_exercises/:id`. Finish or cancel with
@@ -1525,7 +1528,7 @@ Do not build a complex Google-Docs-style merge editor.
 
 - store timestamps in UTC;
 - serialize ISO-8601;
-- maintain user timezone preference (initially America/Vancouver);
+- supply the client time zone for daily Health and nutrition summaries;
 - render local date/time in clients;
 - never infer `0` to mean skipped/not performed;
 - units/load types are explicit;

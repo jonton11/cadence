@@ -37,8 +37,8 @@ require a connection to the server.
 
 See the [hosting requirements](docs/DEPLOYMENT.md) to deploy on your own
 infrastructure. The [hosting decision](docs/decisions/001-hosting-strategy.md)
-explains how availability affects training. The [VM runbook](deployment/README.md)
-walks through one deployment.
+explains how availability affects training. See [Docker Compose on macOS](deployment/README.md)
+for a working example.
 
 ## Local Development
 

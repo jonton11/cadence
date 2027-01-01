@@ -4,21 +4,24 @@ Cadence runs as a Rails API, a PostgreSQL database and a static React build.
 The iPhone and browser use the same API. Choose where these run and how
 devices reach them without changing the application code.
 
-The [VM runbook](../deployment/README.md) gives a worked example using Docker
-Compose, Caddy, Tailscale and Oracle Cloud. The [hosting decision](decisions/001-hosting-strategy.md)
+The [macOS example](../deployment/README.md) runs PostgreSQL, Rails and
+Caddy in Docker Desktop. The [hosting decision](decisions/001-hosting-strategy.md)
 explains how to choose a host based on availability and privacy.
 
 An intermittently available host can run the same stack. While it is asleep,
 the iPhone can keep training from cached plans. The browser, Health uploads
 and updated progression targets need the server. When the host returns,
 refresh Workouts to send pending sessions and fetch the latest plans.
-Check the last successful off-host backup after any long period asleep.
+Check the last successful backup after any long period asleep.
 
 ## Release contents
 
 Build from a verified commit in [Cadence](https://github.com/jonton11/cadence)
 or your fork. For upgrades, keep the same Compose project and volume names
-so Docker continues to use the existing database.
+so Docker continues to use the existing database. New installations use
+Compose directly. If you rely on the legacy SSH deployment scripts or
+backup timer, arrange replacements outside the checkout and verify a
+scheduled dump before upgrading.
 
 [Git archives](../.gitattributes) exclude `docs/`. Use a checkout for the
 specification, runbooks and screenshots. The root [Docker ignore file](../.dockerignore)
@@ -89,8 +92,8 @@ browser can submit JSON and retain a session.
    the new image too early could migrate the database before the backup.
 3. With the production environment set, run `bin/rails db:prepare` for a new
    database or `./bin/prepare-release` from the API directory for an existing one.
-   The [VM deploy script](../deployment/scripts/deploy.sh) runs the release
-   command automatically. For upgrades, `prepare-release` migrates the
+   See the [Compose upgrade steps](../deployment/README.md#upgrades).
+   For upgrades, [`prepare-release`](../api/bin/prepare-release) migrates the
    schema, checks for pending migrations, then runs
    `bin/rails fitness:backfill_routine_workouts` in a separate process.
    The task creates only missing links and workout snapshots, one transaction
@@ -137,8 +140,9 @@ restore an older database merely to recover a login.
 ## Keep a recoverable copy
 
 Schedule full PostgreSQL dumps and retain pre-migration backups separately.
-Keep an encrypted, access-controlled copy that you can retrieve even if you
-lose the hosting account. Rehearse restores periodically on an isolated host.
+Store dumps outside the checkout and database volume. Rehearse restores
+periodically in an isolated database. If you need to recover after losing
+the host, keep a private, encrypted copy elsewhere and test that copy.
 
 The [backup scripts](../deployment/backup/) use `pg_dump` and verify archives
 by restoring into a disposable database. If the managed database role cannot
@@ -146,9 +150,8 @@ create and drop databases, verify on a separate PostgreSQL instance. The
 [restore script](../deployment/backup/restore.sh) **drops and recreates the
 target database**. Use an isolated target for rehearsals.
 
-The [VM backup job](../deployment/scripts/backup-job.sh) also invokes an
-[Oracle-specific upload](../deployment/scripts/replicate-backups.sh). Other
-hosts need their own schedule and a way to store the independent copy.
+See [local backups](../deployment/README.md#local-backups) for the Compose
+commands and retention defaults. The host supplies the schedule.
 
 ## Check a new host
 
@@ -193,7 +196,7 @@ Re-enable it if previously enabled and verify the readings after replay.
 
 If verification fails before new writes, switch back to the preserved source.
 After new writes, freeze the destination and transfer its verified data back
-before reopening the original server. See the [Mac recovery example](../deployment/README.md#manual-mac-failover).
+before reopening the original server. See the [Compose recovery example](../deployment/README.md#recovery).
 
 ## Signing the iPhone widgets
 

@@ -21,8 +21,9 @@ with Docker Compose, Caddy and Tailscale.
 
 After setup and a template download, the iPhone can finish or cancel a
 workout, restart the app and start another session from the last saved
-plan. History shows pending completions. You can also create and edit
-exercises, create, edit and reorder workouts, and rename downloaded routines.
+plan. History shows pending completions. The [offline library](../../README.md#offline-library)
+supports creating, editing, archiving and restoring exercises, workouts and
+routines. You can also reorder workouts and start newly saved plans.
 
 The phone holds the only copy of unsent changes. Server backups cover
 synced data. Browser access, full history, Health uploads and fresh

@@ -115,12 +115,18 @@ Keep the same database, owner ID, HTTPS address and `SECRET_KEY_BASE`.
 Keep cross-origin API access disabled. The proxy must preserve the external
 host and scheme so Rails can compare browser origins. Send JSON for writes.
 
-Deploy Rails and the web build together, then update iOS in place. The
-previous phone build can still use an existing login, but cannot issue a
-new bearer token. Install the update before signing out on that build.
+Deploy Rails and the web build together, then update iOS in place. Check
+that the phone reopens offline and that pending changes sync when it
+reconnects. Check web History before considering a downgrade.
 
-The updated phone can reopen offline. Its first successful account refresh
-with a legacy login exchanges the credential at `POST /api/v1/session`.
+### Phones with a legacy bearer token
+
+Skip this section if the phone already uses a session cookie. A build that
+only supports bearer tokens can use an existing login but cannot obtain a
+new token. Update the app before signing out.
+
+The first successful account refresh with a legacy login exchanges the
+credential at `POST /api/v1/session`.
 Rails consumes that digest and issues an encrypted session cookie in one
 transaction. Old logins remain valid only until exchanged or revoked.
 The old `DELETE /api/v1/device_session` is retained for an earlier sign-out.
@@ -128,11 +134,10 @@ Check for remaining legacy logins with `bin/rails runner 'puts ApiToken.count'`
 before retiring compatibility. Never print credentials.
 
 If the response is lost after exchange, sign back in on the original server.
-Verify pending workouts against web History before considering any downgrade.
-There is no workout or schema migration. To roll back, restore the previous
-Rails and web builds together. The updated iPhone can still use their existing
-cookie endpoint. Keep iOS installed and keep the current database. Do not
-restore an older database merely to recover a login.
+Keep the app installed and retain the current database. Exchanging a
+credential changes no workout data. A release can also include schema or
+data migrations. Follow the release instructions above for those changes.
+Never restore an older database to recover a login.
 
 ## Keep a recoverable copy
 

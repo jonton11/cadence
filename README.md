@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence is a single-user training journal. Build workouts on the web or iPhone and plan routines on the web. Log sets on your iPhone even when the server is offline.
+Cadence is a single-user training journal. Build workouts and routines on the web or iPhone. After the first sync, you can edit plans and log sets on your iPhone while offline.
 
 Both clients use the same Rails API. Rails calculates progression and the next session's targets. Once templates are cached, the iPhone can finish several workouts offline and sync them later. Until the next sync and template refresh, the phone uses the last downloaded targets.
 
@@ -52,6 +52,14 @@ Once the [API health check](http://localhost:3000/api/v1/health) returns
 `{"status":"ok"}`, [provision the owner account](#single-user-authentication)
 in a second terminal. Open [Cadence](http://localhost:5173) and sign in.
 The development server forwards `/api` requests to Rails.
+
+## Offline library
+
+On iPhone, create and edit exercises, workouts and routines offline. Start a
+new routine right away. Edits apply to the next session and leave current
+results intact. Archive or restore any of the three from the phone. Changes
+sync when the server is reachable. See the [iPhone guide](ios/README.md#archive-and-restore)
+for details about history and pinned routines.
 
 ## Exercise Library
 

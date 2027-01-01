@@ -7,6 +7,9 @@ final class HealthSyncStore: @unchecked Sendable {
         static let enabled = "fitness.health-sync.enabled"
         static let lastSyncedAt = "fitness.health-sync.last-synced-at"
 
+        static let ouraEnabled = "fitness.health-sync.oura-enabled"
+        static let ouraStart = "fitness.health-sync.oura-start"
+        static let ouraAnchor = "fitness.health-sync.oura-anchor"
         static let nutritionEnabled = "fitness.health-sync.nutrition-enabled"
         static let nutritionStart = "fitness.health-sync.nutrition-start"
         static let recentStart = "fitness.health-sync.recent-start"
@@ -32,6 +35,20 @@ final class HealthSyncStore: @unchecked Sendable {
         defaults.bool(forKey: Key.enabled)
     }
 
+    var ouraEnabled: Bool {
+        get { defaults.bool(forKey: Key.ouraEnabled) }
+        set { defaults.set(newValue, forKey: Key.ouraEnabled) }
+    }
+
+    var ouraAnchor: Data? {
+        get { defaults.data(forKey: Key.ouraAnchor) }
+        set { defaults.set(newValue, forKey: Key.ouraAnchor) }
+    }
+
+    func ouraStart(now: Date) -> Date {
+        recentStart(key: Key.ouraStart, now: now, calendar: .current)
+    }
+
     var nutritionEnabled: Bool {
         get { defaults.bool(forKey: Key.nutritionEnabled) }
         set { defaults.set(newValue, forKey: Key.nutritionEnabled) }
@@ -52,12 +69,16 @@ final class HealthSyncStore: @unchecked Sendable {
         case .bodyWeight, .bodyFatPercentage: return nil
         default:
             let key = HealthMetricKind.nutrition.contains(kind) ? Key.nutritionStart : Key.recentStart
-            if let saved = defaults.object(forKey: key) as? Date { return saved }
-            let today = calendar.startOfDay(for: now)
-            let start = calendar.date(byAdding: .day, value: -29, to: today) ?? today
-            defaults.set(start, forKey: key)
-            return start
+            return recentStart(key: key, now: now, calendar: calendar)
         }
+    }
+
+    private func recentStart(key: String, now: Date, calendar: Calendar) -> Date {
+        if let saved = defaults.object(forKey: key) as? Date { return saved }
+        let today = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: -29, to: today) ?? today
+        defaults.set(start, forKey: key)
+        return start
     }
 
     func anchor(for kind: HealthMetricKind) -> Data? {
@@ -73,6 +94,9 @@ final class HealthSyncStore: @unchecked Sendable {
     }
 
     func reset() {
+        defaults.removeObject(forKey: Key.ouraEnabled)
+        defaults.removeObject(forKey: Key.ouraStart)
+        defaults.removeObject(forKey: Key.ouraAnchor)
         defaults.removeObject(forKey: Key.enabled)
         defaults.removeObject(forKey: Key.lastSyncedAt)
         defaults.removeObject(forKey: Key.recentStart)

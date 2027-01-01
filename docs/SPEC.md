@@ -881,6 +881,34 @@ phone, plus up to 100 confirmed movement entries. Basketball, recovery and
 other movement follow the same local-first path, including their end times
 and muscle groups. Allow multiple movements per date.
 
+### Oura workouts through Apple Health
+
+With Health Sync on, **Settings → Apple Health → Import Oura workouts** requests
+read access to Workouts and Heart Rate. Import only Oura workouts, starting
+at local midnight 29 days before first use. On foreground and Health Sync,
+save the page to the existing activity journal before advancing its independent
+checkpoint. Sync duration and available average heart rate, active energy and
+distance to the private server. Never add these quantities to daily totals.
+Turning off imports retains history and the checkpoint. Signing out resets
+consent and the checkpoint. Manual logging stays available without access.
+
+Use the HealthKit UUID for replay. Treat same-type Oura intervals covering
+at least 80% of the longer interval as duplicates. Link a manual movement
+of the same specific kind when at least half the shorter interval overlaps
+(or starts are within five minutes for a point entry). Show Oura times and
+preserve the original row, notes and tags. Keep separate games, recovery and
+rest days. A generic Other entry cannot identify a sport and stays separate.
+Health deletions never delete Cadence history.
+
+The import payload contains a source and workout. Derive activity kinds from
+the detected type without limiting them to the manual form choices. Generate
+workout names from the selected HealthKit SDK. Keep distinct numeric identifiers
+for future types the installed build cannot name.
+
+On iPhone, show matching Oura strength details with the completed Cadence
+workout. Keep exercises, set results, loads, workout times and progression
+entirely in Cadence. Unmatched strength training appears as movement only.
+
 ### Daily check-in on iPhone
 
 Offer one opt-in reminder in Settings → Notifications, defaulting to 8 PM
@@ -891,7 +919,7 @@ no server connection. After a longer absence, opening Cadence refills the
 schedule. Never send a catch-up ping for a missed time.
 
 Cancel the reminder and clear the delivered notification when the phone
-knows about a completed workout, completed routine, rest day or manual
+knows about a completed workout, completed routine, rest day or recorded
 movement for that date. Pending uploads count. Suppress today's ping while
 a workout is active. Health readings and canceled workouts do not count.
 Changes made in the web app count once the iPhone syncs.
@@ -918,11 +946,11 @@ started_at / date
 ended_at (optional)
 notes (optional)
 focus tags / muscle impact tags (optional)
-source: manual
+source: manual or oura
 ```
 
-The [activity model](../api/app/models/activity.rb) accepts manual entries.
-HealthKit samples are stored separately as health metrics.
+The [activity model](../api/app/models/activity.rb) accepts manual entries and Oura workouts.
+Other HealthKit samples are stored separately as health metrics.
 
 ---
 
@@ -1109,7 +1137,7 @@ Do not block workout functionality on health permissions.
 Do not implement:
 
 - direct integrations with third-party health services;
-- automatic import or merging of movement records;
+- automatic movement imports from sources other than Oura through Apple Health;
 - advanced readiness/recovery coaching;
 - large built-in exercise database;
 - permanent destructive exercise deletion;
@@ -1344,6 +1372,8 @@ and paths. The following paths are relative to `/api/v1`.
 - Start with `POST /routine_sessions`, record checks or set results with
   `PATCH /routine_session_items/:id` and finish with `PATCH /routine_sessions/:id`.
 - List or log other movement with `GET /activities` or `POST /activities`.
+  Use `GET /activities?include_imports=true` for combined history and
+  `POST /activity_imports` for imports. Legacy lists remain manual only.
 - Upload HealthKit changes with `POST /health_metrics/changes`. Read
   samples with `GET /health_metrics` and supply a time zone for
   `GET /health_metrics/daily` and `GET /health_metrics/nutrition`.

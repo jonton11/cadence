@@ -61,6 +61,7 @@
 		0A0000010000000000000044 /* HealthMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000044 /* HealthMetric.swift */; };
 		0A0000010000000000000045 /* HealthMetricAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000045 /* HealthMetricAPIClient.swift */; };
 		0A0000010000000000000046 /* HealthKitClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000046 /* HealthKitClient.swift */; };
+		7D1F0901B58A48A0AA2989DD /* HealthKitWorkoutNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04563D9ECEB540CDC6B0FA8C /* HealthKitWorkoutNames.swift */; };
 		0A0000010000000000000047 /* HealthSyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000047 /* HealthSyncStore.swift */; };
 		0A0000010000000000000048 /* HealthSyncViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A0000020000000000000048 /* HealthSyncViewModel.swift */; };
 		0A000001000000000000004A /* HealthSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A000002000000000000004A /* HealthSyncTests.swift */; };
@@ -157,6 +158,7 @@
 		0A0000020000000000000044 /* HealthMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthMetric.swift; sourceTree = "<group>"; };
 		0A0000020000000000000045 /* HealthMetricAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthMetricAPIClient.swift; sourceTree = "<group>"; };
 		0A0000020000000000000046 /* HealthKitClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitClient.swift; sourceTree = "<group>"; };
+		04563D9ECEB540CDC6B0FA8C /* HealthKitWorkoutNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitWorkoutNames.swift; sourceTree = DERIVED_FILE_DIR; };
 		0A0000020000000000000047 /* HealthSyncStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncStore.swift; sourceTree = "<group>"; };
 		0A0000020000000000000048 /* HealthSyncViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSyncViewModel.swift; sourceTree = "<group>"; };
 		0A0000020000000000000049 /* FitnessApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FitnessApp.entitlements; sourceTree = "<group>"; };
@@ -416,6 +418,7 @@
 			isa = PBXGroup;
 			children = (
 				0A0000020000000000000046 /* HealthKitClient.swift */,
+				04563D9ECEB540CDC6B0FA8C /* HealthKitWorkoutNames.swift */,
 			);
 			path = Health;
 			sourceTree = "<group>";
@@ -446,6 +449,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0A0000080000000000000001 /* Build configuration list for PBXNativeTarget "FitnessApp" */;
 			buildPhases = (
+				31DABD049A4A459589E5D312 /* HealthKit workout names */,
 				0A0000090000000000000001 /* Sources */,
 				0A0000060000000000000001 /* Frameworks */,
 				0A0000100000000000000001 /* Resources */,
@@ -537,6 +541,23 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		31DABD049A4A459589E5D312 /* HealthKit workout names */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/Scripts/workout-names.awk",
+				"$(SDKROOT)/System/Library/Frameworks/HealthKit.framework/Headers",
+			);
+			name = "HealthKit workout names";
+			outputPaths = ("$(DERIVED_FILE_DIR)/HealthKitWorkoutNames.swift",);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nheader=\"$SCRIPT_INPUT_FILE_1/HKWorkoutActivityType.h\"\nif [ ! -f \"$header\" ]; then header=\"$SCRIPT_INPUT_FILE_1/HKWorkout.h\"; fi\n/usr/bin/awk -f \"$SCRIPT_INPUT_FILE_0\" \"$header\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
 		0A0000100000000000000001 /* Resources */ = {
@@ -635,6 +656,7 @@
 				0A0000010000000000000044 /* HealthMetric.swift in Sources */,
 				0A0000010000000000000045 /* HealthMetricAPIClient.swift in Sources */,
 				0A0000010000000000000046 /* HealthKitClient.swift in Sources */,
+				7D1F0901B58A48A0AA2989DD /* HealthKitWorkoutNames.swift in Sources */,
 				0A0000010000000000000047 /* HealthSyncStore.swift in Sources */,
 				0A0000010000000000000048 /* HealthSyncViewModel.swift in Sources */,
 				0B0000010000000000000001 /* HomeWidgetSnapshot.swift in Sources */,
@@ -814,7 +836,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FitnessApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Cadence;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional calories and macros, for Today and your private server’s history.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional nutrition, Oura workouts and heart rate, for Today and your private server’s history.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -846,7 +868,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FitnessApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Cadence;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional calories and macros, for Today and your private server’s history.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Cadence reads the health data you choose, including optional nutrition, Oura workouts and heart rate, for Today and your private server’s history.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

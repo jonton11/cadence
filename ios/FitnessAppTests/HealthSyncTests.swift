@@ -3,6 +3,127 @@ import XCTest
 @testable import FitnessApp
 
 final class HealthSyncTests: XCTestCase {
+    func testOnlyOuraWorkoutsAreAccepted() {
+        XCTAssertNil(HealthKitClient.ouraType(source: "com.apple.Health", activity: .basketball))
+        XCTAssertNil(HealthKitClient.ouraType(source: "com.ouraring.oura.other", activity: .walking))
+        XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: .basketball), "Basketball")
+        XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: .underwaterDiving), "Underwater diving")
+        XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: .badminton), "Badminton")
+        for type in [HKWorkoutActivityType.traditionalStrengthTraining, .functionalStrengthTraining] {
+            XCTAssertEqual(HealthKitClient.ouraType(source: "com.ouraring.oura", activity: type), "Strength training")
+        }
+    }
+
+    @MainActor
+    func testLegacyQueueKeepsOtherSeparateFromDifferentImportedSportsAcrossRelaunch() async throws {
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let id = UUID()
+        let old = """
+        [{"id":"\(id.uuidString)","date":3600,"notes":"Movement drill","pending":true,
+        "movement":"other","endedAt":5400,"focusTags":["Balance"]}]
+        """
+        try database.save(Data(old.utf8), forKey: "rest_days:offline")
+        let offline = ActivityJournal(database: database, scope: "offline") { _ in throw URLError(.notConnectedToInternet) }
+        let start = Date(timeIntervalSinceReferenceDate: 3600)
+        let sports = ["Underwater diving", "Trail skating"].map {
+            OuraWorkout(id: UUID(), workoutType: $0, startedAt: start.apiTimestamp,
+                        endedAt: start.addingTimeInterval(1800).apiTimestamp, durationSeconds: 1800)
+        }
+        try offline.importWorkouts(sports + sports)
+        await offline.sync()
+        XCTAssertEqual(Set(offline.entries.map(\.kind.rawValue)), ["other", "underwater_diving", "trail_skating"])
+        XCTAssertTrue(offline.hasPending)
+
+        let restored = ActivityJournal(database: database, scope: "offline") { payload in
+            Activity(id: payload.id, kind: payload.kind, startedAt: payload.startedAt, endedAt: payload.endedAt,
+                     notes: payload.notes, focusTags: payload.focusTags, source: payload.oura == nil ? .manual : .oura,
+                     createdAt: "", updatedAt: "", oura: payload.oura)
+        }
+        await restored.sync()
+        XCTAssertFalse(restored.hasPending)
+        XCTAssertEqual(restored.entries.count, 3)
+        let manual = try XCTUnwrap(restored.entries.first { $0.id == id })
+        XCTAssertEqual(manual.notes, "Movement drill")
+        XCTAssertEqual(manual.focusTags, ["Balance"])
+        XCTAssertEqual(manual.date, start)
+        XCTAssertEqual(Set(restored.entries.compactMap(\.oura?.id)), Set(sports.map(\.id)))
+    }
+
+    @MainActor
+    func testOuraOptInCheckpointsPagesOfflineAndRestoresWithManualNotes() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        store.setEnabled(true)
+        let now = Date()
+        let expected = Calendar.current.date(byAdding: .day, value: -29, to: Calendar.current.startOfDay(for: now))
+        let start = now.addingTimeInterval(-3600)
+        let game = OuraWorkout(id: UUID(), workoutType: "Basketball", startedAt: start.apiTimestamp,
+                               endedAt: now.apiTimestamp, durationSeconds: 3600, averageBPM: 144)
+        let client = HealthKitClient(
+            isAvailable: { true }, requestAuthorization: { XCTFail() },
+            changes: { _, _, _ in throw URLError(.notConnectedToInternet) },
+            requestWorkouts: { XCTAssertFalse(store.ouraEnabled) },
+            workoutChanges: { anchor, date in
+                XCTAssertTrue(store.ouraEnabled)
+                XCTAssertEqual(date, expected)
+                if anchor == nil { return OuraBatch(workouts: [game], nextAnchor: Data([1]), hasMore: true) }
+                XCTAssertEqual(anchor, Data([1]))
+                return OuraBatch(workouts: [game], nextAnchor: Data([2]), hasMore: false)
+            }
+        )
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        let offline = ActivityJournal(database: database, scope: "owner") { _ in throw URLError(.notConnectedToInternet) }
+        let draft = ActivityDraft(kind: .basketball, startedAt: start.addingTimeInterval(-120),
+                                  endedAt: now, notes: "Pickup", focusTags: "Legs")
+        XCTAssertNil(offline.record(draft))
+        let vm = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store, journal: offline, now: { now })
+        await vm.syncIfEnabled()
+        XCTAssertNil(store.ouraAnchor)
+        await vm.setOuraEnabled(true)
+        await offline.sync()
+        XCTAssertEqual(store.ouraAnchor, Data([2]))
+        XCTAssertEqual(offline.entries.map(\.id), [game.id])
+        XCTAssertEqual(offline.entries.first?.notes, "Pickup")
+        XCTAssertTrue(offline.hasPending)
+        var uploaded = Set<UUID>()
+        let restored = ActivityJournal(database: database, scope: "owner") { payload in
+            uploaded.insert(payload.id)
+            return Activity(id: payload.id, kind: payload.kind, startedAt: payload.startedAt, endedAt: payload.endedAt,
+                            notes: payload.notes, focusTags: payload.focusTags, source: payload.oura == nil ? .manual : .oura,
+                            createdAt: "", updatedAt: "", oura: payload.oura)
+        }
+        XCTAssertEqual(restored.entries, offline.entries)
+        await restored.sync()
+        XCTAssertEqual(uploaded, [draft.id, game.id])
+        XCTAssertFalse(restored.hasPending)
+        XCTAssertEqual(restored.entries.first?.focusTags, ["Legs"])
+        XCTAssertEqual(restored.entries.first?.oura, game)
+        XCTAssertEqual(store.ouraStart(now: now.addingTimeInterval(60 * 86400)), expected)
+        vm.resetForCredentialChange()
+        XCTAssertNil(store.ouraAnchor)
+        XCTAssertFalse(store.ouraEnabled)
+    }
+
+    @MainActor
+    func testOuraReadDoesNotCheckpointIfJournalCannotBeOpened() async throws {
+        let defaults = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = HealthSyncStore(defaults: defaults)
+        store.setEnabled(true)
+        store.ouraEnabled = true
+        let database = try FitnessLocalDatabase(isStoredInMemoryOnly: true)
+        try database.save(Data([1]), forKey: "rest_days:owner")
+        let journal = ActivityJournal(database: database, scope: "owner") { _ in throw URLError(.notConnectedToInternet) }
+        let client = HealthKitClient(isAvailable: { true }, requestAuthorization: {},
+            changes: { _, _, _ in throw URLError(.notConnectedToInternet) },
+            workoutChanges: { _, _ in OuraBatch(workouts: [], nextAnchor: Data([1]), hasMore: false) })
+        let vm = HealthSyncViewModel(healthKitClient: client, healthSyncStore: store, journal: journal)
+        await vm.syncIfEnabled()
+        XCTAssertNotNil(vm.workoutError)
+        XCTAssertNil(store.ouraAnchor)
+    }
+
     func testNutritionIncludesLaterMealsButExcludesNextMidnightOnShortDay() throws {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Vancouver"))

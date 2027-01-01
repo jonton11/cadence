@@ -6,6 +6,7 @@ Rails.application.routes.draw do
       resource :device_session, only: :destroy
       resource :session, only: %i[show create destroy]
       resources :activities, only: %i[index show create]
+      resources :activity_imports, only: :create
       resources :exercises, only: %i[index show create update] do
         post :offline, on: :collection
       end

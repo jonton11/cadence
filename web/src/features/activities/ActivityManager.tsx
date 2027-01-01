@@ -129,7 +129,7 @@ export function ActivityManager() {
       <section className="library-layout" aria-labelledby="activities-title">
         <header className="library-header">
           <div>
-            <p className="eyebrow">Manual Activity</p>
+            <p className="eyebrow">Rest &amp; movement</p>
             <h1 id="activities-title">Activities</h1>
           </div>
         </header>
@@ -278,10 +278,19 @@ function ActivityHistoryRow({ activity }: { activity: Activity }) {
   return (
     <article className={`activity-row activity-${activity.kind}`}>
       <div className="activity-row-heading">
-        <strong>{activityKindLabel(activity.kind)}</strong>
+        <strong>
+          {activity.workout?.workout_type ?? activityKindLabel(activity.kind)}
+        </strong>
         <span>{formatDate(activity.started_at)}</span>
       </div>
-      {activity.ended_at ? (
+      {activity.workout ? (
+        <small>
+          Oura · {Math.round(activity.workout.duration_seconds / 60)} min
+          {activity.workout.average_bpm
+            ? ' · ' + Math.round(activity.workout.average_bpm) + ' bpm'
+            : ''}
+        </small>
+      ) : activity.ended_at ? (
         <small>{durationLabel(activity.started_at, activity.ended_at)}</small>
       ) : null}
       {activity.notes ? <p>{activity.notes}</p> : null}
@@ -355,7 +364,7 @@ function localDateTimeValue(date: Date): string {
   return offsetDate.toISOString().slice(0, 16)
 }
 
-function activityKindLabel(kind: ActivityKind): string {
+function activityKindLabel(kind: string): string {
   switch (kind) {
     case 'rest_day':
       return 'Rest Day'
@@ -365,6 +374,8 @@ function activityKindLabel(kind: ActivityKind): string {
       return 'Recovery'
     case 'other':
       return 'Other'
+    default:
+      return kind.replaceAll('_', ' ')
   }
 }
 

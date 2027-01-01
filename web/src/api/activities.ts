@@ -11,12 +11,17 @@ export type ActivityKind = (typeof activityKinds)[number]
 
 export type Activity = {
   id: string
-  kind: ActivityKind
+  kind: string
   started_at: string
   ended_at: string | null
   notes: string | null
   focus_tags: string[]
-  source: 'manual'
+  source: 'manual' | 'oura'
+  workout?: {
+    workout_type: string
+    duration_seconds: number
+    average_bpm?: number | null
+  }
   created_at: string
   updated_at: string
 }
@@ -61,6 +66,7 @@ export async function listActivities(
   const params = new URLSearchParams({
     limit: String(limit),
     offset: String(offset),
+    include_imports: 'true',
   })
   const response = await fetchJson<ActivityListResponse>(
     `/api/v1/activities?${params.toString()}`,

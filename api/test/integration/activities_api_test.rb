@@ -94,7 +94,109 @@ class ActivitiesApiTest < AuthenticatedApiTest
     assert_equal "not_found", response.parsed_body.dig("errors", 0, "code")
   end
 
+  test "Oura takes precedence without replacing a manual entry or changing legacy lists" do
+    post "/api/v1/activities", params: activity_payload
+    original = response.parsed_body.fetch("activity")
+    payload = oura_payload
+    post "/api/v1/activity_imports", params: payload
+    assert_response :created
+    imported = response.parsed_body.fetch("activity")
+    assert_equal "oura", imported["source"]
+    assert_equal 141, imported.dig("workout", "average_bpm")
+    assert_equal original["id"], imported["manual_activity_id"]
+    assert_equal original["notes"], imported["notes"]
+    assert_equal original["focus_tags"], imported["focus_tags"]
+    assert_equal "2026-10-07T18:03:00.000Z", imported["started_at"]
+
+    assert_no_difference -> { Activity.count } do
+      [ payload, oura_payload ].each do |replay|
+        post "/api/v1/activity_imports", params: replay
+        assert_response :ok
+        assert_equal imported, response.parsed_body["activity"]
+      end
+    end
+    get "/api/v1/activities", params: { include_imports: true }
+    assert_equal [ imported ], response.parsed_body["activities"]
+    get "/api/v1/activities"
+    assert_equal [ original ], response.parsed_body["activities"]
+  end
+
+  test "late manual entries link once and separate games remain visible" do
+    post "/api/v1/activity_imports", params: oura_payload
+    post "/api/v1/activities", params: activity_payload
+    assert_response :created
+    second = oura_payload
+    second[:activity_import][:workout].merge!(started_at: "2026-10-07T20:00:00Z", ended_at: "2026-10-07T21:00:00Z")
+    post "/api/v1/activity_imports", params: second
+    assert_response :created
+    get "/api/v1/activities", params: { include_imports: true }
+    assert_equal [ nil, "Pickup game" ], response.parsed_body["activities"].pluck("notes")
+    assert_equal 2, response.parsed_body.dig("meta", "total")
+  end
+
+  test "Oura strength creates no workout or sets and leaves a separate game intact" do
+    post "/api/v1/activities", params: activity_payload
+    payload = oura_payload
+    payload[:activity_import][:workout].merge!(workout_type: "Strength training", average_bpm: nil)
+    assert_no_difference [ "WorkoutSession.count", "WorkoutSessionSet.count" ] do
+      post "/api/v1/activity_imports", params: payload
+      assert_response :created
+    end
+    get "/api/v1/activities", params: { include_imports: true }
+    rows = response.parsed_body.fetch("activities")
+    assert_equal %w[strength_training basketball], rows.pluck("kind")
+    assert_equal "Strength training", rows.first.dig("workout", "workout_type")
+    assert_nil rows.first.dig("workout", "average_bpm")
+  end
+
+  test "unlisted sports keep distinct kinds and never absorb an ambiguous manual entry" do
+    manual = activity_payload
+    manual[:activity][:kind] = "other"
+    post "/api/v1/activities", params: manual
+    assert_response :created
+    [ "Underwater diving", "Trail skating" ].each do |name|
+      payload = oura_payload
+      payload[:activity_import][:workout][:workout_type] = name
+      post "/api/v1/activity_imports", params: payload
+      assert_response :created
+      assert_equal name, response.parsed_body.dig("activity", "workout", "workout_type")
+      assert_nil response.parsed_body.dig("activity", "manual_activity_id")
+    end
+    get "/api/v1/activities", params: { include_imports: true }
+    assert_equal %w[other trail_skating underwater_diving], response.parsed_body["activities"].pluck("kind").sort
+  end
+
+  test "imports require an allowed source and cannot impersonate a rest day" do
+    assert_no_difference -> { Activity.count } do
+      [ nil, "manual", "unrecognized" ].each do |source|
+        payload = oura_payload
+        payload[:activity_import][:source] = source
+        post "/api/v1/activity_imports", params: payload
+        assert_response :unprocessable_content
+      end
+      payload = oura_payload
+      payload[:activity_import][:workout][:workout_type] = "Rest day"
+      post "/api/v1/activity_imports", params: payload
+      assert_response :unprocessable_content
+    end
+  end
+
+  test "invalid Oura imports are rejected" do
+    [ { id: "bad" }, { duration_seconds: 0 }, { ended_at: nil }, { started_at: 123 } ].each do |invalid|
+      payload = oura_payload
+      payload[:activity_import][:workout].merge!(invalid)
+      post "/api/v1/activity_imports", params: payload
+      assert_response :unprocessable_content
+    end
+  end
+
   private
+
+  def oura_payload
+    workout = { id: SecureRandom.uuid, workout_type: "Basketball", started_at: "2026-10-07T18:03:00Z",
+                ended_at: "2026-10-07T19:03:00Z", duration_seconds: 3600, average_bpm: 141 }
+    { activity_import: { source: "oura", workout: } }
+  end
 
   def create_activity(kind:, started_at: Time.zone.parse("2026-10-07 12:00:00"))
     Activity.create!(kind:, started_at:)

@@ -12,10 +12,10 @@ gaps between syncs. A private server that runs continuously is useful if
 you need browser access, an off-device copy of each workout or updated
 progression targets between sessions.
 
-Either option needs private HTTPS access and independent, verified
-backups. The [hosting guide](../DEPLOYMENT.md) describes the requirements.
-The [Linux runbook](../../deployment/README.md) shows one way to meet them
-with Docker Compose, Caddy and Tailscale.
+Both options need private HTTPS and verified backups. Local dumps can
+recover earlier records after an accidental change. To recover after losing
+the host, keep a copy elsewhere. See the [hosting guide](../DEPLOYMENT.md)
+and the [macOS example](../../deployment/README.md).
 
 ## What works offline
 
@@ -41,7 +41,7 @@ Sync off on the test client.
 3. Reconnect and refresh twice. Verify that each completed session appears
    once, the active workout is intact and the next plan reflects progression.
 4. Run the [new host checks](../DEPLOYMENT.md#check-a-new-host) and test
-   restoring an independent backup before moving any real records.
+   restoring a backup into an isolated database before moving any real records.
 
 When [moving an existing installation](../DEPLOYMENT.md#move-an-existing-installation),
 preserve the original HTTPS address where possible. Keep the database,

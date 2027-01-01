@@ -108,8 +108,8 @@ Do not independently reimplement progression rules in React and Swift.
 
 Cadence must run on operator-chosen infrastructure without changes to the
 application source. Provide a Rails runtime, persistent PostgreSQL, static web
-hosting, private HTTPS access and independently recoverable backups. Keep
-provider-specific configuration and tools in the deployment layer.
+hosting, private HTTPS access and verified backups. Keep host-specific
+configuration and automation outside the repository.
 
 See the [hosting requirements](DEPLOYMENT.md) for the runtime interface and
 the [hosting decision](decisions/001-hosting-strategy.md) for availability and
@@ -144,10 +144,10 @@ cadence/
 │   ├── mockups/
 │   └── screenshots/
 ├── deployment/
-│   ├── caddy/
-│   ├── scripts/
 │   ├── backup/
-│   └── systemd/
+│   ├── caddy/
+│   ├── production.env.example
+│   └── README.md
 ├── docker-compose.yml
 ├── compose.production.yml
 ├── .github/
@@ -1741,9 +1741,9 @@ services and terminate TLS.
 
 ### Restart behavior
 
-Services and private access must recover after a restart. Keep persistent
-data independent of application containers. The [Linux runbook](../deployment/README.md)
-shows one way to meet these requirements.
+Keep persistent data independent of application containers. Check that
+services and private access recover when the host and container runtime
+restart. See the [macOS example](../deployment/README.md).
 
 ### Self-hosting portability
 
@@ -1758,8 +1758,8 @@ changing application code.
   a trusted workstation for each release.
 - Provision the owner once per installation. Devices sign in with that account.
   Never ship a default account or shared secrets.
-- Preserve AMD64 and ARM64 support and the documented Ubuntu VM example.
-  Additional hosts can supply equivalent services through their own tooling.
+- Preserve AMD64 and ARM64 support for the container images. Document
+  the Compose setup on macOS and keep the choice of host open.
 
 ---
 
@@ -1786,9 +1786,11 @@ if the phone is lost. Preserve pending records during any server change.
 
 - automate a verified backup before production migrations;
 - schedule full PostgreSQL dumps and retain recent daily and pre-deploy backups;
-- copy backups to private, encrypted storage independent of the primary host;
 - retain enough history to recover from bad deployments and accidental edits;
-- periodically restore an independent copy into an isolated database and verify it.
+- periodically restore a backup into an isolated database and verify it.
+
+Local backups share the host's failure risks. For recovery after loss of
+the host, keep and test an encrypted copy in independent storage.
 
 Because the dataset is tiny, favor simple full logical dumps over complicated incremental systems.
 
@@ -1832,7 +1834,7 @@ steps.
    original server includes all changes made during recovery.
 
 See the [recovery checks](DEPLOYMENT.md#move-an-existing-installation) and the
-[Linux recovery example](../deployment/README.md#recovery-on-a-replacement-host).
+[Compose recovery example](../deployment/README.md#recovery).
 
 ---
 

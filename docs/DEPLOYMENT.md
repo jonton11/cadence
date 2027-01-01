@@ -23,9 +23,16 @@ Compose directly. If you rely on the legacy SSH deployment scripts or
 backup timer, arrange replacements outside the checkout and verify a
 scheduled dump before upgrading.
 
-[Git archives](../.gitattributes) exclude `docs/`. Use a checkout for the
-specification, runbooks and screenshots. The root [Docker ignore file](../.dockerignore)
-also excludes `docs/` from the web image build context. Build the API from `api/`.
+A full `git archive` includes the guides and screenshots linked from the
+README. The root [Docker ignore file](../.dockerignore) keeps `docs/` out
+of the web image build context. Build the API from `api/`.
+
+For a smaller deployment bundle, select the build inputs explicitly from
+the repository root. The SSH deployment scripts require a Git checkout.
+
+```sh
+git archive --format=tar HEAD .dockerignore compose.production.yml api web deployment > ../cadence-deploy.tar
+```
 
 ## Build and configure
 

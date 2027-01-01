@@ -12,5 +12,4 @@ fi
 data_root=${FITNESS_DATA_ROOT:-/srv/fitness-app}
 source_path=$data_root/source
 
-"$source_path/deployment/scripts/backup.sh" daily
-"$source_path/deployment/scripts/replicate-backups.sh"
+exec "$source_path/deployment/scripts/backup.sh" daily

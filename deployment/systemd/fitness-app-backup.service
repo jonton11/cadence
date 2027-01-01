@@ -1,5 +1,5 @@
 [Unit]
-Description=Create and replicate a verified fitness app database backup
+Description=Create and verify a local Cadence database backup
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target

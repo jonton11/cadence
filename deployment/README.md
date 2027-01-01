@@ -1,34 +1,18 @@
-# Reference deployment on an Oracle Cloud VM
+# Self-hosting on Linux
 
-This runbook describes one way to host Cadence. For other environments,
-start with the [hosting requirements](../docs/DEPLOYMENT.md). The
-[hosting decision](../docs/decisions/001-hosting-strategy.md) explains the
-cost, availability and privacy goals behind this example.
+This example uses an Ubuntu LTS host or VM on AMD64 or ARM64. Docker Compose
+runs PostgreSQL, the Rails API and Caddy. Caddy serves the React build and
+proxies API requests. Only Caddy publishes a host port, on loopback.
+Tailscale Serve provides private HTTPS.
 
-The reference production host is an Oracle Cloud Infrastructure Always Free
-Ubuntu ARM64 VM. Docker Compose runs PostgreSQL, the Rails API, and Caddy. Caddy
-serves the compiled React application and proxies API requests. Only Caddy is
-published to the host, and it listens on loopback so Tailscale Serve can expose
-the app privately over HTTPS.
-
-The SSH deployment scripts assume a Linux host with Docker Compose. The
-scheduled backup job uses systemd and an OCI instance principal for uploads.
-The application images and PostgreSQL dump format are independent of OCI.
-
-The repository contains no production credentials or owner account. A fork uses
-its own Tailscale identity, operator-owned SSH configuration, and host-local
-files. GitHub Actions verifies the production build but has no access to the
-production host.
+See the [hosting requirements](../docs/DEPLOYMENT.md) for other environments
+and the [hosting decision](../docs/decisions/001-hosting-strategy.md) for
+availability and backup considerations.
 
 ## Host prerequisites
 
-This example targets zero ongoing hosting charges. Keep compute, storage and
-networking within the Always Free allowances. If capacity is unavailable,
-choose another host without enabling paid resources or upgrading the tenancy.
-
-Create an Always Free-eligible `VM.Standard.A1.Flex` instance with a supported
-Ubuntu LTS image. Keep Rails, PostgreSQL, port 8080, and SSH closed in the OCI
-public ingress rules. The operator workstation reaches SSH through Tailscale.
+Keep PostgreSQL, Rails, port 8080 and SSH closed to public traffic.
+The operator workstation reaches SSH over the private network.
 
 Install Docker Engine with the Compose plugin, Git, curl, Tailscale, and OpenSSH
 Server. Create a dedicated `fitness-app` deployment user, give it permission to
@@ -48,10 +32,6 @@ curl --version
 Docker access is effectively root access. Do not use the deployment account for
 unrelated workloads. Start a new login session after changing its group
 membership.
-
-Install the [OCI CLI](https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/cliinstall.htm)
-as the `fitness-app` user and allow its installer to place the executable in
-`/home/fitness-app/bin`. Verify it from that account with `oci --version`.
 
 Create the host-owned configuration directories:
 
@@ -86,8 +66,8 @@ tailscale serve status
 
 The Serve configuration and Tailscale daemon survive host restarts. Production
 containers use `restart: unless-stopped`, and Docker starts through systemd.
-Tailscale controls private network access and TLS; Caddy routes web and API
-traffic; Rails still requires application authentication.
+Tailscale controls private network access and TLS. Caddy routes web and API
+traffic. Rails still requires application authentication.
 
 Configure key-only OpenSSH access for the `fitness-app` user. Put only the
 operator workstation's public key in `~fitness-app/.ssh/authorized_keys`. Keep
@@ -97,13 +77,12 @@ operator workstation's known-hosts file. Do not use `ssh-keyscan` during a
 deployment.
 
 Grant only the operator's Tailscale identity access to TCP 22 on the production
-device. Do not forward ports 22 or 8080 from another network, and do not add
-public OCI ingress rules for them.
+device. Do not forward ports 22 or 8080 from another network.
 
 ## Operator deployment
 
 GitHub Actions builds and tests the production stack but never connects to the
-production VM. Deploy from a trusted macOS or Linux workstation after the exact
+production host. Deploy from a trusted macOS or Linux workstation after the exact
 `main` commit passes CI. The workstation must be connected to the same tailnet
 as the production host and have `git`, `ssh`, and `scp` installed.
 
@@ -214,8 +193,8 @@ unset FITNESS_USER_EMAIL FITNESS_USER_PASSWORD
 ```
 
 Use the same email and password on the web and iPhone. Enter the private HTTPS
-address on first use. The app manages its session automatically. Keep passwords
-and session secrets out of `production.env`, Git and GitHub.
+address on first use. The app manages its session automatically. Keep owner credentials
+out of `production.env` and all secrets out of Git and GitHub.
 
 ## Backups
 
@@ -239,67 +218,32 @@ Create a pre-deploy backup:
 Daily and pre-deploy backups have separate retention limits. The defaults keep
 14 daily backups and 10 recent deployment backups.
 
-### Object Storage
+### Independent copies
 
-Create a private OCI Object Storage bucket in the production compartment. Keep
-its storage and request usage inside the Always Free allowance. Object Storage
-encrypts objects at rest by default; do not make the bucket public or create a
-pre-authenticated request.
+The [daily job](scripts/backup-job.sh) creates and verifies **local** backups.
+Losing the host can also lose every local dump. Configure a separate backup
+tool to copy completed `*.dump` files from `FITNESS_BACKUP_DIRECTORY` to private,
+encrypted storage you can access if the host and its account are lost.
+Keep remote retention independent of local deletions. Monitor the age of the
+last successful copy and periodically retrieve a dump for a restore rehearsal.
 
-Create an OCI dynamic group that matches only the production instance:
+You can schedule that tool separately or use
+`sudo systemctl edit fitness-app-backup.service` after installing the units
+below. For example, if you provide an executable at the path shown, this
+drop-in runs it as `fitness-app` after a successful dump and reports a failed
+copy as a service failure.
 
-```text
-instance.id = '<production-instance-ocid>'
+```ini
+[Service]
+ExecStartPost=/usr/local/lib/fitness-app/copy-backups
 ```
 
-Grant that dynamic group only the access needed to inspect the bucket and sync
-objects. Replace every placeholder with resources owned by the installation:
-
-```text
-Allow dynamic-group <backup-dynamic-group> to read buckets in compartment <production-compartment> where target.bucket.name = '<backup-bucket>'
-Allow dynamic-group <backup-dynamic-group> to {OBJECT_INSPECT, OBJECT_READ, OBJECT_CREATE} in compartment <production-compartment> where target.bucket.name = '<backup-bucket>'
-```
-
-Keep object versioning disabled; backup filenames are unique and the VM cannot
-overwrite them. Object Lifecycle Management runs as the regional Object Storage
-service rather than as the VM. In a policy created in the tenancy root, grant
-that service only the bucket and object permissions needed to execute deletion:
-
-```text
-Allow service objectstorage-<region-identifier> to manage object-family in compartment <production-compartment> where all {target.bucket.name='<backup-bucket>', any {request.permission='BUCKET_INSPECT', request.permission='BUCKET_READ', request.permission='OBJECT_INSPECT', request.permission='OBJECT_DELETE'}}
-```
-
-Configure an enabled lifecycle rule named `fitness-app-90-day-retention` to
-delete objects under the chosen backup prefix after 90 days. That keeps normal
-retention comfortably beyond the local 14-day window without allowing backups
-to grow beyond the free storage quota.
-
-Set `OCI_BACKUP_NAMESPACE`, `OCI_BACKUP_BUCKET`, and `OCI_BACKUP_PREFIX` in
-`/etc/fitness-app/deployment.env`. These identifiers are not credentials. The
-replication script authenticates with the VM's instance principal, so no OCI API
-key is stored on the host, in GitHub, or in the repository.
-
-Test the instance principal as the deployment user:
-
-```sh
-sudo -u fitness-app OCI_CLI_AUTH=instance_principal oci os bucket get \
-  --namespace-name <object-storage-namespace> \
-  --bucket-name <backup-bucket>
-sudo -u fitness-app OCI_CLI_AUTH=instance_principal oci os object-lifecycle-policy get \
-  --namespace-name <object-storage-namespace> \
-  --bucket-name <backup-bucket> \
-  --query 'data.rules[].{name:name,enabled:"is-enabled",action:action,days:"time-amount"}' \
-  --output table
-```
-
-Confirm the named rule reports `enabled: true`, `action: DELETE`, and `days: 90`.
-OCI runs lifecycle rules daily and may take up to 24 hours to begin processing.
-
-`replicate-backups.sh` uploads new `.dump` files as single-part objects and never
-passes the OCI CLI delete option. Its instance principal cannot overwrite or
-delete objects, including through multipart APIs. Local retention therefore
-cannot remove the independent Object Storage copies; only the bucket's 90-day
-lifecycle rule expires them.
+**Upgrading an existing timer:** The old launcher called an upload script in
+the checkout. Before updating that checkout, preserve any uploader you use
+outside it, configure the replacement copy schedule and verify a retrieved
+dump. Reinstall the launcher and units from the new release using the steps
+below. An old launcher will fail after the local dump if its upload script
+is missing. Check the service result and the independent copy separately.
 
 ### Daily timer
 
@@ -329,8 +273,7 @@ The fixed launcher reads `/etc/fitness-app/deployment.env`, so a nondefault
 deployment that changes the launcher or units, reinstall those host copies.
 
 The persistent timer runs once per day around 03:00 server time, creates and
-verifies a local dump, then syncs retained dumps to Object Storage. Exercise the
-complete job after setup and inspect its logs:
+verifies a local dump. Test the job and inspect its logs:
 
 ```sh
 sudo systemctl start fitness-app-backup.service
@@ -338,13 +281,13 @@ sudo systemctl show fitness-app-backup.service --property=Result --property=Exec
 sudo journalctl --unit fitness-app-backup.service --since today
 ```
 
-The oneshot service returns to an inactive state after a successful run. A
-backup or replication failure makes it fail and remains visible in the systemd
-journal. The next timer run retries the complete sequence.
+The oneshot service returns to an inactive state after a successful run. Check
+the journal for failures. The next timer run retries the complete sequence.
 
 ## Restore rehearsal
 
-List the backup directory and select a specific dump filename. Verification
+On an isolated host, place a retrieved dump in the configured backup directory.
+Replace the example filename with the name of that dump. Verification
 restores the complete archive into a disposable database without changing the
 application database:
 
@@ -354,7 +297,15 @@ docker compose --env-file /etc/fitness-app/production.env -f compose.production.
   -e BACKUP_FILE=fitness-daily-20261011T120000Z.dump verify-backup
 ```
 
-Stop application traffic, restore the selected dump, and restart the stack:
+## Recovery on a replacement host
+
+Keep only one writable server. Prevent the old host from accepting writes,
+including after a restart. Configure the replacement host and start PostgreSQL
+with `docker compose --env-file /etc/fitness-app/production.env -f compose.production.yml up -d postgres`.
+Complete the restore rehearsal above before continuing.
+
+**The following commands replace the target database.** Check the host and
+the selected dump first. Keep a separate backup of any existing target data.
 
 ```sh
 docker compose --env-file /etc/fitness-app/production.env -f compose.production.yml stop web api
@@ -368,37 +319,6 @@ Restore validates the archive first, then drops and recreates the application
 database before loading it. Keep the application stopped until the command
 succeeds and the database-backed health check passes.
 
-If the VM-local copy is unavailable, download the selected object through an
-authenticated OCI Console session or sync it to a replacement OCI host with an
-authorized instance principal:
-
-```sh
-oci os object sync \
-  --auth instance_principal \
-  --namespace-name <object-storage-namespace> \
-  --bucket-name <backup-bucket> \
-  --prefix production/ \
-  --dest-dir /srv/fitness-app/backups \
-  --include '*.dump'
-```
-
-Periodically download at least one recent verified dump to a private disk on the
-Mac. This off-tenancy copy is the recovery source if the OCI tenancy or bucket is
-unavailable. Do not place dumps in Git, GitHub Actions artifacts, or public
-storage.
-
-## Manual Mac failover
-
-Use one writable server at a time. Before promoting the Mac, stop the OCI stack
-or otherwise prevent it from returning as a writable server.
-
-1. Obtain the latest verified dump on the Mac.
-2. Create a populated production environment file outside the checkout and set
-   `FITNESS_BACKUP_DIRECTORY` to the Mac backup directory.
-3. Start PostgreSQL with `docker compose --env-file /path/to/production.env -f compose.production.yml up -d postgres`.
-4. Run the documented verify and restore commands against the selected dump.
-5. Start the full stack and require `curl --fail http://127.0.0.1:8080/health` to pass.
-6. Configure Tailscale Serve on the Mac and point clients to the promoted private URL.
-
-When returning production to OCI, take and verify a final Mac backup, stop the
-Mac stack, restore that backup on OCI, and only then make OCI authoritative.
+Check history and private HTTPS before switching clients. Follow the
+[host migration checklist](../docs/DEPLOYMENT.md#move-an-existing-installation)
+to reconcile pending changes and handle a return to the original server.

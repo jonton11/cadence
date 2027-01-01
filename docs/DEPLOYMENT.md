@@ -4,8 +4,8 @@ Cadence runs as a Rails API, a PostgreSQL database and a static React build.
 The iPhone and browser use the same API. Choose where these run and how
 devices reach them without changing the application code.
 
-The [VM runbook](../deployment/README.md) gives a worked example using Docker
-Compose, Caddy, Tailscale and Oracle Cloud. The [hosting decision](decisions/001-hosting-strategy.md)
+The [Linux runbook](../deployment/README.md) gives a worked example using Docker
+Compose, Caddy and Tailscale. The [hosting decision](decisions/001-hosting-strategy.md)
 explains how to choose a host based on availability and privacy.
 
 An intermittently available host can run the same stack. While it is asleep,
@@ -89,7 +89,7 @@ browser can submit JSON and retain a session.
    the new image too early could migrate the database before the backup.
 3. With the production environment set, run `bin/rails db:prepare` for a new
    database or `./bin/prepare-release` from the API directory for an existing one.
-   The [VM deploy script](../deployment/scripts/deploy.sh) runs the release
+   The [Linux deploy script](../deployment/scripts/deploy.sh) runs the release
    command automatically. For upgrades, `prepare-release` migrates the
    schema, checks for pending migrations, then runs
    `bin/rails fitness:backfill_routine_workouts` in a separate process.
@@ -146,9 +146,9 @@ create and drop databases, verify on a separate PostgreSQL instance. The
 [restore script](../deployment/backup/restore.sh) **drops and recreates the
 target database**. Use an isolated target for rehearsals.
 
-The [VM backup job](../deployment/scripts/backup-job.sh) also invokes an
-[Oracle-specific upload](../deployment/scripts/replicate-backups.sh). Other
-hosts need their own schedule and a way to store the independent copy.
+The [Linux backup job](../deployment/scripts/backup-job.sh) verifies a local
+dump. Configure and monitor [independent copies](../deployment/README.md#independent-copies)
+separately. Test recovery with a dump retrieved from that storage.
 
 ## Check a new host
 
@@ -193,7 +193,7 @@ Re-enable it if previously enabled and verify the readings after replay.
 
 If verification fails before new writes, switch back to the preserved source.
 After new writes, freeze the destination and transfer its verified data back
-before reopening the original server. See the [Mac recovery example](../deployment/README.md#manual-mac-failover).
+before reopening the original server. See the [Linux recovery example](../deployment/README.md#recovery-on-a-replacement-host).
 
 ## Signing the iPhone widgets
 

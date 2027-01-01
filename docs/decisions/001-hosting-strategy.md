@@ -14,7 +14,7 @@ progression targets between sessions.
 
 Either option needs private HTTPS access and independent, verified
 backups. The [hosting guide](../DEPLOYMENT.md) describes the requirements.
-The [VM runbook](../../deployment/README.md) shows one way to meet them
+The [Linux runbook](../../deployment/README.md) shows one way to meet them
 with Docker Compose, Caddy and Tailscale.
 
 ## What works offline

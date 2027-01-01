@@ -1742,7 +1742,7 @@ services and terminate TLS.
 ### Restart behavior
 
 Services and private access must recover after a restart. Keep persistent
-data independent of application containers. The [VM runbook](../deployment/README.md)
+data independent of application containers. The [Linux runbook](../deployment/README.md)
 shows one way to meet these requirements.
 
 ### Self-hosting portability
@@ -1832,7 +1832,7 @@ steps.
    original server includes all changes made during recovery.
 
 See the [recovery checks](DEPLOYMENT.md#move-an-existing-installation) and the
-[macOS recovery example](../deployment/README.md#manual-mac-failover).
+[Linux recovery example](../deployment/README.md#recovery-on-a-replacement-host).
 
 ---
 

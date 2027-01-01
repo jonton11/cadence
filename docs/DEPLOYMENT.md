@@ -20,9 +20,16 @@ Build from a verified commit in [Cadence](https://github.com/jonton11/cadence)
 or your fork. For upgrades, keep the same Compose project and volume names
 so Docker continues to use the existing database.
 
-[Git archives](../.gitattributes) exclude `docs/`. Use a checkout for the
-specification, runbooks and screenshots. The root [Docker ignore file](../.dockerignore)
-also excludes `docs/` from the web image build context. Build the API from `api/`.
+A full `git archive` includes the guides and screenshots linked from the
+README. The root [Docker ignore file](../.dockerignore) keeps `docs/` out
+of the web image build context. Build the API from `api/`.
+
+For a smaller deployment bundle, select the build inputs explicitly from
+the repository root. The SSH deployment scripts require a Git checkout.
+
+```sh
+git archive --format=tar HEAD .dockerignore compose.production.yml api web deployment > ../cadence-deploy.tar
+```
 
 ## Build and configure
 

@@ -94,13 +94,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Mac release contents
+      - name: Verify source archive contents
         run: |
           set -euo pipefail
           release=$(mktemp -d)
           git archive HEAD | tar -x -C "$release"
-          test ! -e "$release/docs"
-          for file in .dockerignore compose.production.yml api/Dockerfile web/package.json deployment/caddy/Dockerfile; do
+          while IFS= read -r -d '' file; do
+            test -f "$release/$file" || { echo "Missing from archive: $file"; exit 1; }
+          done < <(git ls-files -z -- docs/)
+          for file in README.md .dockerignore compose.production.yml api/Dockerfile web/package.json deployment/caddy/Dockerfile; do
             test -f "$release/$file"
           done
       - name: Verify Windows checkout line endings
@@ -122,7 +124,13 @@ jobs:
 
           test "$has_crlf" = false
       - name: Validate development configuration
-        run: docker compose config --quiet
+        run: |
+          set -euo pipefail
+          docker compose config --format json | jq -e '
+            [.services[].ports[]?] |
+            all(.host_ip == "127.0.0.1") and
+            (map(.published) | sort == ["3000", "5173", "5432"])
+          '
       - name: Validate production configuration
         run: docker compose --env-file deployment/production.env.example -f compose.production.yml config --quiet
       - name: Build production images

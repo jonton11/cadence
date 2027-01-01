@@ -42,7 +42,11 @@ walks through one deployment.
 
 ## Local Development
 
-From the repository root, start PostgreSQL, Rails and the web app with Docker Compose.
+By default, Docker publishes PostgreSQL (5432), Rails (3000) and Vite (5173)
+on `127.0.0.1` only. To test from another device, use a private tunnel or
+a local Compose override for the service you need. Keep PostgreSQL local.
+
+From the repository root, start the stack with Docker Compose.
 
 ```sh
 docker compose up --build
